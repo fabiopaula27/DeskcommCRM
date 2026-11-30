@@ -152,8 +152,11 @@ export function SidebarContent({
     <>
       <div
         className={cn(
-          "flex h-14 items-center border-b px-4",
-          collapsed ? "justify-center" : "justify-start",
+          // Barra aberta: logo CENTRALIZADA na faixa, com o botão de recolher
+          // fora do fluxo (absoluto à direita) — `px-10` reserva o lado dele e o
+          // espelho do outro lado, para o centro ser o centro da barra.
+          "relative flex h-14 items-center justify-center border-b",
+          collapsed ? "px-4" : "px-10",
         )}
       >
         {(logo || logoEscuro) && !collapsed ? (
@@ -188,7 +191,7 @@ export function SidebarContent({
                   // `max-w-[10rem]` + `max-w-full` não valem os dois: disputam a
                   // MESMA propriedade no CSS e só um sobrevive — a pegadinha que o
                   // review apontou, e por isso o teto é um único `min()`.
-                  "h-7 w-auto max-w-[min(10rem,100%)] object-contain",
+                  "h-9 w-auto max-w-[min(11rem,100%)] object-contain",
                   logoEscuro && "dark:hidden",
                 )}
               />
@@ -207,7 +210,7 @@ export function SidebarContent({
               <img
                 src={logoEscuro}
                 alt={nome}
-                className="hidden h-7 w-auto max-w-[min(10rem,100%)] object-contain dark:block"
+                className="hidden h-9 w-auto max-w-[min(11rem,100%)] object-contain dark:block"
               />
             ) : null}
           </div>
@@ -217,7 +220,7 @@ export function SidebarContent({
           collapsed ? (
             <SimboloDoProduto nome={nome} className="h-8 w-8" />
           ) : (
-            <LogotipoDoProduto nome={nome} className="h-8 w-auto" />
+            <LogotipoDoProduto nome={nome} className="h-9 w-auto" />
           )
         ) : (
           <span
@@ -244,7 +247,7 @@ export function SidebarContent({
         {showCollapseControl && !collapsed && (
           // `shrink-0`: sem isso o botão é o primeiro a ser espremido quando a
           // marca é larga — e ele é o controle, não sobra.
-          <div className="ml-auto shrink-0 pl-2">
+          <div className="absolute right-2 top-1/2 shrink-0 -translate-y-1/2">
             <BotaoDeRecolher
               collapsed={false}
               isPending={isPending}
