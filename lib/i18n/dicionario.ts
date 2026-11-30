@@ -2000,6 +2000,10 @@ export const DICIONARIO: Traducoes = {
   Webhooks: { es: "Webhooks" },
   Desempenho: { es: "Rendimiento" },
   Relatórios: { es: "Informes" },
+  "Excluir convite": { es: "Eliminar invitación" },
+  "sai da lista. Se quiser, você pode convidar este e-mail de novo depois.": { es: "sale de la lista. Si quieres, puedes invitar este correo de nuevo después." },
+  "Convite excluído.": { es: "Invitación eliminada." },
+  "Só dá para excluir convite revogado.": { es: "Solo se puede eliminar una invitación revocada." },
   // Messenger e Instagram Direct (conexão direta com a Meta).
   "Messenger e Instagram Direct": { es: "Messenger e Instagram Direct" },
   "As mensagens da sua página do Facebook e do Instagram profissional chegam no Inbox, e você responde por lá.": { es: "Los mensajes de tu página de Facebook y de tu Instagram profesional llegan al Inbox, y respondes desde allí." },

@@ -8,6 +8,7 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useTeamInvites, type TeamInvite } from "@/hooks/team/useTeamInvites";
 import { useResendInvite } from "@/hooks/team/useResendInvite";
 import { useRevokeInvite } from "@/hooks/team/useRevokeInvite";
+import { useDeleteInvite } from "@/hooks/team/useDeleteInvite";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ArrowsClockwise, Copy, DotsThree, Warning } from "@/lib/ui/icons";
+import { ArrowsClockwise, Copy, DotsThree, Trash, Warning } from "@/lib/ui/icons";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { StatusConvite } from "@/lib/team/convite-status";
 import { rotuloDoPapel } from "@/lib/auth/types";
@@ -55,6 +56,8 @@ export function TeamInvitesClient({ canManage }: Props) {
   const { data, isLoading, isError } = useTeamInvites();
   const resend = useResendInvite();
   const revoke = useRevokeInvite();
+  const excluir = useDeleteInvite();
+  const [deleteDialog, setDeleteDialog] = useState<TeamInvite | null>(null);
 
   const [revokeDialog, setRevokeDialog] = useState<TeamInvite | null>(null);
 
@@ -215,6 +218,17 @@ export function TeamInvitesClient({ canManage }: Props) {
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
+                        ) : inv.status === "revogado" ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={t("Excluir convite")}
+                            title={t("Excluir convite")}
+                            onClick={() => setDeleteDialog(inv)}
+                          >
+                            <Trash size={18} />
+                          </Button>
                         ) : null}
                       </TableCell>
                     ) : null}
@@ -226,6 +240,38 @@ export function TeamInvitesClient({ canManage }: Props) {
         </div>
       )}
 
+      <Dialog open={!!deleteDialog} onOpenChange={(o) => !o && setDeleteDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Excluir convite")}</DialogTitle>
+            <DialogDescription>
+              {deleteDialog?.email}{" "}
+              {t("sai da lista. Se quiser, você pode convidar este e-mail de novo depois.")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteDialog(null)}>
+              {t("Cancelar")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={excluir.isPending}
+              onClick={async () => {
+                if (!deleteDialog) return;
+                try {
+                  await excluir.mutateAsync(deleteDialog.id);
+                  toast.success(t("Convite excluído."));
+                  setDeleteDialog(null);
+                } catch {
+                  /* showApiError já disparou */
+                }
+              }}
+            >
+              {t("Excluir")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!revokeDialog} onOpenChange={(o) => !o && setRevokeDialog(null)}>
         <DialogContent>
           <DialogHeader>
