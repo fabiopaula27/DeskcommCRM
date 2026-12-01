@@ -17,6 +17,8 @@ import { OwnerBadge } from "./OwnerBadge";
 import { ContatoNoCard } from "./ContatoNoCard";
 import { ArquivosNoCard } from "./ArquivosNoCard";
 import { TarefasNoCard } from "./TarefasNoCard";
+import { FotoDoLeadNoCard } from "./FotoDoLeadNoCard";
+import { Clock } from "@/lib/ui/icons";
 
 /** Os dois gestos de seleção que o card sabe relatar. */
 export type GestoDeSelecao = "alterna" | "intervalo";
@@ -69,6 +71,8 @@ interface KanbanCardProps {
    * de escrita próprias).
    */
   somenteLeitura?: boolean;
+  /** Cor da coluna (etapa) — o nome do lead é escrito nela. `null` = cor padrão do texto. */
+  corDaEtapa?: string | null;
 }
 
 function formatValor(cents: number | null, currency: string | null): string | null {
@@ -104,6 +108,7 @@ export function KanbanCard({
   onMoverPara,
   denso = false,
   somenteLeitura = false,
+  corDaEtapa = null,
 }: KanbanCardProps) {
   const t = useT();
   const value = formatValor(card.valueCents, card.currency);
@@ -145,11 +150,7 @@ export function KanbanCard({
   // O título é o maior e mais natural alvo do card. Quem lê "Segurando Shift,
   // um clique seleciona tudo entre o card anterior e o que você clicou" e clica
   // no card clica no nome dele — e recebia o dossiê.
-  const decidirClique = (e: {
-    shiftKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-  }): void => {
+  const decidirClique = (e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): void => {
     if (e.shiftKey) {
       onSelect?.(card.id, "intervalo");
       return;
@@ -183,7 +184,7 @@ export function KanbanCard({
           data-densidade={denso ? "compacta" : "confortavel"}
           className={cn(
             "group relative overflow-hidden rounded-md border border-border bg-surface",
-            denso ? "py-1.5 pl-2.5 pr-2" : "py-2.5 pl-3 pr-3",
+            denso ? "py-1.5 pr-2 pl-2.5" : "py-2.5 pr-3 pl-3",
             "shadow-xs transition-colors",
             "hover:border-border-strong",
             snapshot.isDragging && "rotate-1 shadow-md ring-1 ring-accent/40",
@@ -244,9 +245,7 @@ export function KanbanCard({
                   className={cn(
                     "mt-1 h-4 w-4 shrink-0 cursor-pointer accent-accent transition-opacity",
                     "focus:opacity-100 focus-visible:outline-2 focus-visible:outline-accent",
-                    isSelected || isSelecting
-                      ? "opacity-100"
-                      : "opacity-0 group-hover:opacity-100",
+                    isSelected || isSelecting ? "opacity-100" : "opacity-0 group-hover:opacity-100",
                   )}
                 />
               )}
@@ -267,14 +266,33 @@ export function KanbanCard({
                   acessibilidade; deixar só onKeyDown daria uma ação que existe
                   e NÃO É DESCOBERTA por leitor de tela. O título como button
                   atende mouse, teclado e leitor sem desfazer a decisão antiga. */}
+              {lead.contact_id && (
+                <FotoDoLeadNoCard
+                  contactId={lead.contact_id}
+                  temFoto={Boolean(lead.contact_tem_foto)}
+                  nome={card.title}
+                  canal={lead.conversa?.canal ?? null}
+                  denso={denso}
+                />
+              )}
               <h3
                 // Compacto: UMA linha, com o texto inteiro no `title` (e no
                 // dossiê). O dado não some — some a segunda linha.
                 title={denso ? card.title : undefined}
                 className={cn(
-                  "text-sm font-medium leading-5 text-text",
+                  "text-sm leading-5 font-semibold",
+                  !corDaEtapa && "text-text",
                   denso ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
                 )}
+                // O nome na cor da coluna, mais escuro no claro para ler bem;
+                // no escuro a própria cor (clara o bastante sobre o fundo).
+                style={
+                  corDaEtapa
+                    ? {
+                        color: `color-mix(in oklab, ${corDaEtapa} 78%, var(--color-text, currentColor))`,
+                      }
+                    : undefined
+                }
               >
                 <button
                   type="button"
@@ -328,12 +346,7 @@ export function KanbanCard({
           </p>
 
           {/* ③ a linha do agente — um slot, três estados, nunca três blocos. */}
-          <div
-            className={cn(
-              "flex items-center gap-2 text-xs",
-              denso ? "mt-1 h-5" : "mt-1.5 h-6",
-            )}
-          >
+          <div className={cn("flex items-center gap-2 text-xs", denso ? "mt-1 h-5" : "mt-1.5 h-6")}>
             {state.slot.type === "awaiting" && (
               // A proposta do agente é a ÚNICA linha do card com ação: é o
               // ponto onde a decisão do humano entra. Sem os botões aqui, o
@@ -419,11 +432,30 @@ export function KanbanCard({
               />
               <TarefasNoCard tarefas={lead.tarefas} />
             </div>
-            <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-text-muted">
-              {state.showStageAge && age
-                ? `${age} ${t("em")} ${card.stageName}`
-                : `${t("em")} ${card.stageName}`}
-            </span>
+            {state.showStageAge && age ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap tabular-nums",
+                    card.hoursInStage != null && card.hoursInStage >= 72
+                      ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
+                      : card.hoursInStage != null && card.hoursInStage >= 24
+                        ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                        : "border-border bg-surface text-text-muted",
+                  )}
+                  title={`${age} ${t("em")} ${card.stageName}`}
+                  data-testid="tempo-no-card"
+                >
+                  <Clock size={12} weight="bold" aria-hidden />
+                  {age}
+                </span>
+                <span className="text-[11px] whitespace-nowrap text-text-muted">{`${t("em")} ${card.stageName}`}</span>
+              </span>
+            ) : (
+              <span className="shrink-0 text-[11px] whitespace-nowrap text-text-muted tabular-nums">
+                {`${t("em")} ${card.stageName}`}
+              </span>
+            )}
           </div>
         </div>
       )}

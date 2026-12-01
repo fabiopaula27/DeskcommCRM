@@ -32,7 +32,7 @@ import type { ReactNode } from "react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { estiloDoChip } from "@/lib/tags/cor-da-etiqueta";
+import { corAutomaticaDaEtiqueta, estiloDoChip } from "@/lib/tags/cor-da-etiqueta";
 import { useCorDaEtiqueta } from "@/components/tags/CoresDasEtiquetas";
 
 interface Props extends Omit<BadgeProps, "children"> {
@@ -51,7 +51,8 @@ interface Props extends Omit<BadgeProps, "children"> {
 
 export function ChipDeEtiqueta({ tag, cor, className, children, ...props }: Props) {
   const corDoProvider = useCorDaEtiqueta(tag);
-  const efetiva = cor === undefined ? corDoProvider : cor;
+  // Sem cor escolhida (nem forçada, nem no vocabulário): a cor automática do nome.
+  const efetiva = cor === undefined ? (corDoProvider ?? corAutomaticaDaEtiqueta(tag)) : cor;
   return (
     <Badge variant="secondary" className={cn(className)} style={estiloDoChip(efetiva)} {...props}>
       {tag}

@@ -294,6 +294,7 @@ export function StageColumn({
             {leads.map((lead, idx) => (
               <KanbanCard
                 key={lead.id}
+                corDaEtapa={corDaEtapa}
                 card={buildCardInput(lead, {
                   stageName: stage.name,
                   ownerNames,

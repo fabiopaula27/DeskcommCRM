@@ -216,3 +216,17 @@ export function estiloDoChip(cor: string | null | undefined): React.CSSPropertie
     color: escolheAFrente(normalizada),
   };
 }
+
+/**
+ * Cor AUTOMÁTICA para etiqueta sem cor escolhida: um tom da paleta derivado do
+ * nome (sempre o mesmo para o mesmo nome), para a etiqueta se destacar sem
+ * ninguém precisar configurar. Pula o cinza — cinza é justamente "sem cor".
+ * Quem escolheu uma cor na tela de Tags continua com a dela.
+ */
+export function corAutomaticaDaEtiqueta(tag: string): string {
+  const tons = PALETA_DE_ETIQUETAS.filter((c) => c !== "#6f6f6f");
+  const chave = chaveDaEtiqueta(tag);
+  let h = 0;
+  for (let i = 0; i < chave.length; i++) h = (h * 31 + chave.charCodeAt(i)) >>> 0;
+  return tons[h % tons.length]!;
+}

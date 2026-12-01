@@ -97,6 +97,8 @@ export interface Lead {
     preview: string | null;
     last_message_at: string | null;
     unread: number;
+    /** Canal da conversa (WhatsApp, Instagram, Messenger) — só para o ícone do card. */
+    canal?: { provider: string | null; social_platform?: string | null; phone_number?: string | null; display_name?: string | null } | null;
   } | null;
   score?: {
     probability: number;
@@ -145,6 +147,8 @@ export interface Lead {
   contact_phone?: string;
   contact_email?: string;
   contact_links?: Array<{ tipo: string; href: string }>;
+  /** O contato tem foto (puxada do WhatsApp) em `/api/v1/contacts/:id/avatar`. */
+  contact_tem_foto?: boolean;
   /**
    * Derivado (não é coluna): os marcadores das CONVERSAS do contato deste
    * negócio — a terceira caixa, "Tags da conversa" no painel do Inbox, onde a
