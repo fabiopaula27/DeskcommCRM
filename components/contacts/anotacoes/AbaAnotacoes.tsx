@@ -6,7 +6,7 @@
  * tempo com data e hora de cada registro.
  */
 import { format } from "date-fns";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { FormularioDeTarefa } from "@/app/app/tasks/_components/FormularioDeTarefa";
 import { TextoComNegrito } from "@/components/contacts/TextoComNegrito";
@@ -17,17 +17,21 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useUser } from "@/hooks/auth/AuthProvider";
+import { AgendarComContato } from "./AgendarComContato";
+import { Gravador } from "./Gravador";
 import { useAnotacoes, useAudiosDaConversa, useResumoDoLead, type ResumoDoLead } from "@/hooks/contacts/useAnotacoes";
 import { useUpdateContact } from "@/hooks/contacts/useUpdateContact";
 import { useT } from "@/hooks/i18n/useT";
 import { useTasks } from "@/hooks/tasks/useTasks";
 import type { Anotacao } from "@/lib/contatos/anotacoes";
-import { linhaDoTempo, mimeDeGravacao } from "@/lib/contatos/linha-do-tempo-das-anotacoes";
+import { linhaDoTempo } from "@/lib/contatos/linha-do-tempo-das-anotacoes";
 import type { NovaTarefa, Tarefa } from "@/lib/tarefas/tipos";
-import { ChatCircle, ListChecks, Microphone, Note, PencilSimple, Plus, Sparkle, Trash, UploadSimple, X } from "@/lib/ui/icons";
+import { CalendarCheck, ChatCircle, ListChecks, Note, PencilSimple, Plus, Sparkle, Trash, UploadSimple } from "@/lib/ui/icons";
 
 type Props = {
   contactId: string;
+  /** Nome do contato, para o título do "Agendar com …". */
+  nomeDoContato?: string;
   podeEscrever: boolean;
   /** Chave do campo personalizado "Resumo" do contato; `null` = sem botão de salvar. */
   campoResumo: string | null;
@@ -35,9 +39,8 @@ type Props = {
 };
 
 const quando = (iso: string) => format(new Date(iso), "dd/MM/yyyy HH:mm");
-const LIMITE_DA_GRAVACAO_S = 600;
 
-export function AbaAnotacoes({ contactId, podeEscrever, campoResumo, camposAtuais }: Props) {
+export function AbaAnotacoes({ contactId, nomeDoContato = "", podeEscrever, campoResumo, camposAtuais }: Props) {
   const t = useT();
   const usuario = useUser();
   const notas = useAnotacoes(contactId);
@@ -45,6 +48,7 @@ export function AbaAnotacoes({ contactId, podeEscrever, campoResumo, camposAtuai
   const [tarefaAberta, setTarefaAberta] = useState(false);
   const [aberturas, setAberturas] = useState(0);
   const [audiosAbertos, setAudiosAbertos] = useState(false);
+  const [agendarAberto, setAgendarAberto] = useState(false);
 
   const itens = useMemo(
     () => linhaDoTempo(notas.lista.data?.anotacoes ?? [], tarefas.tarefas ?? []),
@@ -77,6 +81,9 @@ export function AbaAnotacoes({ contactId, podeEscrever, campoResumo, camposAtuai
               }}
             >
               <Plus className="mr-1.5 h-4 w-4" aria-hidden /> {t("Nova tarefa")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setAgendarAberto(true)}>
+              <CalendarCheck className="mr-1.5 h-4 w-4" aria-hidden /> {t("Agendar")}
             </Button>
           </div>
         </Card>
@@ -119,7 +126,17 @@ export function AbaAnotacoes({ contactId, podeEscrever, campoResumo, camposAtuai
         leadId={null}
         contactId={contactId}
         responsavelPadrao={usuario.id}
+        ditarPorAudio
       />
+
+      {agendarAberto && (
+        <AgendarComContato
+          contactId={contactId}
+          nomeDoContato={nomeDoContato}
+          aberto={agendarAberto}
+          aoMudarAbertura={setAgendarAberto}
+        />
+      )}
     </div>
   );
 }
@@ -172,93 +189,6 @@ function NovaAnotacao({ notas }: { notas: Notas }) {
         {notas.enviarAudio.isPending && <span className="text-xs text-text-muted">{t("Salvando e transcrevendo o áudio…")}</span>}
       </div>
     </div>
-  );
-}
-
-function Gravador({ aoGravar, desativado }: { aoGravar: (b: Blob, duracao: number) => void; desativado: boolean }) {
-  const t = useT();
-  const [gravando, setGravando] = useState(false);
-  const [segundos, setSegundos] = useState(0);
-  const [erro, setErro] = useState<string | null>(null);
-  const rec = useRef<{ r: MediaRecorder; partes: Blob[]; inicio: number; timer: number; descartar: boolean } | null>(null);
-
-  // Saiu da aba gravando: desliga o microfone e descarta — nada é enviado.
-  useEffect(
-    () => () => {
-      const atual = rec.current;
-      if (atual && atual.r.state !== "inactive") {
-        atual.descartar = true;
-        atual.r.stop();
-      }
-    },
-    [],
-  );
-
-  async function comecar() {
-    setErro(null);
-    const mime =
-      typeof MediaRecorder !== "undefined" ? mimeDeGravacao((m) => MediaRecorder.isTypeSupported(m)) : null;
-    if (!mime || !navigator.mediaDevices?.getUserMedia) {
-      setErro(t("Este navegador não grava áudio. Envie um arquivo de áudio."));
-      return;
-    }
-    let stream: MediaStream | null = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const r = new MediaRecorder(stream, { mimeType: mime });
-      const ativo = stream;
-      const estado = { r, partes: [] as Blob[], inicio: Date.now(), timer: 0, descartar: false };
-      r.ondataavailable = (e) => e.data.size > 0 && estado.partes.push(e.data);
-      r.onstop = () => {
-        ativo.getTracks().forEach((tr) => tr.stop());
-        window.clearInterval(estado.timer);
-        setGravando(false);
-        if (!estado.descartar && estado.partes.length) {
-          aoGravar(new Blob(estado.partes, { type: mime.split(";")[0] }), Math.round((Date.now() - estado.inicio) / 1000));
-        }
-      };
-      estado.timer = window.setInterval(() => {
-        const s = Math.round((Date.now() - estado.inicio) / 1000);
-        setSegundos(s);
-        if (s >= LIMITE_DA_GRAVACAO_S) r.stop();
-      }, 500);
-      rec.current = estado;
-      setSegundos(0);
-      setGravando(true);
-      r.start();
-    } catch {
-      stream?.getTracks().forEach((tr) => tr.stop());
-      setErro(t("Não consegui usar o microfone. Libere o acesso no navegador."));
-    }
-  }
-
-  function parar(descartar: boolean) {
-    if (!rec.current) return;
-    rec.current.descartar = descartar;
-    rec.current.r.stop();
-  }
-
-  if (gravando) {
-    const mm = String(Math.floor(segundos / 60)).padStart(1, "0");
-    const ss = String(segundos % 60).padStart(2, "0");
-    return (
-      <span className="flex items-center gap-2" role="status">
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" aria-hidden />
-        <span className="text-sm tabular-nums">{t("Gravando")} {mm}:{ss}</span>
-        <Button size="sm" onClick={() => parar(false)}>{t("Parar e salvar")}</Button>
-        <Button size="sm" variant="ghost" onClick={() => parar(true)} aria-label={t("Descartar gravação")}>
-          <X className="h-4 w-4" aria-hidden />
-        </Button>
-      </span>
-    );
-  }
-  return (
-    <>
-      <Button variant="outline" size="sm" disabled={desativado} onClick={comecar}>
-        <Microphone className="mr-1.5 h-4 w-4" aria-hidden /> {t("Gravar áudio")}
-      </Button>
-      {erro && <span className="text-xs text-destructive">{erro}</span>}
-    </>
   );
 }
 

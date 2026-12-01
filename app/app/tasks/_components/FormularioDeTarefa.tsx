@@ -30,6 +30,7 @@ import type {
   Tarefa,
 } from "@/lib/tarefas/tipos";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+import { DitarPorAudio } from "@/components/contacts/anotacoes/DitarPorAudio";
 
 interface Props {
   aberto: boolean;
@@ -53,6 +54,8 @@ interface Props {
    * ligar. Ausente = ninguém, como antes.
    */
   responsavelPadrao?: string | null;
+  /** Mostra "Ditar tarefa" (áudio → campos preenchidos). Exige `contactId`. */
+  ditarPorAudio?: boolean;
 }
 
 /** O valor do "ninguém" no Select — o Radix não aceita item com valor vazio. */
@@ -85,6 +88,7 @@ export function FormularioDeTarefa({
   contactId,
   demandaId,
   responsavelPadrao,
+  ditarPorAudio = false,
 }: Props) {
   const t = useT();
   const usuario = useUser();
@@ -162,6 +166,19 @@ export function FormularioDeTarefa({
         </DialogHeader>
 
         <form onSubmit={enviar} className="space-y-4">
+          {ditarPorAudio && contactId && !editando ? (
+            <DitarPorAudio
+              contactId={contactId}
+              tipo="tarefa"
+              onRascunho={(c) => {
+                if (c.titulo) setTitulo(c.titulo);
+                if (c.detalhes) setDescricao(c.detalhes);
+                if (c.data) setDia(c.data);
+                if (c.hora) setHora(c.hora);
+                if (c.prioridade) setPrioridade(c.prioridade);
+              }}
+            />
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="tarefa-titulo">{t("O que precisa ser feito")}</Label>
             <Input
