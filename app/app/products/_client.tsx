@@ -38,6 +38,7 @@ interface Rascunho {
   marca: string;
   categoria: string;
   preco: string;
+  tipo_de_preco: "fixo" | "orcamento";
   custo: string;
   quantidade: string;
   controla_estoque: boolean;
@@ -50,6 +51,7 @@ const VAZIO: Rascunho = {
   marca: "",
   categoria: "",
   preco: "",
+  tipo_de_preco: "fixo",
   custo: "",
   quantidade: "0",
   controla_estoque: true,
@@ -60,7 +62,7 @@ function doRascunho(
   r: Rascunho,
   t: (s: string) => string,
 ): Record<string, unknown> | { erro: string } {
-  const preco_cents = precoParaCentavos(r.preco);
+  const preco_cents = r.tipo_de_preco === "orcamento" && r.preco.trim() === "" ? 0 : precoParaCentavos(r.preco);
   if (preco_cents === null) return { erro: t("Preço inválido. Escreva assim: 5.499,00") };
   const custo_cents = r.custo.trim() === "" ? null : precoParaCentavos(r.custo);
   if (r.custo.trim() !== "" && custo_cents === null) return { erro: t("Custo inválido.") };
@@ -71,6 +73,7 @@ function doRascunho(
     ...(r.marca.trim() ? { marca: r.marca.trim() } : {}),
     ...(r.categoria.trim() ? { categoria: r.categoria.trim() } : {}),
     preco_cents,
+    tipo_de_preco: r.tipo_de_preco,
     custo_cents,
     controla_estoque: r.controla_estoque,
     quantidade: Number(r.quantidade) || 0,
@@ -480,6 +483,18 @@ export function ProdutosClient({
                 onChange={(e) => setRascunho({ ...rascunho, categoria: e.target.value })}
                 className="mt-1 h-9 w-full rounded-md border px-3"
               />
+            </label>
+            <label className="text-sm">
+              {t("Tipo de preço")}
+              <select
+                value={rascunho.tipo_de_preco}
+                onChange={(e) => setRascunho({ ...rascunho, tipo_de_preco: e.target.value as "fixo" | "orcamento" })}
+                className="mt-1 h-9 w-full rounded-md border bg-transparent px-3"
+                data-testid="produto-tipo-de-preco"
+              >
+                <option value="fixo">{t("Preço fixo")}</option>
+                <option value="orcamento">{t("Sob orçamento (definido depois)")}</option>
+              </select>
             </label>
             <label className="text-sm">
               {t("Preço de venda")}

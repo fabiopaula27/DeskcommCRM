@@ -51,6 +51,7 @@ import { JuntarComOutraFicha } from "@/components/contacts/JuntarComOutraFicha";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { AnonymizeDialog } from "@/components/contacts/AnonymizeDialog";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
+import { ProdutosDoContato } from "@/components/contacts/ProdutosDoContato";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
 import { ConversaNoDossie } from "@/components/kanban/ConversaNoDossie";
@@ -697,6 +698,9 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
               <CartaoDaCarteira contactId={contactId} />
             </div>
           )}
+          <div className="mt-4">
+            <ProdutosDoContato contactId={contactId} />
+          </div>
           <div className="mt-4">
             <RoteirosDoContato contactId={contactId} />
           </div>

@@ -128,6 +128,19 @@ export function EdicaoDoProduto({ produto, aoFechar }: { produto: Produto; aoFec
           />
         </label>
         <label className="text-sm">
+          {t("Tipo de preço")}
+          <select
+            value={rascunho.tipo_de_preco}
+            onChange={(e) => setRascunho({ ...rascunho, tipo_de_preco: e.target.value as "fixo" | "orcamento" })}
+            className="mt-1 h-9 w-full rounded-md border bg-transparent px-3"
+            disabled={desabilitado}
+            data-testid="edicao-tipo-de-preco"
+          >
+            <option value="fixo">{t("Preço fixo")}</option>
+            <option value="orcamento">{t("Sob orçamento (definido depois)")}</option>
+          </select>
+        </label>
+        <label className="text-sm">
           {t("Preço de venda")}
           <input
             value={rascunho.preco}

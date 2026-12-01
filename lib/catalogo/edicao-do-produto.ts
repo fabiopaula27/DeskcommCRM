@@ -35,6 +35,7 @@ export interface RascunhoDaEdicao {
   marca: string;
   categoria: string;
   preco: string;
+  tipo_de_preco: "fixo" | "orcamento";
   custo: string;
   quantidade: string;
   controla_estoque: boolean;
@@ -77,6 +78,7 @@ export function rascunhoDaEdicao(produto: Produto): RascunhoDaEdicao {
     marca: produto.marca ?? "",
     categoria: produto.categoria ?? "",
     preco: centavosParaTexto(produto.preco_cents),
+    tipo_de_preco: produto.tipo_de_preco ?? "fixo",
     custo: centavosParaTexto(produto.custo_cents),
     quantidade: String(produto.quantidade),
     controla_estoque: produto.controla_estoque,
@@ -104,7 +106,9 @@ export function corpoDaEdicao(
 ): ResultadoDaEdicao {
   // Preço e custo falham FECHADO, como na criação: texto que não dá pra ler é
   // erro com motivo, não um número chutado.
-  const preco = precoParaCentavos(rascunho.preco);
+  // "Sob orçamento" pode ficar sem preço de venda: vale 0 no catálogo.
+  const preco =
+    rascunho.tipo_de_preco === "orcamento" && rascunho.preco.trim() === "" ? 0 : precoParaCentavos(rascunho.preco);
   if (preco === null) return { corpo: {}, erro: t("Preço inválido. Escreva assim: 5.499,00") };
   const custo = rascunho.custo.trim() === "" ? null : precoParaCentavos(rascunho.custo);
   if (rascunho.custo.trim() !== "" && custo === null) {
@@ -127,6 +131,7 @@ export function corpoDaEdicao(
   if (marca !== (produto.marca ?? "")) corpo.marca = marca;
   if (categoria !== (produto.categoria ?? "")) corpo.categoria = categoria;
   if (preco !== produto.preco_cents) corpo.preco_cents = preco;
+  if (rascunho.tipo_de_preco !== (produto.tipo_de_preco ?? "fixo")) corpo.tipo_de_preco = rascunho.tipo_de_preco;
   if (custo !== produto.custo_cents) corpo.custo_cents = custo;
   if (rascunho.controla_estoque !== produto.controla_estoque) {
     corpo.controla_estoque = rascunho.controla_estoque;
