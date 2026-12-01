@@ -31,7 +31,7 @@ export function ProdutosDoContato({ contactId, moeda = MOEDA_PADRAO }: { contact
     <Card className="space-y-3 p-4" data-testid="produtos-do-contato">
       <div className="flex items-center gap-2">
         <ShoppingCart size={18} aria-hidden />
-        <h3 className="text-sm font-semibold">{t("Produtos")}</h3>
+        <h3 className="text-sm font-semibold">{t("Produtos / Serviços")}</h3>
         <span className="ml-auto text-sm">
           {t("Total")}: <strong className="tabular-nums">{formatValorDoNegocio(total.totalCents, moeda)}</strong>
           {total.aDefinir > 0 && <span className="ml-1 text-text-muted">(+{total.aDefinir} {t("a definir")})</span>}

@@ -15,6 +15,7 @@ import { ConversaSlot } from "./ConversaSlot";
 import { ScoreSlot } from "./ScoreSlot";
 import { OwnerBadge } from "./OwnerBadge";
 import { ContatoNoCard } from "./ContatoNoCard";
+import { ProdutosEFechamentoNoCard } from "./ProdutosEFechamentoNoCard";
 import { ArquivosNoCard } from "./ArquivosNoCard";
 import { TarefasNoCard } from "./TarefasNoCard";
 import { FotoDoLeadNoCard } from "./FotoDoLeadNoCard";
@@ -344,6 +345,15 @@ export function KanbanCard({
             )}
             {!value && !recorrente && "—"}
           </p>
+
+          {!denso && (
+            <ProdutosEFechamentoNoCard
+              lead={lead}
+              pipelineId={pipelineId}
+              moeda={card.currency}
+              podeDecidir={!somenteLeitura}
+            />
+          )}
 
           {/* ③ a linha do agente — um slot, três estados, nunca três blocos. */}
           <div className={cn("flex items-center gap-2 text-xs", denso ? "mt-1 h-5" : "mt-1.5 h-6")}>

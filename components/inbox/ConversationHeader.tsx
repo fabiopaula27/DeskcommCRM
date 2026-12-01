@@ -1,4 +1,5 @@
 "use client";
+import { ResumoDaConversa } from "./ResumoDaConversa";
 import { useState, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
@@ -397,6 +398,9 @@ export function ConversationHeader({
         )}
         {!conversation.is_group && c?.id && activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent && (
           <ReservarServicoNaConversa key={`${activeOrg.orgId}:${conversation.id}`} contactId={c.id} conversationId={conversation.id} contactName={displayName}/>
+        )}
+        {activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent && (
+          <ResumoDaConversa key={conversation.id} conversationId={conversation.id} contactId={c?.id ?? null} />
         )}
         {/* Videochamada (#2440): sem JITSI_SERVER_URL este botão não renderiza,
             então ele não ocupa lugar nem na instalação que não oferece a feature.
