@@ -2000,6 +2000,7 @@ export const DICIONARIO: Traducoes = {
   Webhooks: { es: "Webhooks" },
   Desempenho: { es: "Rendimiento" },
   Relatórios: { es: "Informes" },
+  "Conversar no WhatsApp": { es: "Conversar por WhatsApp" },
   "Definir preço": { es: "Definir precio" },
   "Desconto inválido.": { es: "Descuento no válido." },
   "Editar produto": { es: "Editar producto" },

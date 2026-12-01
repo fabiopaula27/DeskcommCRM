@@ -49,6 +49,8 @@ vi.mock("@/hooks/kanban/useBoard", () => ({
   chaveDoQuadro: (pipelineId: string | null) => ["kanban-board", pipelineId],
 }));
 vi.mock("sonner", () => ({ toast }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...resto }: { href: string; children: ReactNode }) => (
     <a href={href} {...resto}>
@@ -103,12 +105,12 @@ afterEach(cleanup);
 
 describe("ContatoNoCard", () => {
   it("não renderiza nada quando o negócio não tem dado de contato", () => {
-    const { container } = render(<ContatoNoCard lead={{}} />);
+    const { container } = comQuery(<ContatoNoCard lead={{}} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("⭐ mostra telefone, e-mail e um link por rede, abrindo em outra aba", () => {
-    render(
+    comQuery(
       <ContatoNoCard
         lead={{
           contact_phone: "+5511999998888",
@@ -121,8 +123,11 @@ describe("ContatoNoCard", () => {
       />,
     );
 
-    expect(screen.getByText("+5511999998888")).toBeInTheDocument();
-    expect(screen.getByText("ana@exemplo.com")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Conversar no WhatsApp: +5511999998888" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Enviar e-mail: ana@exemplo.com" })).toHaveAttribute(
+      "href",
+      "mailto:ana@exemplo.com",
+    );
 
     const instagram = screen.getByRole("link", { name: "Abrir Instagram" });
     expect(instagram).toHaveAttribute("href", "https://www.instagram.com/loja");
@@ -135,7 +140,7 @@ describe("ContatoNoCard", () => {
   });
 
   it("⭐ só renderiza link http(s) — javascript: que chegue por fora não vira clicável", () => {
-    render(
+    comQuery(
       <ContatoNoCard
         lead={{
           contact_links: [
@@ -153,7 +158,7 @@ describe("ContatoNoCard", () => {
 
   it("⭐ clicar num link NÃO abre o dossiê (o card inteiro tem onClick)", () => {
     const abrirDossie = vi.fn();
-    render(
+    comQuery(
       <div onClick={abrirDossie}>
         <ContatoNoCard
           lead={{ contact_links: [{ tipo: "site", href: "https://exemplo.com.br/" }] }}
@@ -163,6 +168,31 @@ describe("ContatoNoCard", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Abrir Site" }));
 
+    expect(abrirDossie).not.toHaveBeenCalled();
+  });
+});
+
+describe("ContatoNoCard — ícones de ação", () => {
+  it("sem telefone não há WhatsApp; sem e-mail não há envelope", () => {
+    comQuery(<ContatoNoCard lead={{ contact_email: "a@b.com" }} />);
+    expect(screen.queryByRole("button", { name: /WhatsApp/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Enviar e-mail/ })).toBeInTheDocument();
+  });
+
+  it("WhatsApp com conversa vai direto ao Inbox, sem abrir o dossiê", () => {
+    const abrirDossie = vi.fn();
+    comQuery(
+      <div onClick={abrirDossie}>
+        <ContatoNoCard
+          lead={{
+            contact_phone: "+5516999990000",
+            conversa: { id: "conv-9", preview: null, last_message_at: null, unread: 0 },
+          }}
+        />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /WhatsApp/ }));
+    expect(push).toHaveBeenCalledWith("/app/inbox?id=conv-9");
     expect(abrirDossie).not.toHaveBeenCalled();
   });
 });
