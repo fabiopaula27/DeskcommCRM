@@ -719,6 +719,7 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
         <TabsContent value="notes" className="mt-4">
           <AbaAnotacoes
             contactId={contactId}
+            nomeDoContato={contact.name || contact.display_name || ""}
             podeEscrever={Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent) && !contact.is_anonymized}
             campoResumo={campoDoResumo(
               camposPorEscopo(camposDoFunil(pipelineQuery.data?.pipeline.settings ?? null), "contato"),
