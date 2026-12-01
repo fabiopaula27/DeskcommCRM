@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
+import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
 import { Phone, ArrowRight, MagnifyingGlass } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -134,6 +135,9 @@ export function ConversationHeader({
    */
   const contatoTravadoComEquipe = c?.force_human === true;
   const displayName = rotuloParaAEquipe(c, t);
+  // Etiquetas do contato e da conversa, sem repetir, ao lado do nome (até 2).
+  const todasAsEtiquetas = [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])].map((x) => x.trim()).filter(Boolean))];
+  const etiquetasDoTopo = { todas: todasAsEtiquetas, visiveis: todasAsEtiquetas.slice(0, 2), resto: Math.max(0, todasAsEtiquetas.length - 2) };
   /**
    * POR ONDE ESTA CONVERSA ENTROU — o mesmo rótulo da lista e da tela de
    * canais (#2383). `null` quando não há canal, e aí o badge não existe.
@@ -284,6 +288,14 @@ export function ConversationHeader({
         <div className="flex min-w-0 items-center gap-1.5">
           <ChannelLogo channel={conversation.channel_sessions} size={20} />
           <h2 className="min-w-0 truncate text-sm font-semibold" title={displayName}>{displayName}</h2>
+          {etiquetasDoTopo.visiveis.map((tag) => (
+            <ChipDeEtiqueta key={tag} tag={tag} className="h-4 shrink-0 px-1.5 text-[10px]" />
+          ))}
+          {etiquetasDoTopo.resto > 0 && (
+            <span className="shrink-0 text-[10px] text-text-muted" title={etiquetasDoTopo.todas.join(", ")}>
+              +{etiquetasDoTopo.resto}
+            </span>
+          )}
           <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>

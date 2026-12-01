@@ -278,7 +278,7 @@ async function withConversas(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("conversations")
-      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags")
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_sessions:channel_session_id (provider, social_platform:metadata->>social_platform)")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
       .order("last_message_at", { ascending: false, nullsFirst: false }),
@@ -287,13 +287,14 @@ async function withConversas(
 
   const porContato = new Map<string, NonNullable<Lead["conversa"]>>();
   const marcadoresPorContato = new Map<string, Set<string>>();
-  for (const row of (data ?? []) as Array<{
+  for (const row of (data ?? []) as unknown as Array<{
     id: string;
     contact_id: string;
     last_message_preview: string | null;
     last_message_at: string | null;
     unread_count_for_assignee: number | null;
     tags: string[] | null;
+    channel_sessions?: { provider: string | null; social_platform?: string | null } | Array<{ provider: string | null; social_platform?: string | null }> | null;
   }>) {
     // Os marcadores somam TODAS as conversas; a linha do card é só a mais recente.
     for (const tag of row.tags ?? []) {
@@ -308,6 +309,7 @@ async function withConversas(
       preview: row.last_message_preview,
       last_message_at: row.last_message_at,
       unread: row.unread_count_for_assignee ?? 0,
+      canal: (Array.isArray(row.channel_sessions) ? row.channel_sessions[0] : row.channel_sessions) ?? null,
     });
   }
 
@@ -360,7 +362,7 @@ async function withMarcadoresDoContato(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("contacts")
-      .select("id, tags, phone_number, email, custom_fields, is_anonymized")
+      .select("id, tags, phone_number, email, custom_fields, is_anonymized, avatar_storage_path")
       .eq("organization_id", organizationId)
       .in("id", lote),
   );

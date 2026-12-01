@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { FichasDoModulo } from "@/components/modulos/FichasDoModulo";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -281,6 +282,16 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
       )}
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 items-start gap-3">
+          {/* A foto puxada do WhatsApp; sem ela (ou anonimizado), as iniciais. */}
+          <Avatar className="h-12 w-12 shrink-0">
+            {!contact.is_anonymized ? (
+              <AvatarImage src={`/api/v1/contacts/${contact.id}/avatar`} alt="" className="object-cover" />
+            ) : null}
+            <AvatarFallback className="bg-surface-elevated text-sm font-medium text-text-muted">
+              {(displayName || "?").trim().slice(0, 1).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
         <div className="min-w-0">
           {/* Sem truncar: nome é dado que a tela existe pra mostrar, e cortar
               com reticências sem um jeito de ver o resto violaria o princípio
@@ -312,6 +323,7 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
             {contact.ai_opt_out && <Badge variant="secondary">{t("Sempre atendimento humano")}</Badge>}
             {contact.is_anonymized && <Badge variant="destructive">{t("Anonimizado")}</Badge>}
           </div>
+        </div>
         </div>
         {!contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
