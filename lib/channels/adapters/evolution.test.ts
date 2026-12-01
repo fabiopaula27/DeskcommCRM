@@ -128,3 +128,17 @@ describe("evolutionAdapter.checkHealth", () => {
     expect(h).toEqual({ reachable: false, status: null, detail: "evolution_indisponivel" });
   });
 });
+
+describe("foto de perfil (Evolution)", () => {
+  it("manda o número puro (sem @c.us) e devolve a URL; erro vira null", async () => {
+    const { evolutionAdapter } = await import("./evolution");
+    const fotoDePerfil = vi.fn().mockResolvedValue("https://pps.whatsapp.net/x.jpg");
+    cliente = { fotoDePerfil };
+    const u = await evolutionAdapter.fetchProfilePictureUrl!({ sessionRef: "dc-1", recipient: "5516999990000@c.us" } as never);
+    expect(u).toBe("https://pps.whatsapp.net/x.jpg");
+    expect(fotoDePerfil).toHaveBeenCalledWith({ nome: "dc-1", numero: "5516999990000" });
+    fotoDePerfil.mockRejectedValueOnce(new Error("x"));
+    expect(await evolutionAdapter.fetchProfilePictureUrl!({ sessionRef: "dc-1", recipient: "123@lid" } as never)).toBeNull();
+    expect(fotoDePerfil).toHaveBeenLastCalledWith({ nome: "dc-1", numero: "123@lid" });
+  });
+});

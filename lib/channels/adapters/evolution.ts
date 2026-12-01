@@ -93,6 +93,22 @@ export const evolutionAdapter: ChannelAdapter = {
     }
   },
 
+  // URL assinada e temporária do CDN do WhatsApp: quem chama baixa e persiste.
+  async fetchProfilePictureUrl(input: { sessionRef: string; recipient: string }): Promise<string | null> {
+    const client = createEvolutionClient();
+    if (!client) return null;
+    // O cron manda `5516…@c.us` (formato do WAHA) ou `…@lid`; a Evolution quer
+    // o número puro, ou o JID completo quando é LID.
+    const r = input.recipient.trim();
+    const numero = r.endsWith("@lid") ? r : r.replace(/@.*$/, "").replace(/\D/g, "");
+    if (!numero) return null;
+    try {
+      return await client.fotoDePerfil({ nome: input.sessionRef, numero });
+    } catch {
+      return null;
+    }
+  },
+
   codes: {
     notConfigured: "evolution_not_configured",
     sendFailed: "evolution_error",

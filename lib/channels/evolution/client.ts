@@ -37,6 +37,8 @@ export interface EvolutionClient {
     nomeArquivo?: string;
     legenda?: string;
   }): Promise<{ externalId: string }>;
+  /** URL (temporária) da foto de perfil do número/JID; `null` quando o contato não tem ou esconde. */
+  fotoDePerfil(a: { nome: string; numero: string }): Promise<string | null>;
 }
 
 export function nomeDaInstancia(channelSessionId: string): string {
@@ -149,6 +151,17 @@ export function createEvolutionClient(cfg?: {
       // delete SEMPRE roda, para nao deixar instancia orfa no servidor.
       await chamar("DELETE", `/instance/logout/${n}`).catch(() => undefined);
       await chamar("DELETE", `/instance/delete/${n}`, undefined, [404]);
+    },
+
+    async fotoDePerfil({ nome, numero }) {
+      const { json } = await chamar(
+        "POST",
+        `/chat/fetchProfilePictureUrl/${encodeURIComponent(nome)}`,
+        { number: numero },
+        [400, 404],
+      );
+      const u = str(json?.profilePictureUrl);
+      return u && /^https:\/\//i.test(u) ? u : null;
     },
 
     async enviarTexto({ nome, numero, texto }) {
