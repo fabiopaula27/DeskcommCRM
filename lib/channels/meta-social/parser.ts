@@ -40,8 +40,14 @@ export function parsearEventos(payload: unknown): EventoSocial[] {
   for (const entrada of raiz.entry) {
     const e = obj(entrada);
     const contaId = str(e?.id);
-    if (!e || !contaId || !Array.isArray(e.messaging)) continue;
-    for (const item of e.messaging) {
+    if (!e || !contaId) continue;
+    // `standby`: a mensagem chega assim quando outra ferramenta é a receptora
+    // principal da conta (handover da Meta). Lemos as duas; o mid deduplica.
+    const itens = [
+      ...(Array.isArray(e.messaging) ? e.messaging : []),
+      ...(Array.isArray(e.standby) ? e.standby : []),
+    ];
+    for (const item of itens) {
       const m = obj(item);
       const msg = obj(m?.message);
       const mid = str(msg?.mid);

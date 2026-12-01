@@ -71,3 +71,14 @@ describe("paraMensagemDoIngest", () => {
     expect(paraMensagemDoIngest(e!).direction).toBe("outbound");
   });
 });
+
+describe("parsearEventos — standby (outra ferramenta é a principal)", () => {
+  it("lê a mensagem que chega em standby", () => {
+    const ev = parsearEventos({
+      object: "instagram",
+      entry: [{ id: "IG1", standby: [{ sender: { id: "L1" }, recipient: { id: "IG1" }, timestamp: 1, message: { mid: "m1", text: "Boa tarde" } }] }],
+    });
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ leadId: "L1", mid: "m1", texto: "Boa tarde", eco: false });
+  });
+});

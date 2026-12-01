@@ -4,6 +4,7 @@ export function channelBrand(
 ) {
   switch (session?.provider) {
     case "waha":
+    case "evolution":
     case "meta_cloud":
     case "zernio":
     case "datafy":

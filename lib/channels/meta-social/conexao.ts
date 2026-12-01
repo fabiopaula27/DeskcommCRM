@@ -30,7 +30,7 @@ export const PERMISSOES_DO_LOGIN = [
   "instagram_manage_messages",
   "business_management",
 ] as const;
-export const CAMPOS_DA_PAGINA = "messages,messaging_postbacks,message_echoes";
+export const CAMPOS_DA_PAGINA = "messages,messaging_postbacks,message_echoes,standby";
 
 export type ConfigDoLogin = { appId: string; configId: string | null };
 
