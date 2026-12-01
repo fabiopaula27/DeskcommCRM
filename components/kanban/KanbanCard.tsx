@@ -325,6 +325,8 @@ export function KanbanCard({
               `card-valor` é o observável do teste: o MESMO elemento carrega o
               valor único e a mensalidade, para nenhuma tela de teste achar que
               "os dois aparecem" olhando dois lugares diferentes. */}
+          {/* Com produtos no card, o "Total" destacado substitui esta linha. */}
+          {(denso || !(lead.produtos?.length)) && (
           <p
             data-testid="card-valor"
             className={cn(
@@ -345,6 +347,7 @@ export function KanbanCard({
             )}
             {!value && !recorrente && "—"}
           </p>
+          )}
 
           {!denso && (
             <ProdutosEFechamentoNoCard
