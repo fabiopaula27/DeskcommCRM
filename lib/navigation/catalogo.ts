@@ -397,7 +397,7 @@ export const NAV_CATALOG = [
     // atendente de IA, dentro do Inbox. O humano não abre esta tela para
     // vender — abre para cadastrar o que vende.
     href: "/app/products",
-    label: "Produtos",
+    label: "Produtos / Serviços",
     description: "O catálogo da loja, com o preço que o atendente de IA responde.",
     icon: "Storefront",
     group: "crm",

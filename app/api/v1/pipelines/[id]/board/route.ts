@@ -12,6 +12,7 @@
  * (PGRST116). Routing through the API ensures the server-side cookie reader
  * runs, same as every other authed query.
  */
+import { subtotalDoItem } from "@/lib/negocios/produtos-do-negocio";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
@@ -527,6 +528,48 @@ async function withAnexos(
   };
 }
 
+/**
+ * Os produtos/serviços de cada negócio (migration 9117), para o card mostrar a
+ * lista com valor e o total. Uma leitura em lotes para o quadro inteiro.
+ * Tabela ausente (SQL não rodou) ou erro: o card fica sem a lista — produto é
+ * informativo no card, não vale derrubar o quadro.
+ */
+async function withProdutos(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  leads: Lead[],
+): Promise<Lead[]> {
+  const leadIds = leads.map((l) => l.id);
+  if (leadIds.length === 0) return leads;
+  const { data, error } = await buscaEmLotes(leadIds, (lote) =>
+    supabase
+      .from("crm_lead_products")
+      .select("id, lead_id, nome, quantidade, preco_unit_cents, desconto_cents")
+      .eq("organization_id", organizationId)
+      .in("lead_id", lote)
+      .order("created_at", { ascending: true }),
+  );
+  if (error) return leads;
+  const porLead = new Map<string, NonNullable<Lead["produtos"]>>();
+  for (const r of (data ?? []) as Array<{
+    id: string; lead_id: string; nome: string; quantidade: number;
+    preco_unit_cents: number | null; desconto_cents: number;
+  }>) {
+    const lista = porLead.get(r.lead_id) ?? [];
+    lista.push({
+      id: r.id,
+      nome: r.nome,
+      subtotal_cents: subtotalDoItem({
+        quantidade: Number(r.quantidade),
+        preco_unit_cents: r.preco_unit_cents === null ? null : Number(r.preco_unit_cents),
+        desconto_cents: Number(r.desconto_cents),
+      }),
+    });
+    porLead.set(r.lead_id, lista);
+  }
+  return leads.map((l) => (porLead.has(l.id) ? { ...l, produtos: porLead.get(l.id) } : l));
+}
+
 export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id: pipelineId } = await ctx.params;
@@ -677,10 +720,16 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", leadsComAnexos.error, 500, { requestId });
   }
 
-  const leadsComConversa = await withConversas(
+  const leadsComProdutos = await withProdutos(
     supabase,
     (pipeline as Pipeline).organization_id,
     leadsComAnexos.leads,
+  );
+
+  const leadsComConversa = await withConversas(
+    supabase,
+    (pipeline as Pipeline).organization_id,
+    leadsComProdutos,
   );
   if (leadsComConversa.error) {
     return fail("internal_error", leadsComConversa.error, 500, { requestId });

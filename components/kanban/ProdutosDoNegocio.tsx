@@ -55,6 +55,7 @@ export function ProdutosDoNegocio({
   const recarregar = () => {
     qc.invalidateQueries({ queryKey: chave(leadId) });
     qc.invalidateQueries({ queryKey: ["produtos-do-contato"] });
+    qc.invalidateQueries({ queryKey: ["board"] });
   };
   const editarItem = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
@@ -79,10 +80,10 @@ export function ProdutosDoNegocio({
   }
 
   return (
-    <section className="space-y-2" aria-label={t("Produtos")} data-testid="produtos-do-negocio">
+    <section className="space-y-2" aria-label={t("Produtos / Serviços")} data-testid="produtos-do-negocio">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-          <ShoppingCart size={16} aria-hidden /> {t("Produtos")}
+          <ShoppingCart size={16} aria-hidden /> {t("Produtos / Serviços")}
         </h3>
         {podeEditar && (
           <Button size="sm" onClick={() => setAdicionando(true)}>

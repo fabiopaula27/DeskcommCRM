@@ -91,6 +91,8 @@ export interface Lead {
    * `null` para contato SEM conversa (o card mostra "Abrir conversa", #1993) e
    * deixa ausente (`undefined`) para lead sem contato. Nunca um objeto vazio.
    */
+  /** Produtos/serviços do negócio (rota do quadro). `subtotal_cents` null = a definir. */
+  produtos?: Array<{ id: string; nome: string; subtotal_cents: number | null }>;
   conversa?: {
     id: string;
     /** O que a lista do inbox mostra: última mensagem, já truncada na origem. */
