@@ -152,6 +152,8 @@ export const produtoCreateSchema = z.object({
   marca: z.string().trim().max(80).optional(),
   categoria: z.string().trim().max(80).optional(),
   preco_cents: z.number().int().min(0, "preço não pode ser negativo"),
+  /** `fixo`: o preço vai direto ao negócio. `orcamento`: entra sem preço, definido depois do orçamento. */
+  tipo_de_preco: z.enum(["fixo", "orcamento"]).default("fixo"),
   // ⚠️ `moeda` NÃO entra aqui de propósito, e a ausência é a regra.
   //
   // Ela esteve neste schema e era controle decorativo ao contrário: a rota
@@ -188,6 +190,7 @@ export interface Produto {
   marca: string | null;
   categoria: string | null;
   preco_cents: number;
+  tipo_de_preco?: "fixo" | "orcamento";
   moeda: string;
   custo_cents: number | null;
   controla_estoque: boolean;
@@ -202,5 +205,5 @@ export interface Produto {
 
 /** As colunas que a tela e a rota leem — uma lista, não duas. */
 export const COLUNAS_DO_PRODUTO =
-  "id, codigo, nome, descricao, marca, categoria, preco_cents, moeda, custo_cents, " +
+  "id, codigo, nome, descricao, marca, categoria, preco_cents, tipo_de_preco, moeda, custo_cents, " +
   "controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";

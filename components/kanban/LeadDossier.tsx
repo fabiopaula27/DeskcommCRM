@@ -22,6 +22,7 @@ import { TarefasDoNegocio } from "./TarefasDoNegocio";
 import { OwnerBadge } from "./OwnerBadge";
 import { EtapaNoDossie } from "./EtapaNoDossie";
 import { SecaoDoDossie, useSecoesRecolhidas } from "./SecaoDoDossie";
+import { ProdutosDoNegocio } from "./ProdutosDoNegocio";
 import { resolveLeadOwner } from "@/lib/kanban/owner";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
 import { formatValorDoNegocio, MOEDA_PADRAO } from "@/lib/money";
@@ -313,6 +314,16 @@ export function LeadDossier({
             para agir procura o próximo passo primeiro. Não entram no
             recolhimento deste PR: o autor citou as três seções acima, e tarefa
             é trabalho em curso, não consulta. */}
+        {/* Produtos do negócio (migration 9117): o que está sendo vendido. */}
+        <div className="border-b border-border py-3">
+          <ProdutosDoNegocio
+            leadId={lead.id}
+            pipelineId={pipelineId}
+            moeda={lead.currency}
+            podeEditar={podeEditarTarefas}
+          />
+        </div>
+
         <TarefasDoNegocio
           leadId={lead.id}
           contactId={lead.contact_id}
