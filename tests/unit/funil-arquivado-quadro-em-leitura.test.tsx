@@ -20,6 +20,10 @@ const dossies = vi.hoisted(() => ({ abertos: 0 }));
  * `Draggable` entrega os `provided` vazios + o `snapshot` que o card lê. O que
  * este arquivo mede não é arrasto — é o que o card OFERECE.
  */
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
+}));
 vi.mock("@hello-pangea/dnd", () => ({
   DragDropContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Droppable: ({

@@ -15,6 +15,8 @@ import { ConversaSlot } from "./ConversaSlot";
 import { ScoreSlot } from "./ScoreSlot";
 import { OwnerBadge } from "./OwnerBadge";
 import { ContatoNoCard } from "./ContatoNoCard";
+import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { marcadoresDoCard } from "@/lib/kanban/marcadores-do-card";
 import { ProdutosEFechamentoNoCard } from "./ProdutosEFechamentoNoCard";
 import { ArquivosNoCard } from "./ArquivosNoCard";
 import { TarefasNoCard } from "./TarefasNoCard";
@@ -113,6 +115,7 @@ export function KanbanCard({
 }: KanbanCardProps) {
   const t = useT();
   const value = formatValor(card.valueCents, card.currency);
+  const marcadores = marcadoresDoCard(lead);
   /**
    * A MENSALIDADE, ao lado do valor único (fatia 1 da #3602): o card escreve
    * "R$ 3.000 + R$ 500/mês". Os dois números aparecem — nunca a soma, que é
@@ -179,7 +182,7 @@ export function KanbanCard({
           aria-label={`${t("Negócio")}: ${card.title}`}
           onClick={handleClick}
           // Tags saem do card (Lei A): ficam a um hover, sem ocupar altura.
-          title={card.tags.length > 0 ? `Tags: ${card.tags.join(", ")}` : undefined}
+          title={marcadores.length > 0 ? `Tags: ${marcadores.join(", ")}` : undefined}
           // `data-densidade` é o observável da densidade: o teste de tela mede
           // o card, não o estado do React.
           data-densidade={denso ? "compacta" : "confortavel"}
@@ -325,6 +328,19 @@ export function KanbanCard({
               `card-valor` é o observável do teste: o MESMO elemento carrega o
               valor único e a mensalidade, para nenhuma tela de teste achar que
               "os dois aparecem" olhando dois lugares diferentes. */}
+          {/* As tags do lead (negócio + contato + conversa), até 3 e "+N". */}
+          {!denso && marcadores.length > 0 && (
+            <div className="mt-1 flex flex-wrap items-center gap-1" data-testid="tags-no-card">
+              {marcadores.slice(0, 3).map((tag) => (
+                <ChipDeEtiqueta key={tag} tag={tag} className="max-w-[9rem] truncate px-1.5 py-0 text-[10px]" />
+              ))}
+              {marcadores.length > 3 && (
+                <span className="text-[10px] text-text-muted" title={marcadores.slice(3).join(", ")}>
+                  +{marcadores.length - 3}
+                </span>
+              )}
+            </div>
+          )}
           {/* Com produtos no card, o "Total" destacado substitui esta linha. */}
           {(denso || !(lead.produtos?.length)) && (
           <p
