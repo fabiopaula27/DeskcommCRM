@@ -147,3 +147,41 @@ describe("lerEventoEvolution", () => {
     }
   });
 });
+
+describe("anúncio Click-to-WhatsApp (externalAdReply)", () => {
+  const base = (contexto: Record<string, unknown>, fromMe = false) =>
+    JSON.stringify({
+      event: "messages.upsert",
+      instance: "crm-teste",
+      data: {
+        key: { remoteJid: "5511999990001@s.whatsapp.net", fromMe, id: "AD1" },
+        message: { extendedTextMessage: { text: "Oi, vi o anúncio", ...contexto } },
+        messageTimestamp: 1763298000,
+      },
+    });
+  const ad = {
+    contextInfo: {
+      externalAdReply: {
+        title: "Promo", body: "Fale conosco", sourceType: "AD", sourceId: "120200",
+        sourceUrl: "https://fb.me/x", ctwaClid: "ARclid123",
+      },
+    },
+  };
+
+  it("lê o ctwaClid no formato do referral oficial", () => {
+    const l = lerEventoEvolution(base(ad));
+    expect(l.ok && l.evento.tipo === "mensagem" && l.evento.anuncio).toMatchObject({
+      source_type: "ad", ctwa_clid: "ARclid123", source_id: "120200", headline: "Promo",
+    });
+  });
+
+  it("sem externalAdReply, anuncio é null", () => {
+    const l = lerEventoEvolution(base({}));
+    expect(l.ok && l.evento.tipo === "mensagem" && l.evento.anuncio).toBeNull();
+  });
+
+  it("mensagem nossa (fromMe) não vira atribuição", () => {
+    const l = lerEventoEvolution(base(ad, true));
+    expect(l.ok && l.evento.tipo === "mensagem" && l.evento.anuncio).toBeNull();
+  });
+});

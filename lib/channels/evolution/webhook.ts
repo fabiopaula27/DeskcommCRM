@@ -37,6 +37,13 @@ export type EvolutionEvento =
         base64: string | null;
         nomeArquivo: string | null;
       } | null;
+      /**
+       * Clique em anúncio (Click-to-WhatsApp), já no formato do `referral` da
+       * API oficial para reaproveitar `extrairAtribuicaoMeta`. Vem do
+       * `contextInfo.externalAdReply` do Baileys — NÃO garantido pela Meta: só
+       * existe quando a versão do WhatsApp/Evolution o repassa.
+       */
+      anuncio: Record<string, unknown> | null;
     }
   | {
       tipo: "status";
@@ -95,6 +102,32 @@ function timestampDe(v: unknown): Date | null {
   return n !== null && Number.isFinite(n) && n > 0 ? new Date(n * 1000) : null;
 }
 
+/**
+ * Procura `externalAdReply` no `contextInfo` da mensagem — a Evolution o põe
+ * em `data.contextInfo` (v2) ou dentro do subtipo (`extendedTextMessage`,
+ * `imageMessage`…). Devolve no formato do `referral` oficial.
+ */
+export function anuncioDoContexto(data: Obj, message: Obj): Record<string, unknown> | null {
+  const contextos: Array<Obj | null> = [obj(data.contextInfo), obj(message.messageContextInfo)];
+  for (const v of Object.values(message)) contextos.push(obj(obj(v)?.contextInfo));
+  for (const c of contextos) {
+    const ad = obj(c?.externalAdReply);
+    if (!ad) continue;
+    const tipo = str(ad.sourceType)?.toLowerCase() ?? null;
+    return {
+      source_type: tipo,
+      ctwa_clid: str(ad.ctwaClid) ?? str(ad.ctwa_clid),
+      source_id: str(ad.sourceId) ?? str(ad.source_id),
+      source_url: str(ad.sourceUrl) ?? str(ad.source_url),
+      headline: str(ad.title),
+      body: str(ad.body),
+      thumbnail_url: str(ad.thumbnailUrl) ?? str(ad.originalImageUrl),
+      origem: "evolution.externalAdReply",
+    };
+  }
+  return null;
+}
+
 function lerMensagem(instancia: string, data: Obj): EvolutionEvento {
   const key = obj(data.key);
   const remoteJid = str(key?.remoteJid);
@@ -138,6 +171,7 @@ function lerMensagem(instancia: string, data: Obj): EvolutionEvento {
     timestamp: timestampDe(data.messageTimestamp),
     texto,
     midia,
+    anuncio: key.fromMe === true ? null : anuncioDoContexto(data, message),
   };
 }
 

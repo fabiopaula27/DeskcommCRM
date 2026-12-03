@@ -32,6 +32,8 @@ import { sincronizarSaudeDaConexao } from "@/lib/channels/health";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { aplicarEfeitosPosEntrada } from "@/lib/channels/pos-entrada";
+import { extrairAtribuicaoMeta } from "@/lib/channels/atribuicao-de-anuncio-oficial";
+import { estamparAtribuicaoDoContato } from "@/lib/leads/atribuicao-de-anuncio";
 import { pausarIaPorAtendimentoManual } from "@/lib/escalacao/atendimento-manual";
 import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-whatsapp-ao-caso";
 import { logger } from "@/lib/logger";
@@ -184,6 +186,11 @@ async function ingerirMensagem(
   } as never);
   const contactId = erroContato ? null : ((contato as string | null) ?? null);
   if (!contactId) return { status: "ignored", reason: "contato_nao_resolvido" };
+
+  // Clique em anúncio: estampar ANTES de `aplicarEfeitosPosEntrada` (é lá que o
+  // lead nasce), como no canal oficial. A guarda de primeiro toque é do banco.
+  const atribuicao = direction === "inbound" ? extrairAtribuicaoMeta(msg.anuncio) : null;
+  if (atribuicao) await estamparAtribuicaoDoContato(admin, input.organizationId, contactId, atribuicao);
 
   const { data: conversa, error: erroConversa } = await admin.rpc(
     "fn_upsert_wa_conversation" as never,
