@@ -1,5 +1,5 @@
 import { googleRpc } from "./google/sync-store";
-import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
+import { consultarServico, ehTimeout, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
 import { lerCorposDoLembrete } from "./lembretes";
 /**
  * OS HORÁRIOS LIVRES DE UMA ORGANIZAÇÃO — a coleta, num lugar só.
@@ -258,7 +258,7 @@ export async function horariosLivresDaOrg(
         fontesDefasadas: [], agendaExternaNuncaLida: unverified, googleCoberturaParcial: unverified,
         servico: { event_type_id: tipo.id, booking_mode: service.booking_mode, revision: service.service_revision, availability: result.availability } };
     } catch (error) {
-      return { ok: false, codigo: "erro_interno", motivoParaOperador: error instanceof Error ? error.message : "Não foi possível consultar o serviço.",
+      return { ok: false, codigo: "erro_interno", motivoParaOperador: ehTimeout(error) ? "O banco demorou para responder. Tente de novo em instantes." : error instanceof Error ? error.message : "Não foi possível consultar o serviço.",
         motivoParaCliente: `Não consegui verificar os horários deste serviço agora. ${NAO_OFERECA}` };
     }
   }

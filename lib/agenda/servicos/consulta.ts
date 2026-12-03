@@ -51,11 +51,41 @@ export async function consultarServico(
   params: { de: Date; ate: Date; agora: Date; ownerUserId?: string | null },
 ): Promise<{ candidates: CandidatoDoServico[]; availability: DisponibilidadeDoServico[] }> {
   const candidates = candidatosDoServico(service, service.schedule, params.de, params.ate);
-  const raw = await googleRpc(db, "fn_calendar_service_preview", {
-    p_org: organizationId, p_type: service.event_type_id, p_starts: candidates.map((c) => c.starts_at),
+  // O banco confere cada horário um a um; o mês inteiro numa chamada passava do
+  // statement_timeout (8 s). Em lotes, cada chamada fica longe do limite.
+  const lotes: string[][] = [];
+  for (let i = 0; i < candidates.length; i += LOTE_DA_PREVIA) {
+    lotes.push(candidates.slice(i, i + LOTE_DA_PREVIA).map((c) => c.starts_at));
+  }
+  const consultarLote = (starts: string[]) => googleRpc(db, "fn_calendar_service_preview", {
+    p_org: organizationId, p_type: service.event_type_id, p_starts: starts,
     p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
   });
-  return { candidates, availability: z.array(disponibilidadeDoServicoSchema).parse(raw) };
+  const resultados: unknown[][] = new Array(lotes.length);
+  let proximo = 0;
+  async function trabalhador() {
+    while (proximo < lotes.length) {
+      const i = proximo++;
+      const lote = lotes[i] ?? [];
+      let raw: unknown;
+      try {
+        raw = await consultarLote(lote);
+      } catch (err) {
+        if (!ehTimeout(err)) throw err;
+        raw = await consultarLote(lote); // uma nova tentativa: a lentidão é passageira
+      }
+      resultados[i] = Array.isArray(raw) ? raw : [];
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PARALELO_DA_PREVIA, lotes.length) }, trabalhador));
+  return { candidates, availability: z.array(disponibilidadeDoServicoSchema).parse(resultados.flat()) };
+}
+
+const LOTE_DA_PREVIA = 60;
+const PARALELO_DA_PREVIA = 4;
+
+export function ehTimeout(err: unknown): boolean {
+  return err instanceof Error && /statement timeout/i.test(err.message);
 }
 
 export { MOTIVOS_DO_SERVICO } from "./motivos";
