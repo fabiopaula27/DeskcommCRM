@@ -158,6 +158,8 @@ export const DICIONARIO: Traducoes = {
   "Importe a lista e comece": { es: "Importa la lista y empieza" },
   "Importe uma planilha: os leads entram na etapa Na fila, prontos para a primeira ligação.": { es: "Importa una planilla: los leads entran en la etapa En cola, listos para la primera llamada." },
   "Inicie a conversa pelo Inbox": { es: "Inicia la conversación en el Inbox" },
+  "Home": { es: "Inicio" },
+  "Resumo do comercial: leads, vendas, receita e canais.": { es: "Resumen comercial: leads, ventas, ingresos y canales." },
   "Leads da fila que pediram reunião, entre os já tentados": { es: "Leads de la cola que pidieron reunión, entre los ya intentados" },
   "Libere o microfone": { es: "Permite el micrófono" },
   "Ligação em andamento": { es: "Llamada en curso" },
