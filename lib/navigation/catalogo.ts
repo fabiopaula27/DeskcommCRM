@@ -170,6 +170,15 @@ export const NAV_CATALOG = [
   },
   // ---- Atendimento — onde o operador passa o dia ----
   {
+    // A porta de entrada: o resumo comercial (o atendente vê só os dele).
+    href: "/app/home",
+    label: "Home",
+    description: "Resumo do comercial: leads, vendas, receita e canais.",
+    icon: "House",
+    group: "atendimento",
+    sidebar: true,
+  },
+  {
     href: "/app/inbox",
     label: "Inbox",
     description: "As conversas de WhatsApp, com você e a IA atendendo lado a lado.",

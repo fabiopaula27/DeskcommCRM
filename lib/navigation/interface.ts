@@ -52,6 +52,7 @@ export type InterfaceSettings = z.infer<typeof interfaceSettingsSchema>;
 export const MAX_CAMPOS_DE_COMPRA = 3;
 export const INTERFACE_COMPLETA: InterfaceSettings = { preset: "completa" };
 const SIMPLIFICADA: readonly NavDestinationId[] = [
+  "/app/home",
   "/app/inbox",
   "/app/agenda",
   "/app/kanban",
@@ -218,6 +219,7 @@ export function interfaceTemDestino(
 export function homeDaInterface(raw: unknown, platform: boolean, role: Role | null): string {
   const visible = destinosDaInterface(raw, platform, role);
   return (
+    visible.find((d) => d.href === "/app/home")?.href ??
     visible.find((d) => d.href === "/app/inbox")?.href ??
     visible.find((d) => !essencial(d, role, platform))?.href ??
     "/app/settings/profile"
