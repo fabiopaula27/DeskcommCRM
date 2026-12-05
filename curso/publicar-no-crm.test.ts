@@ -17,7 +17,7 @@ describe("separarFotos", () => {
         "inbox--conhecendo-a-tela--p1": { foto: "capturas/inbox--conhecendo-a-tela--p1.jpg" },
         "demo-advocacia-consulta--historia--chegada": { foto: "capturas/j.jpg" },
       },
-      (chave) => telas[chave.split("--")[0]],
+      (chave) => telas[chave.split("--")[0] ?? chave],
     );
     expect(r.admin).toEqual(["admin-marca--x--p1.jpg"]);
     expect(r.app).toEqual(["inbox--conhecendo-a-tela--p1.jpg", "j.jpg"]);

@@ -22,8 +22,9 @@ type Dados = {
 
 function lerDados(html: string): Dados {
   const m = html.match(/<script id="dados" type="application\/json">([\s\S]*?)<\/script>/);
-  if (!m) throw new Error('index.html sem <script id="dados">');
-  return JSON.parse(m[1]) as Dados;
+  const json = m?.[1];
+  if (json === undefined) throw new Error('index.html sem <script id="dados">');
+  return JSON.parse(json) as Dados;
 }
 
 function nomeDoArquivo(foto: string): string {
@@ -74,7 +75,7 @@ export function conferirCursoDoCliente(html: string): void {
 
 function telaPorChave(dados: Dados): (chave: string) => string | undefined {
   const telas = new Map((dados.modulos ?? []).map((m) => [m.id, m.tela]));
-  return (chave) => telas.get(chave.split("--")[0]);
+  return (chave) => telas.get(chave.split("--")[0] ?? chave);
 }
 
 function modulo(nomeExport: string, html: string): string {
