@@ -22,6 +22,7 @@ import { GRUPO_NO_RODAPE, NAV_CATALOG, NAV_GROUPS } from "../lib/navigation/cata
 import { Modulo, chaveDoPasso } from "./licao";
 import { Nicho, validarJornadas } from "./jornada";
 import { menuDoAdmin } from "./menu-do-admin";
+import { moduloEntra, prefixoDaFoto, publicoDoCurso, telaEntraNoMenu } from "./publico";
 import { pastaDaSaida } from "./configuracao";
 
 const RAIZ = path.dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,10 @@ const todosModulos = readdirSync(path.join(RAIZ, "licoes"))
   // ordem do menu do produto (a empresa, depois o Admin), para o curso seguir a ordem da tela
   .sort((a, b) => ordemDaTela(a.tela) - ordemDaTela(b.tela));
 
-const modulos = todosModulos.filter((m) => soEstes.length === 0 || soEstes.includes(m.id));
+const PUBLICO = publicoDoCurso();
+const modulos = todosModulos
+  .filter((m) => moduloEntra(m, PUBLICO))
+  .filter((m) => soEstes.length === 0 || soEstes.includes(m.id));
 
 const ADMIN = menuDoAdmin();
 const telas = new Set<string>([...NAV_CATALOG.map((d) => d.href), ...ADMIN.map((i) => i.href)]);
@@ -63,9 +67,13 @@ const {
 // desta rodada, inclusive de revogação. Manifestos antigos não tinham `falhas`.
 const modulosComFalha = modulos
   .filter((m) => {
-    const chaves = new Set(m.licoes.flatMap((l) => l.passos.map((p) => chaveDoPasso(m.id, l.id, p.id))));
-    return falhas.some((falha: string) => chaves.has(falha)
-      || falha.startsWith(`${m.id}/`) || falha.startsWith(`${m.id}:`));
+    const chaves = new Set(
+      m.licoes.flatMap((l) => l.passos.map((p) => chaveDoPasso(m.id, l.id, p.id))),
+    );
+    return falhas.some(
+      (falha: string) =>
+        chaves.has(falha) || falha.startsWith(`${m.id}/`) || falha.startsWith(`${m.id}:`),
+    );
   })
   .map((m) => m.id);
 if (modulosComFalha.length) {
@@ -138,7 +146,9 @@ const menu: Array<{ grupo: string; itens: ItemDoMenu[] }> = NAV_GROUPS.map((g) =
   grupo: g.id === GRUPO_NO_RODAPE && g.hub ? g.hub.label : g.label,
   itens: NAV_CATALOG.filter(
     (d) =>
-      d.group === g.id && (("sidebar" in d && d.sidebar) || modulos.some((m) => m.tela === d.href)),
+      d.group === g.id &&
+      telaEntraNoMenu(d.href, PUBLICO) &&
+      (("sidebar" in d && d.sidebar) || modulos.some((m) => m.tela === d.href)),
   ).map((d) => ({
     href: d.href,
     rotulo: d.label,
@@ -150,7 +160,7 @@ const menu: Array<{ grupo: string; itens: ItemDoMenu[] }> = NAV_GROUPS.map((g) =
 if (modulos.some((m) => m.tela.startsWith("/admin/"))) {
   menu.push({
     grupo: "Admin da plataforma",
-    itens: ADMIN.map((i) => {
+    itens: ADMIN.filter((i) => telaEntraNoMenu(i.href, PUBLICO)).map((i) => {
       const modulo = modulos.find((m) => m.tela === i.href);
       return {
         href: i.href,
@@ -187,7 +197,15 @@ const versao = (() => {
 const BASE = process.env.CURSO_BASE ?? "";
 if (BASE && !/^\/.*\/$/.test(BASE))
   throw new Error(`CURSO_BASE precisa começar e terminar com "/" (veio "${BASE}")`);
-for (const c of Object.values(capturas) as Array<{ foto: string }>) c.foto = BASE + c.foto;
+// fotos do Admin podem morar noutra base (o curso do cliente não as publica); o resto, em BASE
+const BASE_ADMIN = process.env.CURSO_BASE_ADMIN ?? BASE;
+if (BASE_ADMIN && !/^\/.*\/$/.test(BASE_ADMIN))
+  throw new Error(`CURSO_BASE_ADMIN precisa começar e terminar com "/" (veio "${BASE_ADMIN}")`);
+for (const [chave, c] of Object.entries(capturas) as Array<[string, { foto: string }]>) {
+  // a chave de passo começa pelo id do módulo; chave de jornada não é de módulo nenhum e fica em BASE
+  const modulo = modulos.find((m) => chave.startsWith(`${m.id}--`));
+  c.foto = prefixoDaFoto(modulo?.tela ?? "", BASE, BASE_ADMIN) + c.foto;
+}
 
 const dados = {
   versao,
