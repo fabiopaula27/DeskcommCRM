@@ -7,7 +7,9 @@
  *   CURSO_MARCA_NOME     nome da instalação (platform_branding.app_name)
  *   CURSO_MARCA_COR      #rrggbb, a cor de ação
  *   CURSO_MARCA_LOGO     URL https de um PNG/JPG público
- *   CURSO_TEMA_VIOLETA   ligado | desligado — o tema da extensão solutcrm/tema-violeta
+ *   CURSO_TEMA_VIOLETA   ligado | desligado — o tema da extensão solutcrm/tema-violeta. Ligado,
+ *                        vale nos DOIS níveis: a organização (/app) e a plataforma (/admin e login).
+ *                        Desligado deixa os dois no estado de fábrica.
  *
  * Este arquivo é puro (sem banco, sem rede): quem grava é `aplicarMarcaNaBancada`,
  * em curso/semear-demonstracao.ts.
@@ -61,5 +63,27 @@ export function linhaDaMarca(m: MarcaDaBancada, logoPath: string) {
     seeded_from_env: false,
     fallback_at: null,
     fallback_reason: null,
+  };
+}
+
+/** A chave de lib/extensions/tema-da-plataforma.ts (CHAVE_TEMA_DA_PLATAFORMA); aquele módulo puxa o cliente admin, então não é importado aqui. */
+export const CHAVE_TEMA_DA_PLATAFORMA = "APP_TEMA_DA_PLATAFORMA";
+
+/**
+ * A linha de `platform_config` que a tela Marca grava ao escolher o tema da plataforma
+ * (updatePlatformTheme -> gravarPelaTela com ehSegredo=false): valor em claro, sem envelope.
+ */
+export function linhaDoTemaDaPlataforma(instalacaoId: string, ator: string, agora = new Date()) {
+  return {
+    chave: CHAVE_TEMA_DA_PLATAFORMA,
+    valor: instalacaoId,
+    eh_segredo: false,
+    semeado_do_env: false,
+    ciphertext: null,
+    iv: null,
+    tag: null,
+    last4: null,
+    updated_by: ator,
+    updated_at: agora.toISOString(),
   };
 }

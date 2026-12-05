@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { linhaDaMarca, marcaDaBancada } from "./marca-da-bancada";
+import { CHAVE_TEMA_DA_PLATAFORMA, linhaDaMarca, linhaDoTemaDaPlataforma, marcaDaBancada } from "./marca-da-bancada";
 
 const valido = {
   CURSO_MARCA_NOME: "Marca Teste",
@@ -50,6 +50,25 @@ describe("linhaDaMarca", () => {
       logo_url: null,
       logo_dark_path: null,
       seeded_from_env: false,
+    });
+  });
+});
+
+describe("linhaDoTemaDaPlataforma", () => {
+  it("é a linha em claro que a tela Marca grava: chave, id da instalação, sem envelope", () => {
+    const l = linhaDoTemaDaPlataforma("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", new Date(0));
+    expect(CHAVE_TEMA_DA_PLATAFORMA).toBe("APP_TEMA_DA_PLATAFORMA");
+    expect(l).toEqual({
+      chave: "APP_TEMA_DA_PLATAFORMA",
+      valor: "11111111-1111-4111-8111-111111111111",
+      eh_segredo: false,
+      semeado_do_env: false,
+      ciphertext: null,
+      iv: null,
+      tag: null,
+      last4: null,
+      updated_by: "22222222-2222-4222-8222-222222222222",
+      updated_at: "1970-01-01T00:00:00.000Z",
     });
   });
 });

@@ -28,8 +28,8 @@ import pg from "pg";
 import { exigirBancoLocal, exigirHttpLocal, validarOrganizacoesExtras } from "./seguranca";
 import { commitDaFoto, idiomaDaCaptura } from "./configuracao";
 import { textoDaDemonstracao as demo } from "./espanhol-demonstracao";
-import { type MarcaDaBancada, linhaDaMarca, marcaDaBancada } from "./marca-da-bancada";
-import { BUCKET_DE_LOGOS, PREFIXO_DA_INSTALACAO, TAMANHO_MAXIMO_DO_LOGO } from "../lib/branding/logo";
+import { type MarcaDaBancada, linhaDaMarca, linhaDoTemaDaPlataforma, marcaDaBancada } from "./marca-da-bancada";
+import { BUCKET_DE_LOGOS, PREFIXO_DA_INSTALACAO, TAMANHO_MAXIMO_DO_LOGO, caminhoBateComPrefixo } from "../lib/branding/logo";
 import { farejarTipo } from "../lib/branding/logo-arquivo";
 
 const SENHA = process.env.CURSO_SENHA ?? "Curso!Demo2026";
@@ -544,9 +544,23 @@ async function aplicarMarcaNaBancada(m: MarcaDaBancada, ctx: { org: string; hele
     throw new Error(`CURSO_MARCA_LOGO: ${bytes.byteLength} bytes passam do teto de ${TAMANHO_MAXIMO_DO_LOGO}`);
   const tipo = farejarTipo(bytes);
   if (!tipo) throw new Error("CURSO_MARCA_LOGO: o arquivo não é PNG nem JPEG (SVG o produto não aceita)");
+  // o que a restauração de fábrica deixou referenciado nunca é apagado
+  const fabrica = exigir(await db.from("platform_branding").select("*").maybeSingle(), "ler a marca de fábrica") as Linha | null;
+  const emUso = new Set(
+    ["logo_path", "logo_dark_path", "login_logo_path", "favicon_path"].map((c) => fabrica?.[c]).filter((v) => typeof v === "string"),
+  );
   const caminho = `${PREFIXO_DA_INSTALACAO}${randomUUID()}.${tipo === "image/png" ? "png" : "jpg"}`;
   semErro(await db.storage.from(BUCKET_DE_LOGOS).upload(caminho, bytes, { contentType: tipo }), "subir o logo da marca");
   semErro(await db.from("platform_branding").upsert(linhaDaMarca(m, caminho), { onConflict: "id" }), "gravar a marca");
+  // A restauração de fábrica já tirou o logo da rodada anterior da linha: sem esta limpeza
+  // cada rodada deixaria um arquivo órfão. Só apaga o que tem a forma de logo da instalação,
+  // não é o novo e não está referenciado (mesma régua de apagarAnterior na rota do produto).
+  const existentes = await db.storage.from(BUCKET_DE_LOGOS).list(PREFIXO_DA_INSTALACAO.slice(0, -1), { limit: 1000 });
+  semErro(existentes, "listar os logos da instalação");
+  const orfaos = (existentes.data ?? [])
+    .map((o) => `${PREFIXO_DA_INSTALACAO}${o.name}`)
+    .filter((c) => c !== caminho && !emUso.has(c) && caminhoBateComPrefixo(c, PREFIXO_DA_INSTALACAO));
+  if (orfaos.length) semErro(await db.storage.from(BUCKET_DE_LOGOS).remove(orfaos), "apagar logos anteriores");
   await ligarTemaVioleta(m.temaVioleta, ctx);
 }
 
@@ -571,6 +585,17 @@ async function ligarTemaVioleta(ligar: boolean, { org, helena }: { org: string; 
     throw new Error(
       "CURSO_TEMA_VIOLETA=ligado, mas solutcrm/tema-violeta não está instalada nesta bancada: " +
         "instale-a uma vez em Admin › Extensões (com o app no ar) e rode de novo",
+    );
+  }
+  if (ligar) {
+    // Nível da PLATAFORMA (login, /admin, orgs sem tema), como updatePlatformTheme: confere que a
+    // instalação traz um tema e grava a linha de platform_config que gravarPelaTela gravaria.
+    const art0 = Array.isArray(inst.data.extension_artifacts) ? inst.data.extension_artifacts[0] : inst.data.extension_artifacts;
+    const m0 = art0?.manifest as { contributions?: { theme?: unknown } } | undefined;
+    if (!m0?.contributions?.theme) throw new Error("tema-violeta: a instalação não oferece um tema");
+    semErro(
+      await db.from("platform_config").upsert(linhaDoTemaDaPlataforma(inst.data.id, helena), { onConflict: "chave" }),
+      "gravar o tema da plataforma",
     );
   }
   const vinculo = await db
