@@ -14,6 +14,7 @@ import {
   type Captura,
 } from "./capturar";
 import { exigirHttpLocal } from "./seguranca";
+import { marcaDaBancada } from "./marca-da-bancada";
 import {
   chaveDaCena,
   lerHistorias,
@@ -237,6 +238,7 @@ async function mostrar(
 }
 
 async function main() {
+  marcaDaBancada(); // checkpoint: recusa começar sem a marca das fotos, antes de abrir o navegador
   const versao = exigirVersaoDaFoto(process.env.CURSO_VERSAO_FOTOS);
   const idioma = idiomaDaCaptura(),
     saida = pastaDaSaida();

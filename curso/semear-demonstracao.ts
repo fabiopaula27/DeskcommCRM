@@ -17,7 +17,8 @@
  * Recusa qualquer Supabase que não seja local. Rode com o worker PARADO: com ele
  * de pé, as mensagens semeadas acordam a IA. Horários são relativos ao seed.
  */
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -27,6 +28,9 @@ import pg from "pg";
 import { exigirBancoLocal, exigirHttpLocal, validarOrganizacoesExtras } from "./seguranca";
 import { commitDaFoto, idiomaDaCaptura } from "./configuracao";
 import { textoDaDemonstracao as demo } from "./espanhol-demonstracao";
+import { type MarcaDaBancada, linhaDaMarca, marcaDaBancada } from "./marca-da-bancada";
+import { BUCKET_DE_LOGOS, PREFIXO_DA_INSTALACAO, TAMANHO_MAXIMO_DO_LOGO } from "../lib/branding/logo";
+import { farejarTipo } from "../lib/branding/logo-arquivo";
 
 const SENHA = process.env.CURSO_SENHA ?? "Curso!Demo2026";
 let db: ReturnType<typeof criarBanco>;
@@ -522,6 +526,83 @@ export async function confirmarVersaoDaInstalacao(
   );
 }
 
+/**
+ * Marca e tema da bancada — aplicados DEPOIS de restaurar `DA_INSTALACAO` (que devolve
+ * `platform_branding` ao estado de fábrica) e em TODA rodada, para estarem em toda foto.
+ * O que aparece vem de `marcaDaBancada()` (variáveis CURSO_MARCA_*), nunca do código.
+ *
+ * Espelha o caminho do produto (app/api/v1/marca/logo/route.ts): bytes farejados (PNG/JPEG,
+ * nunca o Content-Type), arquivo em `brand-logos/platform/<uuid>.<png|jpg>`, e a linha
+ * singleton guarda o CAMINHO. O único acesso externo é um GET da imagem pública do logo; o
+ * upload vai só ao Storage local (o client já passou por exigirHttpLocal).
+ */
+async function aplicarMarcaNaBancada(m: MarcaDaBancada, ctx: { org: string; helena: string }) {
+  const r = await fetch(m.logoUrl, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw new Error(`CURSO_MARCA_LOGO: o download respondeu ${r.status}`);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.byteLength > TAMANHO_MAXIMO_DO_LOGO)
+    throw new Error(`CURSO_MARCA_LOGO: ${bytes.byteLength} bytes passam do teto de ${TAMANHO_MAXIMO_DO_LOGO}`);
+  const tipo = farejarTipo(bytes);
+  if (!tipo) throw new Error("CURSO_MARCA_LOGO: o arquivo não é PNG nem JPEG (SVG o produto não aceita)");
+  const caminho = `${PREFIXO_DA_INSTALACAO}${randomUUID()}.${tipo === "image/png" ? "png" : "jpg"}`;
+  semErro(await db.storage.from(BUCKET_DE_LOGOS).upload(caminho, bytes, { contentType: tipo }), "subir o logo da marca");
+  semErro(await db.from("platform_branding").upsert(linhaDaMarca(m, caminho), { onConflict: "id" }), "gravar a marca");
+  await ligarTemaVioleta(m.temaVioleta, ctx);
+}
+
+/**
+ * Liga/desliga solutcrm/tema-violeta para a organização pelo MESMO RPC da tela de Extensões
+ * (`fn_extensions_configure`, como `configureExtension` em lib/extensions/service.ts), com a
+ * Helena (admin da organização) como autora. NÃO instala: instalar exige admitir o catálogo e
+ * baixar o pacote do app em execução (`installExtension`), o que uma semente sem o app no ar
+ * não faz sem fingir. Sem a instalação, falha alto quando o tema foi pedido.
+ */
+async function ligarTemaVioleta(ligar: boolean, { org, helena }: { org: string; helena: string }) {
+  const inst = await db
+    .from("extension_installations")
+    .select("id,extension_artifacts!extension_installations_artifact_id_fkey(manifest)")
+    .eq("publisher", "solutcrm")
+    .eq("name", "tema-violeta")
+    .is("removed_at", null)
+    .maybeSingle();
+  semErro(inst, "procurar a extensão tema-violeta");
+  if (!inst.data) {
+    if (!ligar) return;
+    throw new Error(
+      "CURSO_TEMA_VIOLETA=ligado, mas solutcrm/tema-violeta não está instalada nesta bancada: " +
+        "instale-a uma vez em Admin › Extensões (com o app no ar) e rode de novo",
+    );
+  }
+  const vinculo = await db
+    .from("organization_extensions")
+    .select("enabled,revision,configuration")
+    .eq("organization_id", org)
+    .eq("installation_id", inst.data.id)
+    .maybeSingle();
+  semErro(vinculo, "ler a ativação do tema");
+  if (!vinculo.data && !ligar) return;
+  if (vinculo.data?.enabled === ligar) return;
+  // o RPC exige a configuração (jsonb null não vale como "sem valor"): a do vínculo, ou a do manifesto
+  const artefato = Array.isArray(inst.data.extension_artifacts)
+    ? inst.data.extension_artifacts[0]
+    : inst.data.extension_artifacts;
+  const configuracao =
+    vinculo.data?.configuration ?? (artefato?.manifest as { configuration?: unknown } | undefined)?.configuration;
+  if (!configuracao) throw new Error("tema-violeta: o manifesto instalado não traz configuração");
+  semErro(
+    await db.rpc("fn_extensions_configure", {
+      p_actor: helena,
+      p_organization: org,
+      p_installation: inst.data.id,
+      p_operation: randomUUID(),
+      p_expected_revision: vinculo.data?.revision ?? 0,
+      p_enabled: ligar,
+      p_configuration: configuracao,
+    }),
+    "ligar/desligar o tema violeta",
+  );
+}
+
 export async function semearBase(): Promise<Contexto> {
   db = criarBanco();
   // ---------- organização ----------
@@ -632,6 +713,8 @@ export async function semearBase(): Promise<Contexto> {
     ana: await membro(EMAIL.ana, "Ana Ribeiro", "agent", org),
     carlos: await membro(EMAIL.carlos, "Carlos Mendes", "manager", org),
   };
+  // depois da restauração de fábrica e a cada rodada: a marca precisa estar em toda foto
+  await aplicarMarcaNaBancada(marcaDaBancada(), { org, helena: pessoa.helena });
 
   // ---------- recomeça do zero ----------
   // O plaintext desta chave aparece numa foto pública. Mesmo numa rodada parcial ela não
@@ -1086,7 +1169,7 @@ export async function semearBase(): Promise<Contexto> {
 async function limparSementesDeModulo(ctx: Contexto) {
   const pasta = path.join(path.dirname(fileURLToPath(import.meta.url)), "semear");
   for (const arquivo of readdirSync(pasta).filter((f) => f.endsWith(".ts")).sort()) {
-    const semente = (await import(path.join(pasta, arquivo))) as { limpar?: (c: Contexto) => Promise<void> };
+    const semente = (await import(pathToFileURL(path.join(pasta, arquivo)).href)) as { limpar?: (c: Contexto) => Promise<void> };
     if (typeof semente.limpar === "function") await semente.limpar(ctx);
   }
 }
@@ -1103,7 +1186,7 @@ async function rodar() {
     `${modulo}.ts`,
   );
   if (!existsSync(arquivo)) return;
-  const semente = (await import(arquivo)) as { semear: (c: Contexto) => Promise<void> };
+  const semente = (await import(pathToFileURL(arquivo).href)) as { semear: (c: Contexto) => Promise<void> };
   await semente.semear(ctx);
   console.info(`semente do módulo ${modulo} aplicada`);
 }
