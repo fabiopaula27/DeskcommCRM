@@ -24,7 +24,29 @@ describe("separarFotos", () => {
   });
 });
 
+describe("separarFotos (chave desconhecida e /admin exato)", () => {
+  it("chave sem módulo e sem prefixo demo- lança", () => {
+    expect(() => separarFotos({ "x--y--z": { foto: "a.jpg" } }, () => undefined)).toThrow(
+      /x--y--z/,
+    );
+  });
+  it("tela /admin exata conta como admin", () => {
+    const r = separarFotos({ "m--l--p": { foto: "a.jpg" } }, () => "/admin");
+    expect(r.admin).toEqual(["a.jpg"]);
+  });
+});
+
 describe("conferirCursoDoCliente", () => {
+  it("lança com #m.admin- no HTML", () => {
+    expect(() =>
+      conferirCursoDoCliente(html({ modulos: [] }, '<a href="#m.admin-x">x</a>')),
+    ).toThrow(/admin-/);
+  });
+  it("lança com tela /admin exata", () => {
+    expect(() =>
+      conferirCursoDoCliente(html({ modulos: [{ id: "a", tela: "/admin" }] })),
+    ).toThrow();
+  });
   it("lança com módulo do Admin", () => {
     expect(() =>
       conferirCursoDoCliente(

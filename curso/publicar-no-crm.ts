@@ -30,6 +30,10 @@ function nomeDoArquivo(foto: string): string {
   return foto.split("/").pop() ?? foto;
 }
 
+function ehTelaDoAdmin(tela: string): boolean {
+  return tela === "/admin" || tela.startsWith("/admin/");
+}
+
 export function separarFotos(
   capturas: Record<string, { foto: string }>,
   telaDaChave: (chave: string) => string | undefined,
@@ -38,7 +42,13 @@ export function separarFotos(
   const admin: string[] = [];
   for (const [chave, c] of Object.entries(capturas)) {
     const nome = nomeDoArquivo(c.foto);
-    if ((telaDaChave(chave) ?? "").startsWith("/admin/")) admin.push(nome);
+    const tela = telaDaChave(chave);
+    if (tela === undefined) {
+      if (!chave.startsWith("demo-")) {
+        throw new Error(`foto sem módulo conhecido e que não é de jornada: ${chave}`);
+      }
+      app.push(nome);
+    } else if (ehTelaDoAdmin(tela)) admin.push(nome);
     else app.push(nome);
   }
   return { app, admin };
@@ -47,12 +57,15 @@ export function separarFotos(
 export function conferirCursoDoCliente(html: string): void {
   const dados = lerDados(html);
   for (const m of dados.modulos ?? []) {
-    if (m.tela.startsWith("/admin/")) {
+    if (ehTelaDoAdmin(m.tela)) {
       throw new Error(`curso do cliente contém módulo do Admin: ${m.id} (${m.tela})`);
     }
     if (MODULOS_FORA_DO_CLIENTE.includes(m.id)) {
       throw new Error(`curso do cliente contém módulo fora do cliente: ${m.id}`);
     }
+  }
+  if (html.includes("#m.admin-")) {
+    throw new Error("curso do cliente referencia #m.admin-");
   }
   if (html.includes("/curso/equipe/")) {
     throw new Error("curso do cliente referencia /curso/equipe/");
