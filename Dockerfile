@@ -127,6 +127,7 @@ ENV APP_VERSION=$APP_VERSION
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
+COPY --from=build --chown=nextjs:nodejs /app/curso-equipe ./curso-equipe
 USER nextjs
 EXPOSE 3000
 # server.js é o entrypoint gerado pelo output standalone.

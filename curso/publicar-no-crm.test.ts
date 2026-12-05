@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+
+import { conferirCursoDoCliente, separarFotos } from "./publicar-no-crm";
+
+const html = (dados: unknown, extra = "") =>
+  `<html>${extra}<script id="dados" type="application/json">${JSON.stringify(dados)}</script></html>`;
+
+describe("separarFotos", () => {
+  it("separa fotos do Admin das do app, e jornada (sem módulo) vai para o app", () => {
+    const telas: Record<string, string> = {
+      "admin-marca": "/admin/marca",
+      inbox: "/app/inbox",
+    };
+    const r = separarFotos(
+      {
+        "admin-marca--x--p1": { foto: "/curso/capturas/admin-marca--x--p1.jpg" },
+        "inbox--conhecendo-a-tela--p1": { foto: "capturas/inbox--conhecendo-a-tela--p1.jpg" },
+        "demo-advocacia-consulta--historia--chegada": { foto: "capturas/j.jpg" },
+      },
+      (chave) => telas[chave.split("--")[0]],
+    );
+    expect(r.admin).toEqual(["admin-marca--x--p1.jpg"]);
+    expect(r.app).toEqual(["inbox--conhecendo-a-tela--p1.jpg", "j.jpg"]);
+  });
+});
+
+describe("conferirCursoDoCliente", () => {
+  it("lança com módulo do Admin", () => {
+    expect(() =>
+      conferirCursoDoCliente(
+        html({ modulos: [{ id: "admin-cobranca", tela: "/admin/cobranca" }] }),
+      ),
+    ).toThrow(/admin-cobranca/);
+  });
+  it("lança com módulo fora do cliente", () => {
+    expect(() =>
+      conferirCursoDoCliente(html({ modulos: [{ id: "atualizacao", tela: "/app/atualizacao" }] })),
+    ).toThrow(/atualizacao/);
+  });
+  it("lança com referência a /curso/equipe/", () => {
+    expect(() =>
+      conferirCursoDoCliente(html({ modulos: [] }, '<img src="/curso/equipe/capturas/a.jpg">')),
+    ).toThrow(/equipe/);
+  });
+  it("passa com só /app/inbox", () => {
+    expect(() =>
+      conferirCursoDoCliente(html({ modulos: [{ id: "inbox", tela: "/app/inbox" }] })),
+    ).not.toThrow();
+  });
+});
