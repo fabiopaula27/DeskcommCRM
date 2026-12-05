@@ -64,6 +64,10 @@ const SEMANA: Array<[number, number, number, number, Quem, number | null, string
   [10, 14, 0, 50, "ana", 1, "Sessão de fisioterapia — Camila Rocha", "normal"],
   [11, 11, 0, 60, "carlos", 3, "Consulta odontológica — Fernanda Oliveira", "normal"],
   [12, 9, 0, 50, "ana", 1, "Sessão de fisioterapia — Lucas Martins", "normal"],
+  // fim da lista para não mudar os ids acima: a quarta desta semana fica com 3
+  // compromissos e mostra o "+1" na visão Mês, que sempre contém a semana corrente
+  // (o "+1" da semana passada some quando ela cai no mês anterior).
+  [3, 15, 0, 50, "ana", 1, "Sessão de fisioterapia — Antônio Ferreira", "normal"],
 ];
 
 export async function semear(c: Contexto) {

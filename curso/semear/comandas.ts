@@ -79,6 +79,14 @@ export async function limpar(c: Contexto) {
     await db.from("calendar_appointments").delete().eq("organization_id", org).in("id", ATENDIMENTO),
     "limpar atendimentos de pilates",
   );
+  // Os compromissos sem cliente de outra aula (a semana da Agenda) ficam no banco, porque a
+  // base só limpa os que têm contato, e entrariam em "Atendimentos sem comanda": a lista
+  // passaria de 3 para mais de 20 linhas e o título e os atendimentos desta aula não caberiam
+  // na mesma foto. A semente da Agenda os recria antes de cada aula dela.
+  semErro(
+    await db.from("calendar_appointments").delete().eq("organization_id", org).is("contact_id", null),
+    "limpar compromissos de outras aulas",
+  );
   semErro(
     await db.from("calendar_event_types").delete().eq("organization_id", org).in("id", Object.values(TIPO)),
     "limpar serviços de pilates",
