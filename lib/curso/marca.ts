@@ -2,6 +2,8 @@
  * O curso público (/curso) com a marca do CRM: nome, logo do login e cor.
  * PURO: recebe o HTML pronto do curso e a marca, devolve o HTML final.
  */
+import { melhorFrenteSobre } from "@/lib/branding/contraste";
+
 export type MarcaDoCurso = { nome: string; logoUrl: string | null; accent: string | null };
 
 const NOMES_ANTIGOS = /AtendeMax|DeskComm|Deskcomm/g;
@@ -27,6 +29,15 @@ function injetarEstilo(html: string, estilo: string): string {
   return html + estilo;
 }
 
+// Texto sobre a cor da marca: legível nos dois temas (o escuro define --sobre-oliva escuro).
+function frenteSobre(accent: string): string {
+  try {
+    return melhorFrenteSobre(accent);
+  } catch {
+    return "#ffffff";
+  }
+}
+
 export function aplicarMarca(html: string, marca: MarcaDoCurso): string {
   const nome = escapar(marca.nome);
   const img = `<img class="brand-logo" src="${escapar(marca.logoUrl ?? "")}" alt="${nome}" style="height:32px;width:auto;max-width:150px;object-fit:contain">`;
@@ -45,7 +56,9 @@ export function aplicarMarca(html: string, marca: MarcaDoCurso): string {
   }
   if (marca.accent && HEX.test(marca.accent)) {
     const a = marca.accent;
-    r = injetarEstilo(r, `<style>:root{--accent:${a};--green:${a};--oliva:${a};--oliva-forte:${a}}</style>`);
+    // :root:root:root = (0,3,0): vence o tema escuro do curso (:root[data-theme="dark"] e o media query, (0,2,0)).
+    const regra = `:root:root:root{--accent:${a};--green:${a};--oliva:${a};--oliva-forte:color-mix(in srgb,${a} 85%,black);--oliva-suave:color-mix(in srgb,${a} 16%,transparent);--sobre-oliva:${frenteSobre(a)}}`;
+    r = injetarEstilo(r, `<style>${regra}</style>`);
   }
   return r;
 }

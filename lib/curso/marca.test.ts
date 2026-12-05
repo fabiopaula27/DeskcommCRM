@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { isPublicPath } from "@/lib/auth/public-paths";
 
+import { melhorFrenteSobre } from "@/lib/branding/contraste";
+
 import { aplicarMarca } from "./marca";
 
 const HTML =
@@ -39,7 +41,7 @@ describe("aplicarMarca", () => {
 
   it("cor da marca em #hex vira as cores do curso; valor inválido é ignorado", () => {
     expect(aplicarMarca(HTML, { nome: "S", logoUrl: null, accent: "#7c3aed" })).toContain(
-      "<style>:root{--accent:#7c3aed;--green:#7c3aed;--oliva:#7c3aed;--oliva-forte:#7c3aed}</style></head>",
+      "<style>:root:root:root{--accent:#7c3aed;--green:#7c3aed;--oliva:#7c3aed;",
     );
     expect(aplicarMarca(HTML, { nome: "S", logoUrl: null, accent: "red;}body{x" })).not.toContain("<style>:root");
   });
@@ -83,11 +85,26 @@ describe("aplicarMarca na casca do curso gerado", () => {
   it("accent vira --oliva e --oliva-forte, sem tocar --marca, mesmo sem <head>", () => {
     const r = aplicarMarca(CASCA, { nome: "S", logoUrl: null, accent: "#7c3aed" });
     expect(r).toContain("--oliva:#7c3aed");
-    expect(r).toContain("--oliva-forte:#7c3aed");
+    expect(r).toContain("--oliva-forte:color-mix(in srgb,#7c3aed 85%,black)");
+    expect(r).toContain("--oliva-suave:color-mix(in srgb,#7c3aed 16%,transparent)");
     expect(r).toContain("--marca:#c2602a");
     expect(r).not.toMatch(/--marca:#7c3aed/);
     expect(r.indexOf("--oliva:#7c3aed")).toBeGreaterThan(r.indexOf("--oliva:#506d48"));
     expect(aplicarMarca(CASCA, { nome: "S", logoUrl: null, accent: "red;}x" })).not.toContain("--oliva:red");
+  });
+
+  it("a regra injetada vence o tema escuro e põe texto legível sobre a marca", () => {
+    const regra = (accent: string) => {
+      const r = aplicarMarca(CASCA, { nome: "S", logoUrl: null, accent });
+      const ini = r.indexOf("<style>:root:");
+      return { seletor: r.slice(ini + 7, r.indexOf("{", ini)), corpo: r.slice(r.indexOf("{", ini), r.indexOf("</style>", ini)) };
+    };
+    for (const accent of ["#7c3aed", "#f5e642"]) {
+      const m = regra(accent);
+      expect(m.seletor).toBe(":root:root:root");
+      expect(m.corpo).toContain(`--sobre-oliva:${melhorFrenteSobre(accent)}`);
+    }
+    expect(melhorFrenteSobre("#7c3aed")).not.toBe(melhorFrenteSobre("#f5e642"));
   });
 
   it("nenhum nome antigo sobra fora de #dados", () => {
