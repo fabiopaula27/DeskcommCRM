@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { CHAVE_TEMA_DA_PLATAFORMA, linhaDaMarca, linhaDoTemaDaPlataforma, marcaDaBancada } from "./marca-da-bancada";
@@ -70,5 +74,22 @@ describe("linhaDoTemaDaPlataforma", () => {
       updated_by: "22222222-2222-4222-8222-222222222222",
       updated_at: "1970-01-01T00:00:00.000Z",
     });
+  });
+});
+
+describe("CURSO_MARCA_LOGO como arquivo local", () => {
+  const arquivo = path.join(mkdtempSync(path.join(tmpdir(), "marca-")), "logo.png");
+  writeFileSync(arquivo, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  it("aceita caminho absoluto de arquivo existente", () => {
+    expect(marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: arquivo }).logoUrl).toBe(arquivo);
+  });
+  it("recusa caminho relativo", () => {
+    expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: "curso/logo.png" })).toThrow(/CURSO_MARCA_LOGO/);
+  });
+  it("recusa arquivo que não existe", () => {
+    expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: arquivo + ".nao" })).toThrow(/CURSO_MARCA_LOGO/);
+  });
+  it("recusa http:// mesmo com caminho parecido", () => {
+    expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: "http://exemplo.test/logo.png" })).toThrow(/CURSO_MARCA_LOGO/);
   });
 });

@@ -6,7 +6,7 @@
  *
  *   CURSO_MARCA_NOME     nome da instalação (platform_branding.app_name)
  *   CURSO_MARCA_COR      #rrggbb, a cor de ação
- *   CURSO_MARCA_LOGO     URL https de um PNG/JPG público
+ *   CURSO_MARCA_LOGO     URL https de um PNG/JPG público, OU o caminho ABSOLUTO de um arquivo local existente
  *   CURSO_TEMA_VIOLETA   ligado | desligado — o tema da extensão solutcrm/tema-violeta. Ligado,
  *                        vale nos DOIS níveis: a organização (/app) e a plataforma (/admin e login).
  *                        Desligado deixa os dois no estado de fábrica.
@@ -14,6 +14,9 @@
  * Este arquivo é puro (sem banco, sem rede): quem grava é `aplicarMarcaNaBancada`,
  * em curso/semear-demonstracao.ts.
  */
+
+import { statSync } from "node:fs";
+import path from "node:path";
 
 export type MarcaDaBancada = {
   nome: string;
@@ -30,18 +33,31 @@ function obrigatoria(env: Env, nome: string): string {
   return v;
 }
 
+/** O logo é um arquivo local quando é um caminho ABSOLUTO que existe (URL com esquema nunca é). */
+export function logoEhArquivo(valor: string): boolean {
+  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(valor) || !path.isAbsolute(valor)) return false;
+  try {
+    return statSync(valor).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function marcaDaBancada(env: Env = process.env): MarcaDaBancada {
   const nome = obrigatoria(env, "CURSO_MARCA_NOME");
   const cor = obrigatoria(env, "CURSO_MARCA_COR");
   if (!/^#[0-9a-fA-F]{6}$/.test(cor)) throw new Error(`CURSO_MARCA_COR inválida: esperado #rrggbb`);
   const logoUrl = obrigatoria(env, "CURSO_MARCA_LOGO");
-  let url: URL | null = null;
-  try {
-    url = new URL(logoUrl);
-  } catch {
-    url = null;
+  if (!logoEhArquivo(logoUrl)) {
+    let url: URL | null = null;
+    try {
+      url = new URL(logoUrl);
+    } catch {
+      url = null;
+    }
+    if (!url || url.protocol !== "https:")
+      throw new Error("CURSO_MARCA_LOGO inválida: esperado uma URL https ou o caminho absoluto de um arquivo existente");
   }
-  if (!url || url.protocol !== "https:") throw new Error(`CURSO_MARCA_LOGO inválida: esperado uma URL https`);
   const tema = obrigatoria(env, "CURSO_TEMA_VIOLETA");
   if (tema !== "ligado" && tema !== "desligado") throw new Error(`CURSO_TEMA_VIOLETA inválida: esperado ligado ou desligado`);
   return { nome, cor, logoUrl, temaVioleta: tema === "ligado" };

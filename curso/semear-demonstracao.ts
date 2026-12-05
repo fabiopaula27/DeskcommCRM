@@ -28,7 +28,7 @@ import pg from "pg";
 import { exigirBancoLocal, exigirHttpLocal, validarOrganizacoesExtras } from "./seguranca";
 import { commitDaFoto, idiomaDaCaptura } from "./configuracao";
 import { textoDaDemonstracao as demo } from "./espanhol-demonstracao";
-import { type MarcaDaBancada, linhaDaMarca, linhaDoTemaDaPlataforma, marcaDaBancada } from "./marca-da-bancada";
+import { type MarcaDaBancada, linhaDaMarca, logoEhArquivo, linhaDoTemaDaPlataforma, marcaDaBancada } from "./marca-da-bancada";
 import { BUCKET_DE_LOGOS, PREFIXO_DA_INSTALACAO, TAMANHO_MAXIMO_DO_LOGO, caminhoBateComPrefixo } from "../lib/branding/logo";
 import { farejarTipo } from "../lib/branding/logo-arquivo";
 
@@ -537,9 +537,14 @@ export async function confirmarVersaoDaInstalacao(
  * upload vai só ao Storage local (o client já passou por exigirHttpLocal).
  */
 async function aplicarMarcaNaBancada(m: MarcaDaBancada, ctx: { org: string; helena: string }) {
-  const r = await fetch(m.logoUrl, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`CURSO_MARCA_LOGO: o download respondeu ${r.status}`);
-  const bytes = new Uint8Array(await r.arrayBuffer());
+  let bytes: Uint8Array;
+  if (logoEhArquivo(m.logoUrl)) {
+    bytes = new Uint8Array(readFileSync(m.logoUrl));
+  } else {
+    const r = await fetch(m.logoUrl, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new Error(`CURSO_MARCA_LOGO: o download respondeu ${r.status}`);
+    bytes = new Uint8Array(await r.arrayBuffer());
+  }
   if (bytes.byteLength > TAMANHO_MAXIMO_DO_LOGO)
     throw new Error(`CURSO_MARCA_LOGO: ${bytes.byteLength} bytes passam do teto de ${TAMANHO_MAXIMO_DO_LOGO}`);
   const tipo = farejarTipo(bytes);
