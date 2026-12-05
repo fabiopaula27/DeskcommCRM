@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { moduloEntra, prefixoDaFoto, publicoDoCurso, telaEntraNoMenu } from "./publico";
+import {
+  MODULOS_FORA_DO_CLIENTE,
+  moduloEntra,
+  prefixoDaFoto,
+  publicoDoCurso,
+  telaEntraNoMenu,
+} from "./publico";
 
 describe("público do curso", () => {
   it("cliente leva só /app, sem os módulos excluídos", () => {
@@ -29,5 +38,16 @@ describe("público do curso", () => {
   it("prefixo da foto", () => {
     expect(prefixoDaFoto("/admin/marca", "/curso/", "/curso/equipe/")).toBe("/curso/equipe/");
     expect(prefixoDaFoto("/app/inbox", "/curso/", "/curso/equipe/")).toBe("/curso/");
+  });
+  it("toda exclusão tem módulo e sua tela sai do menu", () => {
+    const pasta = path.join(path.dirname(fileURLToPath(import.meta.url)), "licoes");
+    for (const id of MODULOS_FORA_DO_CLIENTE) {
+      const m = JSON.parse(readFileSync(path.join(pasta, `${id}.json`), "utf8")) as {
+        id: string;
+        tela: string;
+      };
+      expect(m.id).toBe(id);
+      expect(telaEntraNoMenu(m.tela, "cliente")).toBe(false);
+    }
   });
 });

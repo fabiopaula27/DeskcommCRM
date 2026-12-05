@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 /**
  * Para quem o curso é montado. Uma rodada do gerador produz um dos dois:
  * - "cliente": só as telas da empresa (/app/*), sem o que é de quem opera a instalação;
@@ -20,12 +24,25 @@ export function moduloEntra(m: { id: string; tela: string }, p: Publico): boolea
   return m.tela.startsWith("/app/") && !MODULOS_FORA_DO_CLIENTE.includes(m.id);
 }
 
-// A tela de cada módulo excluído também sai do menu (o menu lista telas, não só módulos).
-const TELAS_FORA_DO_CLIENTE: readonly string[] = ["/app/settings/atualizacao"];
+// As telas dos módulos excluídos saem do menu junto com eles: derivadas das lições, não copiadas.
+let telasForaDoCliente: Set<string> | null = null;
+function telasExcluidas(): Set<string> {
+  if (telasForaDoCliente) return telasForaDoCliente;
+  const pasta = path.join(path.dirname(fileURLToPath(import.meta.url)), "licoes");
+  const telas = new Set<string>();
+  for (const f of readdirSync(pasta).filter((n) => n.endsWith(".json"))) {
+    const m = JSON.parse(readFileSync(path.join(pasta, f), "utf8")) as {
+      id?: string;
+      tela?: string;
+    };
+    if (m.id && m.tela && MODULOS_FORA_DO_CLIENTE.includes(m.id)) telas.add(m.tela);
+  }
+  return (telasForaDoCliente = telas);
+}
 
 export function telaEntraNoMenu(href: string, p: Publico): boolean {
   if (p === "equipe") return true;
-  return !href.startsWith("/admin/") && !TELAS_FORA_DO_CLIENTE.includes(href);
+  return !href.startsWith("/admin/") && !telasExcluidas().has(href);
 }
 
 export function prefixoDaFoto(tela: string, base: string, baseAdmin: string): string {
