@@ -93,3 +93,15 @@ describe("CURSO_MARCA_LOGO como arquivo local", () => {
     expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: "http://exemplo.test/logo.png" })).toThrow(/CURSO_MARCA_LOGO/);
   });
 });
+
+describe("CURSO_MARCA_LOGO=nenhum", () => {
+  it("aceita a palavra explícita e devolve logoUrl null; a linha fica sem logo_path", () => {
+    const m = marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: "nenhum" });
+    expect(m.logoUrl).toBeNull();
+    expect(linhaDaMarca(m, null).logo_path).toBeNull();
+  });
+  it("vazio ou ausente continua recusado, nomeando a variável", () => {
+    expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: "" })).toThrow(/CURSO_MARCA_LOGO/);
+    expect(() => marcaDaBancada({ ...valido, CURSO_MARCA_LOGO: undefined })).toThrow(/CURSO_MARCA_LOGO/);
+  });
+});

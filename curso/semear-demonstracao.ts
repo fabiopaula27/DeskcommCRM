@@ -537,6 +537,12 @@ export async function confirmarVersaoDaInstalacao(
  * upload vai só ao Storage local (o client já passou por exigirHttpLocal).
  */
 async function aplicarMarcaNaBancada(m: MarcaDaBancada, ctx: { org: string; helena: string }) {
+  if (m.logoUrl === null) {
+    // "nenhum": como o produto sem logo enviado — linha sem logo_path, nada a subir nem a limpar
+    semErro(await db.from("platform_branding").upsert(linhaDaMarca(m, null), { onConflict: "id" }), "gravar a marca");
+    await ligarTemaVioleta(m.temaVioleta, ctx);
+    return;
+  }
   let bytes: Uint8Array;
   if (logoEhArquivo(m.logoUrl)) {
     bytes = new Uint8Array(readFileSync(m.logoUrl));

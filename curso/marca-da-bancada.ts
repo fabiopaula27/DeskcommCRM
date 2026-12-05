@@ -6,7 +6,8 @@
  *
  *   CURSO_MARCA_NOME     nome da instalação (platform_branding.app_name)
  *   CURSO_MARCA_COR      #rrggbb, a cor de ação
- *   CURSO_MARCA_LOGO     URL https de um PNG/JPG público, OU o caminho ABSOLUTO de um arquivo local existente
+ *   CURSO_MARCA_LOGO     URL https de um PNG/JPG público, OU o caminho ABSOLUTO de um arquivo local existente,
+ *                        OU a palavra `nenhum` (sem logo: a instalação fica sem arquivo de logo)
  *   CURSO_TEMA_VIOLETA   ligado | desligado — o tema da extensão solutcrm/tema-violeta. Ligado,
  *                        vale nos DOIS níveis: a organização (/app) e a plataforma (/admin e login).
  *                        Desligado deixa os dois no estado de fábrica.
@@ -21,7 +22,8 @@ import path from "node:path";
 export type MarcaDaBancada = {
   nome: string;
   cor: string;
-  logoUrl: string;
+  /** URL https, caminho absoluto de arquivo, ou null quando a bancada pediu explicitamente "nenhum". */
+  logoUrl: string | null;
   temaVioleta: boolean;
 };
 
@@ -47,8 +49,10 @@ export function marcaDaBancada(env: Env = process.env): MarcaDaBancada {
   const nome = obrigatoria(env, "CURSO_MARCA_NOME");
   const cor = obrigatoria(env, "CURSO_MARCA_COR");
   if (!/^#[0-9a-fA-F]{6}$/.test(cor)) throw new Error(`CURSO_MARCA_COR inválida: esperado #rrggbb`);
-  const logoUrl = obrigatoria(env, "CURSO_MARCA_LOGO");
-  if (!logoEhArquivo(logoUrl)) {
+  const logoBruto = obrigatoria(env, "CURSO_MARCA_LOGO");
+  const semLogo = logoBruto === "nenhum";
+  const logoUrl = semLogo ? null : logoBruto;
+  if (logoUrl !== null && !logoEhArquivo(logoUrl)) {
     let url: URL | null = null;
     try {
       url = new URL(logoUrl);
@@ -68,7 +72,7 @@ export function marcaDaBancada(env: Env = process.env): MarcaDaBancada {
  * (seeded_from_env=false: o .env nunca a sobrescreve). A cor vai em minúsculas porque o CHECK
  * do banco é `^#[0-9a-f]{6}$`; o logo vai como CAMINHO em brand-logos, nunca como URL.
  */
-export function linhaDaMarca(m: MarcaDaBancada, logoPath: string) {
+export function linhaDaMarca(m: MarcaDaBancada, logoPath: string | null) {
   return {
     id: 1,
     app_name: m.nome,
