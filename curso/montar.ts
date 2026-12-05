@@ -13,6 +13,7 @@
  * grupos e nomes que vai encontrar no sistema, e tela nova do produto aparece
  * no curso (como "em breve") sem ninguém lembrar de acrescentá-la.
  */
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,7 +24,7 @@ import { Nicho, validarJornadas } from "./jornada";
 import { menuDoAdmin } from "./menu-do-admin";
 import { pastaDaSaida } from "./configuracao";
 
-const RAIZ = path.dirname(new URL(import.meta.url).pathname);
+const RAIZ = path.dirname(fileURLToPath(import.meta.url));
 const SAIDA = pastaDaSaida();
 const ler = (f: string) => readFileSync(path.join(RAIZ, f), "utf8");
 

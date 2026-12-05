@@ -1,6 +1,7 @@
 /** Estados fictícios das histórias; nunca chama IA, WAHA ou serviço externo.
  * Requer a base do curso já preparada e workers parados. Só altera IDs próprios.
  */
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -678,7 +679,7 @@ async function main() {
 }
 if (
   process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 ) {
   main().catch(() => {
     console.error("Falha ao semear jornada; confira a bancada local e o catálogo.");
