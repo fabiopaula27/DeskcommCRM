@@ -556,7 +556,10 @@ async function aplicarMarcaNaBancada(m: MarcaDaBancada, ctx: { org: string; hele
   const tipo = farejarTipo(bytes);
   if (!tipo) throw new Error("CURSO_MARCA_LOGO: o arquivo não é PNG nem JPEG (SVG o produto não aceita)");
   // o que a restauração de fábrica deixou referenciado nunca é apagado
-  const fabrica = exigir(await db.from("platform_branding").select("*").maybeSingle(), "ler a marca de fábrica") as Linha | null;
+  // Instalação fresca não tem linha de marca: null é estado válido aqui, por isso não `exigir`.
+  const marcaDeFabrica = await db.from("platform_branding").select("*").maybeSingle();
+  semErro(marcaDeFabrica, "ler a marca de fábrica");
+  const fabrica = marcaDeFabrica.data as Linha | null;
   const emUso = new Set(
     ["logo_path", "logo_dark_path", "login_logo_path", "favicon_path"].map((c) => fabrica?.[c]).filter((v) => typeof v === "string"),
   );
