@@ -27,6 +27,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ arquivo: strin
       headers: {
         "content-type": TIPOS[path.extname(caminho)] ?? "application/octet-stream",
         "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
       },
     });
   } catch {
