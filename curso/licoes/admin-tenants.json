@@ -1,6 +1,6 @@
 {
   "id": "admin-tenants",
-  "titulo": "Tenants (Admin)",
+  "titulo": "Clientes (Admin)",
   "tela": "/admin/tenants",
   "resumo": "A lista de todas as empresas instaladas no seu servidor: onde você cria uma empresa nova, abre a ficha de cada uma, confere a saúde e o agente dela e, quando precisa, suspende o acesso.",
   "licoes": [
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "Todas as empresas do servidor",
-          "texto": "No Admin, \"Tenants\" é o nome dado às empresas instaladas no seu servidor. Cada clínica que usa o sistema aqui é um tenant. Esta tela lista todas elas, das mais novas para as mais antigas. Logo abaixo do título aparece quantas empresas a lista mostra.",
+          "texto": "No Admin, \"Clientes\" é o nome dado às empresas instaladas no seu servidor. Cada clínica que usa o sistema aqui é um cliente. Esta tela lista todas elas, das mais novas para as mais antigas. Logo abaixo do título aparece quantas empresas a lista mostra.",
           "dica": "A lista carrega 30 empresas por vez. Quando há mais, o número ganha um \"+\" e aparece o botão \"Carregar mais\" no fim da tabela.",
           "rota": "/admin/tenants",
           "antes": [],
@@ -29,18 +29,18 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Tenants",
+                "nome": "Clientes",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Tenants no menu do Admin",
+              "rotulo": "Clientes no menu do Admin",
               "tipo": "seta"
             },
             {
               "alvo": {
-                "texto": "^\\d+ tenants?\\+?$",
+                "texto": "^\\d+ clientes?\\+?$",
                 "regex": true
               },
               "rotulo": "Quantas empresas a lista mostra",
@@ -235,7 +235,7 @@
       "papel": "admin",
       "busca": [
         "criar empresa nova",
-        "novo tenant",
+        "novo cliente",
         "cadastrar cliente no servidor",
         "nova organização",
         "convidar dono da empresa",
@@ -245,14 +245,14 @@
         {
           "id": "p1",
           "titulo": "O botão de criar",
-          "texto": "Para colocar uma empresa nova no servidor, clique em \"Novo tenant\", no alto da lista.",
+          "texto": "Para colocar uma empresa nova no servidor, clique em \"Novo cliente\", no alto da lista.",
           "rota": "/admin/tenants",
           "antes": [],
           "destaques": [
             {
               "alvo": {
                 "role": "link",
-                "nome": "Novo tenant",
+                "nome": "Novo cliente",
                 "exato": true
               },
               "rotulo": "Criar empresa",
@@ -261,7 +261,7 @@
           ],
           "clicar": {
             "role": "link",
-            "nome": "Novo tenant",
+            "nome": "Novo cliente",
             "exato": true
           }
         },
@@ -274,7 +274,7 @@
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "Novo tenant",
+                "nome": "Novo cliente",
                 "exato": true
               }
             },
@@ -457,7 +457,7 @@
         {
           "id": "p2",
           "titulo": "O topo da ficha",
-          "texto": "No topo ficam o nome da empresa, o slug e a situação. Logo abaixo, as abas: \"Visão Geral\" (esta), \"Saúde\" e \"Agente\". As abas \"Equipe\" e \"Uso\" ainda não funcionam e mostram \"em breve\". O link \"Tenants\", acima do nome, volta para a lista.",
+          "texto": "No topo ficam o nome da empresa, o slug e a situação. Logo abaixo, as abas: \"Visão Geral\" (esta), \"Saúde\" e \"Agente\". As abas \"Equipe\" e \"Uso\" ainda não funcionam e mostram \"em breve\". O link \"Clientes\", acima do nome, volta para a lista.",
           "antes": [
             {
               "acao": "click",

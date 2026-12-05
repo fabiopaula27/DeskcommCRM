@@ -77,7 +77,7 @@
         {
           "id": "p3",
           "titulo": "Os dois campos",
-          "texto": "O campo \"Token de acesso\" recebe o token que você gerou. O \"EAA…\" cinza é só um exemplo de como ele começa: o campo está vazio. O mesmo vale para o \"act_123456789012345\" cinza do campo de baixo. O campo \"Conta padrão (opcional)\" diz qual conta de anúncios a tela de Meta Ads abre primeiro. Enquanto não houver um token colado no campo, o botão \"Salvar\" fica apagado e aparece \"Cole o token para poder salvar.\". Se você colou e o aviso continua, o token veio cortado: copie-o de novo, inteiro.",
+          "texto": "O campo \"Token de acesso\" recebe o token que você gerou. O \"EAA…\" cinza é só um exemplo de como ele começa: o campo está vazio. O mesmo vale para o \"act_123456789012345\" cinza do campo de baixo. O campo \"Conta padrão\" é obrigatório: a tela de Meta Ads mostra só as contas informadas aqui. Enquanto faltar a conta no formato \"act_\" seguido dos números, o botão \"Salvar\" fica apagado e aparece \"Informe a conta padrão no formato act_123456789.\". Na primeira vez, o token também é obrigatório.",
           "destaques": [
             {
               "alvo": {
@@ -89,10 +89,10 @@
             },
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
-              "rotulo": "Opcional: a conta que abre primeiro",
+              "rotulo": "Obrigatória: act_ e os números",
               "tipo": "caixa"
             },
             {
@@ -101,12 +101,12 @@
                 "nome": "Salvar",
                 "exato": true
               },
-              "rotulo": "Apagado até colar o token",
+              "rotulo": "Apagado até preencher",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "Cole o token para poder salvar.",
+                "texto": "Informe a conta padrão no formato act_123456789.",
                 "exato": true
               },
               "rotulo": "Por que não dá para salvar",
@@ -133,7 +133,7 @@
         {
           "id": "p1",
           "titulo": "Cole o token",
-          "texto": "Cole o token no campo \"Token de acesso\". Ele aparece como pontinhos, para ninguém ler por cima do seu ombro. Com o token colado, o botão \"Salvar\" acende. Na primeira vez, o token é obrigatório. O \"act_123…\" cinza no campo de baixo ainda é só um exemplo: a conta padrão fica para o próximo passo.",
+          "texto": "Cole o token no campo \"Token de acesso\". Ele aparece como pontinhos, para ninguém ler por cima do seu ombro. Na primeira vez, o token é obrigatório. O \"act_123…\" cinza no campo de baixo ainda é só um exemplo: o \"Salvar\" só acende quando a conta padrão também estiver preenchida, no próximo passo.",
           "rota": "/app/settings/meta-ads",
           "antes": [
             {
@@ -163,24 +163,23 @@
             },
             {
               "alvo": {
-                "role": "button",
-                "nome": "Salvar",
+                "texto": "Informe a conta padrão no formato act_123456789.",
                 "exato": true
               },
-              "rotulo": "Agora dá para salvar",
+              "rotulo": "Ainda falta a conta",
               "tipo": "seta"
             }
           ]
         },
         {
           "id": "p2",
-          "titulo": "Escolha a conta que abre primeiro",
-          "texto": "Se você tem mais de uma conta de anúncios, escreva em \"Conta padrão (opcional)\" a que deve abrir primeiro: \"act_\" seguido dos números da conta, que aparecem no Gerenciador de Anúncios. Se deixar em branco, a tela de Meta Ads abre a primeira conta ativa que o token alcançar.",
+          "titulo": "A conta de anúncios",
+          "texto": "Escreva em \"Conta padrão\" a conta de anúncios que a tela de Meta Ads deve mostrar: \"act_\" seguido dos números da conta, que aparecem no Gerenciador de Anúncios. Com o token e a conta preenchidos, o \"Salvar\" acende. Se você tem outras contas, elas entram em \"Outras contas de anúncio\", logo abaixo.",
           "antes": [
             {
               "acao": "fill",
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "valor": "act_284019573310482"
@@ -189,11 +188,20 @@
           "destaques": [
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "rotulo": "act_ e os números da conta",
               "tipo": "caixa"
+            },
+            {
+              "alvo": {
+                "role": "button",
+                "nome": "Salvar",
+                "exato": true
+              },
+              "rotulo": "Agora dá para salvar",
+              "tipo": "seta"
             }
           ],
           "clicar": {
@@ -314,7 +322,7 @@
             {
               "acao": "fill",
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "valor": "act_284019573310482"
@@ -347,7 +355,7 @@
             },
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "rotulo": "Conta padrão atual",
@@ -358,12 +366,12 @@
         {
           "id": "p2",
           "titulo": "Cuidado com o formato",
-          "texto": "A conta padrão precisa ter \"act_\" na frente dos números. Se você escrever só os números, como aqui, e clicar em \"Salvar\", aparece por alguns segundos o aviso \"Confira os campos: algum valor não está no formato esperado.\" no canto de baixo da tela, e nada é gravado. A conta que estava salva continua valendo.",
+          "texto": "A conta padrão precisa ter \"act_\" na frente dos números. Se você escrever só os números, como aqui, o botão \"Salvar\" apaga e aparece \"Informe a conta padrão no formato act_123456789.\": nada é gravado. A conta que estava salva continua valendo.",
           "antes": [
             {
               "acao": "fill",
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "valor": "559203817746120"
@@ -372,7 +380,7 @@
           "destaques": [
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "rotulo": "Faltou o act_",
@@ -386,6 +394,14 @@
               },
               "rotulo": "Assim, não grava",
               "tipo": "seta"
+            },
+            {
+              "alvo": {
+                "texto": "Informe a conta padrão no formato act_123456789.",
+                "exato": true
+              },
+              "rotulo": "O formato pedido",
+              "tipo": "caixa"
             }
           ]
         },
@@ -397,7 +413,7 @@
             {
               "acao": "fill",
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "valor": "act_559203817746120"
@@ -406,7 +422,7 @@
           "destaques": [
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "rotulo": "Nova conta padrão",
@@ -471,7 +487,7 @@
         {
           "id": "p5",
           "titulo": "Conta desligada",
-          "texto": "Aparece por alguns segundos o aviso \"Conta desconectada.\" e a página volta ao começo: campos vazios (o \"EAA…\" e o \"act_123…\" cinzas são só exemplos), \"Salvar\" apagado e \"Cole o token para poder salvar.\". Para ligar de novo, cole um token e salve: o mesmo que você guardou, ou um novo gerado no Meta for Developers.",
+          "texto": "Aparece por alguns segundos o aviso \"Conta desconectada.\" e a página volta ao começo: campos vazios (o \"EAA…\" e o \"act_123…\" cinzas são só exemplos), \"Salvar\" apagado e \"Informe a conta padrão no formato act_123456789.\". Para ligar de novo, cole um token, informe a conta e salve: o mesmo token que você guardou, ou um novo gerado no Meta for Developers.",
           "antes": [
             {
               "acao": "click",
@@ -484,7 +500,7 @@
             {
               "acao": "aguardar",
               "alvo": {
-                "texto": "Cole o token para poder salvar.",
+                "texto": "Informe a conta padrão no formato act_123456789.",
                 "exato": true
               }
             }
@@ -500,7 +516,7 @@
             },
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
               "rotulo": "Vazia: o cinza é só exemplo",
@@ -517,7 +533,7 @@
             },
             {
               "alvo": {
-                "texto": "Cole o token para poder salvar.",
+                "texto": "Informe a conta padrão no formato act_123456789.",
                 "exato": true
               },
               "rotulo": "De volta ao começo",

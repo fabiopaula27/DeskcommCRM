@@ -14,7 +14,7 @@
         "painel da instalação",
         "visão geral do servidor",
         "todas as empresas",
-        "tenants ativos",
+        "clientes ativos",
         "conversas pendentes",
         "whatsapp caiu",
         "lgpd em risco",
@@ -24,7 +24,7 @@
         {
           "id": "p1",
           "titulo": "A primeira tela do Admin",
-          "texto": "O Admin é a área de quem cuida da instalação inteira, e não de uma empresa só. O \"Dashboard\" é a primeira tela do menu: ele junta, num lugar, os números de todas as empresas do servidor. No Admin, cada empresa cadastrada se chama \"tenant\". A tela se atualiza sozinha a cada 30 segundos, sem você recarregar.",
+          "texto": "O Admin é a área de quem cuida da instalação inteira, e não de uma empresa só. O \"Dashboard\" é a primeira tela do menu: ele junta, num lugar, os números de todas as empresas do servidor. No Admin, cada empresa cadastrada aparece como \"cliente\". A tela se atualiza sozinha a cada 30 segundos, sem você recarregar.",
           "dica": "Só quem é administrador da plataforma entra no Admin. Para atendentes, gerentes e até para o administrador de uma empresa, esta área não abre, a menos que a pessoa também seja administradora da plataforma. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/dashboard",
           "antes": [],
@@ -40,7 +40,7 @@
             },
             {
               "alvo": {
-                "texto": "Visão cross-tenant — atualiza a cada 30 segundos."
+                "texto": "Visão de todos os clientes — atualiza a cada 30 segundos."
               },
               "rotulo": "Junta todas as empresas e se atualiza sozinha",
               "tipo": "caixa"
@@ -50,12 +50,12 @@
         {
           "id": "p2",
           "titulo": "Quantas empresas estão ativas",
-          "texto": "O cartão \"Tenants Ativos\" conta as empresas que estão funcionando no servidor. Empresas suspensas, arquivadas ou anonimizadas não entram na conta. Aqui são 4: a Clínica Bem Viver e mais três empresas de exemplo.",
+          "texto": "O cartão \"Clientes ativos\" conta as empresas que estão funcionando no servidor. Empresas suspensas, arquivadas ou anonimizadas não entram na conta. Aqui são 4: a Clínica Bem Viver e mais três empresas de exemplo.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "css": "div.grid > div.shadow-xs:has-text('Tenants Ativos')"
+                "css": "div.grid > div.shadow-xs:has-text('Clientes ativos')"
               },
               "rotulo": "Empresas ativas",
               "tipo": "caixa"
@@ -81,12 +81,12 @@
         {
           "id": "p4",
           "titulo": "Números de WhatsApp com problema",
-          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) que ainda estão em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores. O cartão \"Alertas WAHA\" deveria contar os números de WhatsApp com problema de conexão. Hoje ele fica sempre em zero. Para saber se o número de uma empresa caiu, abra a página de saúde dela e veja o cartão \"WAHA\", que mostra quantos números estão conectados.",
+          "texto": "O cartão \"LGPD em risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) que ainda estão em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Orçamento de IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores. O cartão \"Alertas WhatsApp\" deveria contar os números de WhatsApp com problema de conexão. Hoje ele fica sempre em zero. Para saber se o número de uma empresa caiu, abra a página de saúde dela e veja o cartão \"WAHA\", que mostra quantos números estão conectados.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "css": "div.grid > div.shadow-xs:has-text('Alertas WAHA')"
+                "css": "div.grid > div.shadow-xs:has-text('Alertas WhatsApp')"
               },
               "rotulo": "Conexões de WhatsApp",
               "tipo": "caixa"
@@ -96,20 +96,20 @@
         {
           "id": "p5",
           "titulo": "Prazos da LGPD e gasto com IA",
-          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) ainda em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram, e fica laranja quando passa de zero. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores.",
+          "texto": "O cartão \"LGPD em risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) ainda em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Orçamento de IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram, e fica laranja quando passa de zero. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores.",
           "dica": "Para ver o gasto do mês de uma empresa, abra a página de saúde dela, como mostra a próxima lição.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "css": "div.grid > div.shadow-xs:has-text('LGPD em Risco')"
+                "css": "div.grid > div.shadow-xs:has-text('LGPD em risco')"
               },
               "rotulo": "Pedidos de LGPD perto do prazo",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "div.grid > div.shadow-xs:has-text('Budgets IA')"
+                "css": "div.grid > div.shadow-xs:has-text('Orçamento de IA')"
               },
               "rotulo": "Empresas perto do teto de IA",
               "tipo": "caixa"
@@ -286,7 +286,7 @@
               "tipo": "caixa"
             }
           ],
-          "dica": "Esta página fica dentro de \"Tenants\", por isso o menu marca \"Tenants\" e não \"Dashboard\"."
+          "dica": "Esta página fica dentro de \"Clientes\", por isso o menu marca \"Clientes\" e não \"Dashboard\"."
         }
       ]
     }
