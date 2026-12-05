@@ -115,10 +115,12 @@ describe("aplicarMarca na casca do curso gerado", () => {
 });
 
 describe("curso é público", () => {
-  it("abre sem login nas três línguas e nos arquivos; o resto não", () => {
-    for (const p of ["/curso", "/curso/", "/curso/en", "/curso/es", "/curso/assets/app.js", "/curso/assets/fonts/a.woff2"]) {
+  it("abre sem login no curso do cliente e nas fotos dele; o da equipe não", () => {
+    for (const p of ["/curso", "/curso/", "/curso/en", "/curso/es", "/curso/assets/app.js", "/curso/assets/fonts/a.woff2", "/curso/capturas/inbox--x--p1.jpg"]) {
       expect(isPublicPath(p), p).toBe(true);
     }
     expect(isPublicPath("/curso/outra")).toBe(false);
+    expect(isPublicPath("/curso/equipe")).toBe(false);
+    expect(isPublicPath("/curso/equipe/capturas/admin-marca--x--p1.jpg")).toBe(false);
   });
 });

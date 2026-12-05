@@ -246,9 +246,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/legal\/(terms|privacy)$/,
   // Endereços em português das mesmas páginas (reescritos em next.config.ts).
   /^\/(politica-de-privacidade|termos-de-servico)\/?$/,
-  // Curso público (/curso, /curso/en, /curso/es) e os arquivos dele.
+  // Curso do cliente (/curso; /curso/en e /curso/es só redirecionam) e as fotos dele.
+  // O curso da equipe (/curso/equipe) NÃO é público: exige platform admin.
   /^\/curso(\/(en|es))?\/?$/,
   /^\/curso\/assets\//,
+  /^\/curso\/capturas\//,
 ];
 
 export function isPublicPath(pathname: string): boolean {
