@@ -39,9 +39,61 @@ describe("aplicarMarca", () => {
 
   it("cor da marca em #hex vira as cores do curso; valor inválido é ignorado", () => {
     expect(aplicarMarca(HTML, { nome: "S", logoUrl: null, accent: "#7c3aed" })).toContain(
-      "<style>:root{--accent:#7c3aed;--green:#7c3aed}</style></head>",
+      "<style>:root{--accent:#7c3aed;--green:#7c3aed;--oliva:#7c3aed;--oliva-forte:#7c3aed}</style></head>",
     );
     expect(aplicarMarca(HTML, { nome: "S", logoUrl: null, accent: "red;}body{x" })).not.toContain("<style>:root");
+  });
+});
+
+const CASCA =
+  '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Curso DeskComm</title>' +
+  "<style>:root{--oliva:#506d48;--oliva-forte:#41573b;--marca:#c2602a}</style>" +
+  '<a class="marca" href="#inicio">\n      <span class="marca-d" aria-hidden="true">D</span>\n      <span class="marca-nome">DeskComm</span>\n      <span class="marca-selo">Curso</span>\n    </a>' +
+  '<script id="dados" type="application/json">{"t":"Deskcomm em ação"}</script>';
+
+const RE_DADOS = /<script id="dados" type="application\/json">([\s\S]*?)<\/script>/;
+
+function dados(html: string): unknown {
+  return JSON.parse(html.match(RE_DADOS)?.[1] ?? "null");
+}
+
+describe("aplicarMarca na casca do curso gerado", () => {
+  it("com logo, troca o selo D e o nome pela imagem", () => {
+    const r = aplicarMarca(CASCA, { nome: "SOLUT", logoUrl: "https://x/l.png", accent: null });
+    expect(r).toContain('<img class="brand-logo"');
+    expect(r).not.toContain('class="marca-d"');
+    expect(r).not.toContain('class="marca-nome">DeskComm');
+    expect(r).toContain('class="marca-selo">Curso');
+  });
+
+  it("sem logo, tira o selo D e mantém o nome da marca", () => {
+    const r = aplicarMarca(CASCA, { nome: "SOLUT", logoUrl: null, accent: null });
+    expect(r).not.toContain('class="marca-d"');
+    expect(r).toContain('<span class="marca-nome">SOLUT</span>');
+  });
+
+  it("o nome em #dados sai escapado como JSON, não como HTML", () => {
+    const r = aplicarMarca(CASCA, { nome: 'Solut & "Cia" <x>', logoUrl: null, accent: null });
+    expect(dados(r)).toEqual({ t: 'Solut & "Cia" <x> em ação' });
+    const bruto = r.match(RE_DADOS)?.[1] ?? "";
+    expect(bruto).not.toContain("</");
+    expect(bruto).not.toContain("<");
+  });
+
+  it("accent vira --oliva e --oliva-forte, sem tocar --marca, mesmo sem <head>", () => {
+    const r = aplicarMarca(CASCA, { nome: "S", logoUrl: null, accent: "#7c3aed" });
+    expect(r).toContain("--oliva:#7c3aed");
+    expect(r).toContain("--oliva-forte:#7c3aed");
+    expect(r).toContain("--marca:#c2602a");
+    expect(r).not.toMatch(/--marca:#7c3aed/);
+    expect(r.indexOf("--oliva:#7c3aed")).toBeGreaterThan(r.indexOf("--oliva:#506d48"));
+    expect(aplicarMarca(CASCA, { nome: "S", logoUrl: null, accent: "red;}x" })).not.toContain("--oliva:red");
+  });
+
+  it("nenhum nome antigo sobra fora de #dados", () => {
+    const r = aplicarMarca(CASCA, { nome: "SOLUT", logoUrl: "https://x/l.png", accent: "#7c3aed" });
+    expect(r.replace(RE_DADOS, "")).not.toMatch(/AtendeMax|DeskComm|Deskcomm/);
+    expect(JSON.stringify(dados(r))).not.toMatch(/AtendeMax|DeskComm|Deskcomm/);
   });
 });
 
