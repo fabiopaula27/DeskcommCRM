@@ -74400,3 +74400,25 @@ notify pgrst, 'reload schema';
 do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 notify pgrst, 'reload schema';
+
+-- ---- produtos no negócio: suporte somente-leitura não escreve (migration 9119) ----
+-- A 9117 (bloco acima) criou crm_lead_products_write com fn_is_platform_admin(),
+-- que ignora o scope do JWT: o platform admin `support_readonly` gravava itens
+-- do negócio. A escrita passa a exigir fn_is_platform_admin_full() (desenho de
+-- crm_tasks_write, 0533); a leitura (crm_lead_products_select) segue com a pura.
+-- Vigiado pela conta global de tests/invariants/platform-admin-full-so-escreve.test.ts.
+drop policy if exists crm_lead_products_write on public.crm_lead_products;
+create policy crm_lead_products_write on public.crm_lead_products
+  using (
+    public.fn_is_platform_admin_full()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent')
+        and exists (select 1 from public.crm_leads l where l.id = lead_id and l.organization_id = crm_lead_products.organization_id))
+  );
+
+notify pgrst, 'reload schema';
