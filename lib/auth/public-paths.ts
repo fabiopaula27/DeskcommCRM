@@ -250,6 +250,8 @@ export const PUBLIC_PATHS: RegExp[] = [
   // O curso da equipe (/curso/equipe) NÃO é público: exige platform admin.
   /^\/curso(\/(en|es))?\/?$/,
   /^\/curso\/capturas\//,
+  // As fontes do curso (as duas páginas usam): servidas pelo próprio CRM, não pelo Google.
+  /^\/curso\/fontes\/[a-z0-9-]+\.woff2$/,
 ];
 
 export function isPublicPath(pathname: string): boolean {

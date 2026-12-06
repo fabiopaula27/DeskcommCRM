@@ -1171,16 +1171,6 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): a origem de exemplo de catálogo de extensões na lição do Admin (curso da equipe). Amostra do formato; o produto não busca nada nela a partir do curso.",
   },
-  "fonts.googleapis.com": {
-    categoria: "FORNECEDOR",
-    motivo:
-      "folha de fontes (Atkinson Hyperlegible, IBM Plex Mono) que a página do curso (/curso, HTML gerado em lib/curso/paginas/ a partir de curso/site/pagina.html) pede ao Google pelo navegador do aluno.",
-  },
-  "fonts.gstatic.com": {
-    categoria: "FORNECEDOR",
-    motivo:
-      "os arquivos .woff2 que a folha de fonts.googleapis.com aponta, baixados pelo navegador de quem abre /curso (preconnect na página gerada do curso).",
-  },
   // ── entrada conferida e identificador de fio ─────────────────────────────
   "meet.google.com": {
     categoria: "PLATAFORMA",

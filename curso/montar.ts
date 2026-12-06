@@ -15,7 +15,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { GRUPO_NO_RODAPE, NAV_CATALOG, NAV_GROUPS } from "../lib/navigation/catalogo";
@@ -224,7 +224,9 @@ const dados = {
 // "<" escapado: o JSON vai dentro de <script>, e um "</script>" num texto de lição fecharia a tag
 const json = JSON.stringify(dados).replace(/</g, "\\u003c");
 const html = ler("site/pagina.html")
-  .replace("/*ESTILO*/", () => ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css"))
+  .replace("/*ESTILO*/", () =>
+    (ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css")).replaceAll("/*FONTES*/", `${BASE}fontes/`),
+  )
   .replace("/*DADOS*/", () => json)
   .replace("/*APP*/", () => ler("site/demonstracoes.js") + "\n" + ler("site/app.js"));
 const DOCUMENTO = `<!doctype html>
@@ -234,6 +236,14 @@ const DOCUMENTO = `<!doctype html>
 <meta name="description" content="Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.">
 `;
 writeFileSync(path.join(SAIDA, "index.html"), BASE ? DOCUMENTO + html : html);
+// As fontes moram no próprio CRM (public/curso/fontes/, servidas em /curso/fontes/), nunca num
+// terceiro: o navegador de quem abre o curso não fala com ninguém além do CRM. A cópia na saída
+// serve à prévia local (sem CURSO_BASE o caminho é relativo à pasta da saída).
+const FONTES = path.join(RAIZ, "..", "public", "curso", "fontes");
+mkdirSync(path.join(SAIDA, "fontes"), { recursive: true });
+for (const f of readdirSync(FONTES).filter((n) => n.endsWith(".woff2"))) {
+  copyFileSync(path.join(FONTES, f), path.join(SAIDA, "fontes", f));
+}
 console.info(
   `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}`,
 );

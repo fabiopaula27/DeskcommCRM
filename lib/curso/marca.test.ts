@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 import { describe, expect, it } from "vitest";
@@ -120,12 +122,21 @@ describe("aplicarMarca na casca do curso gerado", () => {
 
 describe("curso é público", () => {
   it("abre sem login no curso do cliente e nas fotos dele; o da equipe não", () => {
-    for (const p of ["/curso", "/curso/", "/curso/en", "/curso/es", "/curso/capturas/inbox--x--p1.jpg"]) {
+    for (const p of [
+      "/curso",
+      "/curso/",
+      "/curso/en",
+      "/curso/es",
+      "/curso/capturas/inbox--x--p1.jpg",
+      "/curso/fontes/atkinson-hyperlegible-latin-400-normal.woff2",
+    ]) {
       expect(isPublicPath(p), p).toBe(true);
     }
     expect(isPublicPath("/curso/outra")).toBe(false);
     // a capa antiga saiu: /curso/assets não é mais público
     expect(isPublicPath("/curso/assets/app.js")).toBe(false);
+    expect(isPublicPath("/curso/fontes/")).toBe(false);
+    expect(isPublicPath("/curso/fontes/x.css")).toBe(false);
     expect(isPublicPath("/curso/equipe")).toBe(false);
     expect(isPublicPath("/curso/equipe/capturas/admin-marca--x--p1.jpg")).toBe(false);
   });
@@ -163,6 +174,15 @@ describe("aplicarMarca na página gerada de verdade (nome com caractere especial
       });
     }
   }
+
+  it("as fontes vêm do próprio CRM (/curso/fontes/), nunca do Google", () => {
+    for (const pagina of [HTML_CLIENTE, HTML_EQUIPE]) {
+      expect(pagina).not.toMatch(/googleapis|gstatic/);
+      const fontes = [...pagina.matchAll(/url\(\/curso\/fontes\/([a-z0-9-]+\.woff2)\)/g)].map((m) => m[1]);
+      expect(fontes.length).toBe(6);
+      for (const f of fontes) expect(existsSync(path.join("public", "curso", "fontes", f ?? "")), f).toBe(true);
+    }
+  });
 
   it("nunca lança, nem com nome vazio ou só de símbolos", () => {
     for (const nome of ["", " ", "${x}`", "\\"]) {
