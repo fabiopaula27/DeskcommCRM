@@ -375,6 +375,22 @@ beforeAll(() => {
                     (select id from public.crm_leads where organization_id = v_org limit 1));
         end if;
 
+        -- contact_notes (migration 9115): a anotação do vendedor sobre o contato.
+        -- Texto livre que descreve uma pessoa identificável — vazar entrega ao
+        -- vizinho o que o time sabe do cliente dele.
+        if not exists (select 1 from public.contact_notes where organization_id = v_org) then
+          insert into public.contact_notes (organization_id, contact_id, kind, body)
+            values (v_org, v_contact, 'text', 'RLS invariant note');
+        end if;
+
+        -- crm_lead_products (migration 9117): os itens do negócio.
+        if not exists (select 1 from public.crm_lead_products where organization_id = v_org) then
+          insert into public.crm_lead_products (organization_id, lead_id, nome)
+            values (v_org,
+                    (select id from public.crm_leads where organization_id = v_org limit 1),
+                    'RLS invariant item');
+        end if;
+
         -- voice_calls (0232): a chamada pendurada na sessão de canal da org.
         -- O wacalls_call_id varia por organizacao porque a tabela tem
         -- unique (organization_id, wacalls_call_id) — mesmo cuidado do endpoint
@@ -714,6 +730,12 @@ export const TABLES = [
   // controle positivo passaria por acerto. Quem mede a escrita é a rota, em
   // `tests/unit/tarefas-rota-nao-tem-porta-dos-fundos.test.ts`.
   "crm_tasks",
+  // migration 9115 — anotações do lead. Leitura org-scoped sem gate de papel; a
+  // escrita (agent+, autor ou manager+) NÃO é medida aqui.
+  "contact_notes",
+  // migration 9117 — itens do negócio. Leitura org-scoped; escrita agent+ não
+  // medida aqui (mesmo eixo de crm_tasks).
+  "crm_lead_products",
   // migration 0464 — a proposta comercial. Read/write org-scoped sem gate de
   // papel além de fn_role_at_least('agent'); o gate de ENVIO (manager) é
   // medido na rota, não aqui (mesmo eixo separado de catalog_products acima).

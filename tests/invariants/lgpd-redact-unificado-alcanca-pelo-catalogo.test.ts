@@ -267,6 +267,11 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "gatilho",
     razao: "9095: fn_mcp_contato_anonimizado_revoga_acessos APAGA os pedidos de autorização pendentes na virada — link de acesso de contato anonimizado não tem mais destinatário.",
   },
+  contact_notes: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao: "9115: fn_apagar_anotacoes_do_contato_anonimizado APAGA as anotações do contato na virada de is_anonymized — texto livre e áudio sobre a pessoa. Prova em tests/invariants/anotacoes-e-relatorios-no-baseline.test.ts.",
+  },
   crm_tasks: {
     decidida: "redigir",
     caminho: "gatilho",

@@ -73493,45 +73493,6 @@ grant  execute on function public.fn_apagar_contato_com_historico(uuid, uuid) to
 
 notify pgrst, 'reload schema';
 
--- ---- número novo nasce 24h, sem aquecimento e com 5000/dia (migration 9109) ----
--- Espelho idempotente da 9109 (create or replace + drop/create trigger + set default).
--- Só linhas NOVAS de channel_sessions são afetadas: números existentes não mudam,
--- e `on conflict do nothing` preserva channel_knobs já ajustado.
-
-create or replace function public.fn_channel_knobs_padrao_do_numero_novo()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  insert into public.channel_knobs (
-    organization_id, channel_session_id,
-    window_start_hour, window_end_hour,
-    resposta_start_hour, resposta_end_hour,
-    allow_sunday, prospeccao_dias, warmup_daily_caps
-  ) values (
-    new.organization_id, new.id,
-    0, 24,
-    0, 24,
-    true, '{0,1,2,3,4,5,6}', '[{"minAgeDays":0,"cap":null}]'::jsonb
-  )
-  on conflict (organization_id, channel_session_id) do nothing;
-  return new;
-end;
-$$;
-
-revoke all on function public.fn_channel_knobs_padrao_do_numero_novo() from public, anon, authenticated;
-
-drop trigger if exists trg_channel_knobs_padrao_do_numero_novo on public.channel_sessions;
-create trigger trg_channel_knobs_padrao_do_numero_novo
-  after insert on public.channel_sessions
-  for each row execute function public.fn_channel_knobs_padrao_do_numero_novo();
-
-alter table public.channel_sessions alter column daily_message_limit set default 5000;
-
-notify pgrst, 'reload schema';
-
 -- ---- logo exclusivo da página de login (migration 9110) ----
 -- Opcional: null = o login segue usando o logo da marca. Coluna nullable, então a
 -- constraint não pode ser violada por linha existente (nasce vazia no update).
@@ -74423,5 +74384,19 @@ end $$;
 
 revoke all on function public.fn_calendar_service_person_available(uuid,uuid,timestamptz,timestamptz,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_calendar_service_person_available(uuid,uuid,timestamptz,timestamptz,uuid,uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- travas do suporte nas tabelas novas das migrations 9113–9117 ----
+--
+-- A chamada "última" das travas (bloco da migration 0274, lá em cima) roda ANTES
+-- deste trecho do apêndice, então `contact_notes` (9115) e `crm_lead_products`
+-- (9117) só ganhavam as `support_write_*` na SEGUNDA aplicação do arquivo — a
+-- instalação nova saía sem a trava do modo somente leitura do suporte nessas
+-- duas tabelas. A função é idempotente (é o que o `update.sh` já faz a cada
+-- reaplicação); chamá-la de novo aqui, depois de toda tabela nova, faz a
+-- primeira aplicação chegar ao mesmo conjunto de travas que a segunda.
+-- Vigiado por tests/invariants/travas-de-suporte-cobrem-toda-tabela-na-instalacao.test.ts.
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 notify pgrst, 'reload schema';

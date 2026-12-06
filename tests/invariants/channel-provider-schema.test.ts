@@ -74,8 +74,15 @@ describe("0087 · o canal da sessão chega ao clone", () => {
     // As três `meta_webhook_override_*` (migration 0311) entraram de propósito: são o
     // desfecho do registro do webhook do número ao conectar o canal oficial. A cerca
     // continua valendo — ela existe para pegar coluna que entrou SEM querer.
+    // As quatro `meta_social_*` (migration 9116) também entraram de propósito: são
+    // as colunas do provider `meta_social` (Messenger/Instagram direto), e casam o
+    // `like 'meta\_%'` só por prefixo.
     expect(cols).toEqual([
       "meta_phone_number_id",
+      "meta_social_account_id",
+      "meta_social_page_id",
+      "meta_social_platform",
+      "meta_social_token_encrypted",
       "meta_token_encrypted",
       "meta_waba_id",
       "meta_webhook_override_em",
