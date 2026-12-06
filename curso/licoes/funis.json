@@ -221,8 +221,12 @@
             },
             {
               "alvo": {
-                "texto": "3h em Primeiro contato",
-                "exato": true
+                "css": "[data-testid='tempo-no-card']",
+                "dentro": {
+                  "role": "group",
+                  "nome": "Negócio: Avaliação de fisioterapia — Roberto Almeida",
+                  "exato": true
+                }
               },
               "rotulo": "Tempo nesta etapa",
               "tipo": "seta"
@@ -232,7 +236,7 @@
         {
           "id": "p3",
           "titulo": "Quem cuida de cada negócio",
-          "texto": "O círculo com iniciais mostra o responsável. Círculo cheio é uma pessoa da equipe, como Ana Ribeiro. Círculo vazado, só com o contorno, é um agente de IA, como a Bia. O círculo tracejado com \"Sem responsável\", como no cartão da Mariana, avisa que ninguém está cuidando daquele negócio.",
+          "texto": "O círculo com iniciais mostra o responsável. Círculo cheio é uma pessoa da equipe, como Ana Ribeiro. Círculo vazado, só com o contorno, é um agente de IA, como a Bia. O círculo tracejado com \"Sem responsável\", como no cartão da Fernanda, avisa que ninguém está cuidando daquele negócio.",
           "antes": [],
           "destaques": [
             {
@@ -265,7 +269,7 @@
               "alvo": {
                 "css": "[aria-label='Sem responsável']",
                 "dentro": {
-                  "css": "[role='group']:has(button:text-is('Primeira consulta nutricional — Mariana'))"
+                  "css": "[role='group']:has(button:text-is('Retorno pós-cirúrgico — Fernanda Oliveira'))"
                 }
               },
               "rotulo": "Ninguém cuidando",

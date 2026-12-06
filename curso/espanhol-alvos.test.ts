@@ -53,7 +53,6 @@ describe("alvos em espanhol das fotografias do curso", () => {
     expect(consulta).toBe("Consulta programada");
     expect(catalogo["Nome da etapa «Primeiro contato»"]).toBe(`${t("Nome da etapa")} «${primeiro}»`);
     expect(catalogo["Nome da etapa «Consulta agendada»"]).toBe(`${t("Nome da etapa")} «${consulta}»`);
-    expect(catalogo["3h em Primeiro contato"]).toBe(`3h ${t("em")} ${primeiro}`);
     expect(catalogo["em Consulta agendada"]).toBe(`${t("em")} ${consulta}`);
     expect(catalogo["Selecionar todos em Primeiro contato"]).toBe(`${t("Selecionar todos em")} ${primeiro}`);
   });
