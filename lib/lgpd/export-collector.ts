@@ -885,6 +885,31 @@ export interface ExportPayload {
     motivo_recusa: string | null;
   }>;
   /**
+   * Anotações do lead na ficha do contato (migration 9115): o que o vendedor
+   * registrou sobre ele, por texto ou áudio transcrito. O gatilho
+   * `trg_apagar_anotacoes_ao_anonimizar` APAGA estas linhas quando ele pede
+   * anonimização — o que se apaga a pedido dele é o que se entrega a pedido
+   * dele (Art. 18 II). Vai o texto (ou a transcrição) e o metadado do áudio;
+   * não vão o caminho do arquivo no armazenamento nem quem escreveu.
+   *
+   * Só entra no payload quando há anotação: o arquivo de quem não tem nenhuma
+   * fica byte a byte como era.
+   *
+   * No `data.json` que o titular recebe (`lib/lgpd/copia-do-titular.ts`): o
+   * `body` é nota da equipe sobre ele — fora no Brasil (doc 103, A), dentro em
+   * Portugal (doc 110, 3A); o tipo, a duração do áudio e as datas vão sempre.
+   */
+  contact_notes?: Array<{
+    id: string;
+    kind: string;
+    body: string | null;
+    audio_mime: string | null;
+    audio_duration_s: number | null;
+    transcription_status: string;
+    created_at: string;
+    updated_at: string;
+  }>;
+  /**
    * Memória da IA sobre o titular (#1957): `lead_notes` guarda `headline` +
    * `body` — o nome e trechos do que a pessoa escreveu. A cascata redige os
    * dois quando ele pede anonimização; o que se apaga a pedido dele é o que se
@@ -2047,6 +2072,27 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Anotações do lead (9115): o gatilho de anonimização as APAGA, então o
+  // acesso as entrega. Mesmo escopo do gatilho (org + contato), por página e
+  // com `id` desempatando, como as propostas logo acima. Sem `audio_path` (o
+  // caminho interno no armazenamento) e sem `created_by` (dado do funcionário).
+  const contact_notes: NonNullable<ExportPayload["contact_notes"]> = [];
+  if (contactId) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await admin
+        .from("contact_notes")
+        .select("id, kind, body, audio_mime, audio_duration_s, transcription_status, created_at, updated_at")
+        .eq("organization_id", organizationId)
+        .eq("contact_id", contactId)
+        .order("id")
+        .range(offset, offset + 499);
+      // Uma falha não pode virar um relatório que diz que não guardamos dados.
+      if (error) throw error;
+      contact_notes.push(...(data ?? []));
+      if (!data || data.length < 500) break;
+    }
+  }
+
   // O clique liga o titular ao anúncio. A 0806 o apaga na anonimização; no
   // acesso ele precisa aparecer, inclusive além da primeira página. A chave
   // id ordena empates sem entregar o identificador interno no arquivo.
@@ -2566,6 +2612,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     conversation_drafts,
     conversation_notes,
     contact_field_proposals,
+    ...(contact_notes.length > 0 ? { contact_notes } : {}),
     lead_attachments,
     lead_notes,
     ai_agent_runs,
