@@ -213,6 +213,16 @@ const KNOWN_DEBT: { reason: string; files: string[] }[] = [
       "a cópia de tela na fonte deixar de nomear o provider.",
     files: ["lib/i18n/dicionario.ts"],
   },
+  {
+    reason:
+      "`lib/curso/paginas/equipe.ts` é o HTML GERADO do curso da equipe " +
+      "(`curso/publicar-no-crm.ts`): as lições do Admin descrevem a tela como ela " +
+      "é, e o painel da plataforma mostra o cartão 'WAHA' (`curso/licoes/" +
+      "admin-dashboard.json`, `admin-tenants.json`). É espelho de cópia de tela, " +
+      "como o dicionário acima, não pergunta de identidade. Sai quando a tela do " +
+      "Admin deixar de nomear o provider e o curso for regerado.",
+    files: ["lib/curso/paginas/equipe.ts"],
+  },
 ];
 
 const DEBT = new Set(KNOWN_DEBT.flatMap((g) => g.files));

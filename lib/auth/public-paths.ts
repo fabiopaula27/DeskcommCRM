@@ -249,7 +249,6 @@ export const PUBLIC_PATHS: RegExp[] = [
   // Curso do cliente (/curso; /curso/en e /curso/es só redirecionam) e as fotos dele.
   // O curso da equipe (/curso/equipe) NÃO é público: exige platform admin.
   /^\/curso(\/(en|es))?\/?$/,
-  /^\/curso\/assets\//,
   /^\/curso\/capturas\//,
 ];
 
