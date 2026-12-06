@@ -236,16 +236,16 @@
         {
           "id": "p3",
           "titulo": "Quem cuida de cada negócio",
-          "texto": "O círculo com iniciais mostra o responsável. Círculo cheio é uma pessoa da equipe, como Ana Ribeiro. Círculo vazado, só com o contorno, é um agente de IA, como a Bia. O círculo tracejado com \"Sem responsável\", como no cartão da Fernanda, avisa que ninguém está cuidando daquele negócio.",
+          "texto": "O círculo com iniciais mostra o responsável. Círculo cheio é uma pessoa da equipe, como Carlos Mendes. Círculo vazado, só com o contorno, é um agente de IA, como a Bia. O círculo tracejado com \"Sem responsável\", como no cartão do Pedro, avisa que ninguém está cuidando daquele negócio.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "css": "[title='Ana Ribeiro']",
+                "css": "[title='Carlos Mendes']",
                 "literal": true,
                 "dentro": {
                   "role": "group",
-                  "nome": "Negócio: Avaliação de fisioterapia — Roberto Almeida",
+                  "nome": "Negócio: Clareamento dental — Juliana Castro",
                   "exato": true
                 }
               },
@@ -269,7 +269,7 @@
               "alvo": {
                 "css": "[aria-label='Sem responsável']",
                 "dentro": {
-                  "css": "[role='group']:has(button:text-is('Retorno pós-cirúrgico — Fernanda Oliveira'))"
+                  "css": "[role='group']:has(button:text-is('Consulta nutricional — Pedro Henrique Lima'))"
                 }
               },
               "rotulo": "Ninguém cuidando",
