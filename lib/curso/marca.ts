@@ -13,13 +13,19 @@ function escapar(texto: string): string {
   return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-const DADOS = /(<script id="dados" type="application\/json">)([\s\S]*?)(<\/script>)/;
+// Todo <script> inline: o #dados (JSON) e o do app (JS). Dentro dele o texto é código, não HTML.
+const SCRIPT_INLINE = /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g;
 // A casca do gerador (curso/site/pagina.html): selo D + nome, com espaço entre os dois.
 const LOGO_DO_GERADOR = /<span class="marca-d"[^>]*>[^<]*<\/span>\s*<span class="marca-nome">[^<]*<\/span>/;
 
-// Dentro de #dados o texto é lido por JSON.parse (entidade HTML NÃO é decodificada): escapa como JSON.
-function nomeParaJson(nome: string): string {
-  return JSON.stringify(nome).slice(1, -1).replace(/</g, "\\u003c");
+// Dentro de <script> o nome cai numa string JS ('...', "..." ou `...`) ou no JSON de #dados, e
+// entidade HTML ali NÃO é decodificada. Escape de JSON, mais o que fecharia a tag ou a string:
+// "<" (um "</script>" fecharia o script), aspas simples, crase, "$", "&", ">" e os separadores
+// de linha. Todos viram \uXXXX, que vale igual em string JS e em JSON.
+function nomeParaScript(nome: string): string {
+  return JSON.stringify(nome)
+    .slice(1, -1)
+    .replace(/[<>&'`$\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 function injetarEstilo(html: string, estilo: string): string {
@@ -45,15 +51,17 @@ export function aplicarMarca(html: string, marca: MarcaDoCurso): string {
   const topoDoGerador = marca.logoUrl ? img : `<span class="marca-nome">${nome}</span>`;
   let r = html.replace(/<span class="brand-mark">[^<]*<\/span><span class="brand-name">[^<]*<\/span>/, () => topo);
   r = r.replace(LOGO_DO_GERADOR, () => topoDoGerador);
-  const m = DADOS.exec(r);
-  if (m) {
-    const antes = r.slice(0, m.index).replace(NOMES_ANTIGOS, () => nome);
-    const depois = r.slice(m.index + m[0].length).replace(NOMES_ANTIGOS, () => nome);
-    const json = (m[2] ?? "").replace(NOMES_ANTIGOS, () => nomeParaJson(marca.nome));
-    r = antes + (m[1] ?? "") + json + (m[3] ?? "") + depois;
-  } else {
-    r = r.replace(NOMES_ANTIGOS, () => nome);
+  // Fora de <script>: HTML escapado. Dentro: string JS segura (nomeParaScript).
+  const noScript = nomeParaScript(marca.nome);
+  let fim = 0;
+  let saida = "";
+  for (const m of r.matchAll(SCRIPT_INLINE)) {
+    const inicio = m.index ?? 0;
+    saida += r.slice(fim, inicio).replace(NOMES_ANTIGOS, () => nome);
+    saida += (m[1] ?? "") + (m[2] ?? "").replace(NOMES_ANTIGOS, () => noScript) + (m[3] ?? "");
+    fim = inicio + m[0].length;
   }
+  r = saida + r.slice(fim).replace(NOMES_ANTIGOS, () => nome);
   if (marca.accent && HEX.test(marca.accent)) {
     const a = marca.accent;
     // :root:root:root = (0,3,0): vence o tema escuro do curso (:root[data-theme="dark"] e o media query, (0,2,0)).

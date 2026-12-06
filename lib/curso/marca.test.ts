@@ -1,3 +1,5 @@
+import vm from "node:vm";
+
 import { describe, expect, it } from "vitest";
 
 import { isPublicPath } from "@/lib/auth/public-paths";
@@ -5,6 +7,8 @@ import { isPublicPath } from "@/lib/auth/public-paths";
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 
 import { aplicarMarca } from "./marca";
+import { HTML_CLIENTE } from "./paginas/cliente";
+import { HTML_EQUIPE } from "./paginas/equipe";
 
 const HTML =
   '<html><head><title>Curso AtendeMax</title></head><body>' +
@@ -126,3 +130,47 @@ describe("curso é público", () => {
     expect(isPublicPath("/curso/equipe/capturas/admin-marca--x--p1.jpg")).toBe(false);
   });
 });
+
+describe("aplicarMarca na página gerada de verdade (nome com caractere especial)", () => {
+  const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/g;
+  const NOMES = ["Clínica D'Ávila", "A & B", "X </script><b>y"];
+
+  for (const [publico, pagina] of [
+    ["cliente", HTML_CLIENTE],
+    ["equipe", HTML_EQUIPE],
+  ] as const) {
+    for (const nome of NOMES) {
+      it(`${publico} com ${JSON.stringify(nome)}: todo script inline compila e o título sai certo`, () => {
+        const r = aplicarMarca(pagina, { nome, logoUrl: null, accent: "#0270fe" });
+        const scripts = [...r.matchAll(SCRIPT)];
+        expect(scripts.length).toBeGreaterThanOrEqual(2);
+        for (const [, atributos, corpo] of scripts) {
+          if (/type="application\/json"/.test(atributos ?? "")) {
+            expect(() => JSON.parse(corpo ?? "")).not.toThrow();
+          } else {
+            expect(() => new vm.Script(corpo ?? "")).not.toThrow();
+          }
+          // um "</script>" do nome não pode fechar a tag antes da hora
+          expect(corpo).not.toContain("</script");
+        }
+        expect(r).toContain(`<title>Curso ${escaparHtml(nome)}</title>`);
+        expect(r).not.toContain("&amp;amp;");
+        if (nome.includes("<")) expect(r.replace(SCRIPT, "")).not.toContain(nome);
+        // dentro do script o nome é string JS: entidade HTML ali apareceria literal na tela ("&amp;")
+        if (escaparHtml(nome) !== nome) {
+          for (const [, , corpo] of scripts) expect(corpo).not.toContain(escaparHtml(nome));
+        }
+      });
+    }
+  }
+
+  it("nunca lança, nem com nome vazio ou só de símbolos", () => {
+    for (const nome of ["", " ", "${x}`", "\\"]) {
+      expect(() => aplicarMarca(HTML_CLIENTE, { nome, logoUrl: null, accent: null })).not.toThrow();
+    }
+  });
+});
+
+function escaparHtml(t: string): string {
+  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
