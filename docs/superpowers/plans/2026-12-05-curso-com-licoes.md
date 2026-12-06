@@ -171,7 +171,7 @@ Sem código novo; cada passo tem resultado conferível. **Bloqueado no Step 3 at
 - [ ] **Step 1: Spec** (contra `next start` local com as rotas da Task 4):
   - `/curso` → 200; `page.content()` não casa `/DeskComm|Deskcomm|AtendeMax/`; menu sem "Admin da plataforma" e sem "Atualização do sistema".
   - `/curso#l.inbox.conhecendo-a-tela` → 6 passos, cada um com `<img>` carregada (`naturalWidth > 0`); screenshot `evidence/curso-licoes/ler.png`.
-  - `/curso#s.inbox.conhecendo-a-tela` → clicar na área do `clicar` do passo p2 avança para o p3 (medir com `getBoundingClientRect`, não a olho); screenshot `simular.png`.
+  - `/curso#s.inbox.conhecendo-a-tela` → clicar na área do `clicar` do passo p2 avança para o p3 (medir com `getBoundingClientRect`, não a olho); screenshot `evidence/curso-licoes/simular.png`.
   - `/curso/equipe` sem sessão → URL final contém `/login`.
   - `/curso/equipe` como platform admin (conta do `bootstrap-owner`) → menu tem "Admin da plataforma" e uma foto de `/curso/equipe/capturas/` carrega.
   - `/curso/en` → URL final `/curso`.

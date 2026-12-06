@@ -1587,12 +1587,20 @@ jobs:
       # em `cobranca-revendedor`, contra o dublê que assina os avisos de
       # verdade. Só esta prova que a Stripe real ainda responde o contrato da
       # versão fixada. Sem a chave, ela pula; o cabeçalho tem a receita.
+      #
+      # `curso-licoes` entrou aqui em 2026-12-06: depende da marca da bancada
+      # pintada nas fotos; prova local. O curso publicado (lib/curso/paginas/,
+      # public/curso/capturas/, curso-equipe/) sai da captura na bancada, e a
+      # conta do curso da equipe é a que a semente do curso cria — nada disso
+      # existe no banco do CI. Roda contra o `next start` da bancada; o
+      # cabeçalho da spec tem a receita.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
+        curso-licoes.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #

@@ -1266,6 +1266,25 @@ respeitá-lo. `label`/`segmento` são display-only (dependem da tela).
 
 ---
 
+## J67 — Aprender o sistema pelo curso com lições `[P1]` (2026-12-06)
+
+O curso (`/curso`, público; `/curso/equipe`, só platform admin) é gerado das
+lições de `curso/licoes/` com fotos da bancada e publicado por
+`curso/publicar-no-crm.ts`. Prova pela tela: `tests/e2e/curso-licoes.spec.ts`
+(fora do CI — depende da marca da bancada pintada nas fotos; roda contra o
+`next start` da bancada), 6 casos verdes em 2026-12-06.
+
+| # | Caso | Esperado | Prova |
+|---|---|---|---|
+| J67.1 | Abrir `/curso` sem login | 200, nome da instalação no lugar do nome padrão, sem "Admin da plataforma" nem "Atualização do sistema" no menu | spec, caso 1 |
+| J67.2 | Ler uma lição | 6 passos da Inbox, todas as fotos carregadas | `evidence/curso-licoes/ler.png` |
+| J67.3 | Treinar no simulador | o alvo do passo 2 está onde a foto manda (medido com `getBoundingClientRect`) e o clique leva ao passo 3 | `evidence/curso-licoes/simular.png` |
+| J67.4 | `/curso/equipe` sem sessão | vai para o login | spec, caso 4 |
+| J67.5 | `/curso/equipe` como platform admin | menu com "Admin da plataforma" e foto servida de `/curso/equipe/capturas/` | `evidence/curso-licoes/equipe.png` |
+| J67.6 | `/curso/en` | volta para `/curso` | spec, caso 6 |
+
+---
+
 ## J7 — Exploração completa `[P2]`
 
 Andar por TODAS as rotas navegáveis logado como admin e como agent: settings, contacts,
