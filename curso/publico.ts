@@ -45,6 +45,20 @@ export function telaEntraNoMenu(href: string, p: Publico): boolean {
   return !href.startsWith("/admin/") && !telasExcluidas().has(href);
 }
 
-export function prefixoDaFoto(tela: string, base: string, baseAdmin: string): string {
-  return tela.startsWith("/admin/") ? baseAdmin : base;
+/**
+ * A foto deste módulo é só da equipe: tela do Admin, ou módulo de /app que o cliente não vê
+ * (MODULOS_FORA_DO_CLIENTE). Regra ÚNICA para onde a foto mora (publicar-no-crm) e para o
+ * caminho que a página da equipe aponta (montar): as duas não podem discordar.
+ */
+export function fotoSoDaEquipe(m: { id: string; tela: string }): boolean {
+  return m.tela === "/admin" || m.tela.startsWith("/admin/") || MODULOS_FORA_DO_CLIENTE.includes(m.id);
+}
+
+/** Base do caminho da foto; jornada (sem módulo) fica na base pública. */
+export function prefixoDaFoto(
+  m: { id: string; tela: string } | undefined,
+  base: string,
+  baseEquipe: string,
+): string {
+  return m && fotoSoDaEquipe(m) ? baseEquipe : base;
 }

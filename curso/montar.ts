@@ -193,14 +193,15 @@ const versao = (() => {
 const BASE = process.env.CURSO_BASE ?? "";
 if (BASE && !/^\/.*\/$/.test(BASE))
   throw new Error(`CURSO_BASE precisa começar e terminar com "/" (veio "${BASE}")`);
-// fotos do Admin podem morar noutra base (o curso do cliente não as publica); o resto, em BASE
+// fotos só da equipe (Admin e módulos fora do cliente, ver fotoSoDaEquipe) podem morar noutra
+// base, protegida (o curso do cliente não as publica); o resto, em BASE
 const BASE_ADMIN = process.env.CURSO_BASE_ADMIN ?? BASE;
 if (BASE_ADMIN && !/^\/.*\/$/.test(BASE_ADMIN))
   throw new Error(`CURSO_BASE_ADMIN precisa começar e terminar com "/" (veio "${BASE_ADMIN}")`);
 for (const [chave, c] of Object.entries(capturas) as Array<[string, { foto: string }]>) {
   // a chave de passo começa pelo id do módulo; chave de jornada não é de módulo nenhum e fica em BASE
   const modulo = modulos.find((m) => chave.startsWith(`${m.id}--`));
-  c.foto = prefixoDaFoto(modulo?.tela ?? "", BASE, BASE_ADMIN) + c.foto;
+  c.foto = prefixoDaFoto(modulo, BASE, BASE_ADMIN) + c.foto;
 }
 
 const dados = {

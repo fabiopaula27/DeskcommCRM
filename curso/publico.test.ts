@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   MODULOS_FORA_DO_CLIENTE,
+  fotoSoDaEquipe,
   moduloEntra,
   prefixoDaFoto,
   publicoDoCurso,
@@ -35,9 +36,24 @@ describe("público do curso", () => {
     expect(publicoDoCurso({ CURSO_PUBLICO: "cliente" })).toBe("cliente");
     expect(() => publicoDoCurso({ CURSO_PUBLICO: "x" })).toThrow();
   });
-  it("prefixo da foto", () => {
-    expect(prefixoDaFoto("/admin/marca", "/curso/", "/curso/equipe/")).toBe("/curso/equipe/");
-    expect(prefixoDaFoto("/app/inbox", "/curso/", "/curso/equipe/")).toBe("/curso/");
+  it("foto só da equipe: tela do Admin ou módulo fora do cliente", () => {
+    expect(fotoSoDaEquipe({ id: "admin-marca", tela: "/admin/marca" })).toBe(true);
+    expect(fotoSoDaEquipe({ id: "m", tela: "/admin" })).toBe(true);
+    expect(fotoSoDaEquipe({ id: "atualizacao", tela: "/app/settings/atualizacao" })).toBe(true);
+    expect(fotoSoDaEquipe({ id: "inbox", tela: "/app/inbox" })).toBe(false);
+    for (const id of MODULOS_FORA_DO_CLIENTE) {
+      expect(fotoSoDaEquipe({ id, tela: "/app/qualquer" }), id).toBe(true);
+    }
+  });
+  it("prefixo da foto segue a mesma regra; jornada (sem módulo) fica na base", () => {
+    const b = ["/curso/", "/curso/equipe/"] as const;
+    expect(prefixoDaFoto({ id: "admin-marca", tela: "/admin/marca" }, ...b)).toBe("/curso/equipe/");
+    expect(prefixoDaFoto({ id: "m", tela: "/admin" }, ...b)).toBe("/curso/equipe/");
+    expect(prefixoDaFoto({ id: "atualizacao", tela: "/app/settings/atualizacao" }, ...b)).toBe(
+      "/curso/equipe/",
+    );
+    expect(prefixoDaFoto({ id: "inbox", tela: "/app/inbox" }, ...b)).toBe("/curso/");
+    expect(prefixoDaFoto(undefined, ...b)).toBe("/curso/");
   });
   it("toda exclusão tem módulo e sua tela sai do menu", () => {
     const pasta = path.join(path.dirname(fileURLToPath(import.meta.url)), "licoes");

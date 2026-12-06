@@ -4,8 +4,9 @@
  *   pnpm exec tsx curso/publicar-no-crm.ts <saida-cliente> <saida-equipe>
  *
  * - cliente: index.html -> lib/curso/paginas/cliente.ts; fotos -> public/curso/capturas/
- * - equipe: index.html -> lib/curso/paginas/equipe.ts; fotos do Admin -> curso-equipe/capturas/
- *   (fora de public/: só a rota autenticada as serve); as do /app saem em public/curso/capturas/.
+ * - equipe: index.html -> lib/curso/paginas/equipe.ts; fotos só da equipe (Admin e módulos fora
+ *   do cliente, ver fotoSoDaEquipe) -> curso-equipe/capturas/
+ *   (fora de public/: só a rota autenticada as serve); o resto sai em public/curso/capturas/.
  *
  * O curso do cliente é conferido ANTES de qualquer escrita: nada do Admin pode vazar para ele.
  */
@@ -13,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MODULOS_FORA_DO_CLIENTE } from "./publico";
+import { MODULOS_FORA_DO_CLIENTE, fotoSoDaEquipe } from "./publico";
 
 type Dados = {
   modulos?: Array<{ id: string; tela: string }>;
@@ -35,24 +36,26 @@ function ehTelaDoAdmin(tela: string): boolean {
   return tela === "/admin" || tela.startsWith("/admin/");
 }
 
+type ModuloDaFoto = { id: string; tela: string };
+
 export function separarFotos(
   capturas: Record<string, { foto: string }>,
-  telaDaChave: (chave: string) => string | undefined,
-): { app: string[]; admin: string[] } {
+  moduloDaChave: (chave: string) => ModuloDaFoto | undefined,
+): { app: string[]; equipe: string[] } {
   const app: string[] = [];
-  const admin: string[] = [];
+  const equipe: string[] = [];
   for (const [chave, c] of Object.entries(capturas)) {
     const nome = nomeDoArquivo(c.foto);
-    const tela = telaDaChave(chave);
-    if (tela === undefined) {
+    const modulo = moduloDaChave(chave);
+    if (modulo === undefined) {
       if (!chave.startsWith("demo-")) {
         throw new Error(`foto sem módulo conhecido e que não é de jornada: ${chave}`);
       }
       app.push(nome);
-    } else if (ehTelaDoAdmin(tela)) admin.push(nome);
+    } else if (fotoSoDaEquipe(modulo)) equipe.push(nome);
     else app.push(nome);
   }
-  return { app, admin };
+  return { app, equipe };
 }
 
 export function conferirCursoDoCliente(html: string): void {
@@ -73,9 +76,9 @@ export function conferirCursoDoCliente(html: string): void {
   }
 }
 
-function telaPorChave(dados: Dados): (chave: string) => string | undefined {
-  const telas = new Map((dados.modulos ?? []).map((m) => [m.id, m.tela]));
-  return (chave) => telas.get(chave.split("--")[0] ?? chave);
+function moduloPorChave(dados: Dados): (chave: string) => ModuloDaFoto | undefined {
+  const modulos = new Map((dados.modulos ?? []).map((m) => [m.id, m]));
+  return (chave) => modulos.get(chave.split("--")[0] ?? chave);
 }
 
 function modulo(nomeExport: string, html: string): string {
@@ -107,22 +110,28 @@ function principal(): void {
 
   conferirCursoDoCliente(htmlCliente);
 
-  const fotosCliente = separarFotos(
-    lerDados(htmlCliente).capturas ?? {},
-    telaPorChave(lerDados(htmlCliente)),
-  );
-  const fotosEquipe = separarFotos(
-    lerDados(htmlEquipe).capturas ?? {},
-    telaPorChave(lerDados(htmlEquipe)),
-  );
+  const dadosCliente = lerDados(htmlCliente);
+  const dadosEquipe = lerDados(htmlEquipe);
+  const fotosCliente = separarFotos(dadosCliente.capturas ?? {}, moduloPorChave(dadosCliente));
+  const fotosEquipe = separarFotos(dadosEquipe.capturas ?? {}, moduloPorChave(dadosEquipe));
+  if (fotosCliente.equipe.length > 0) {
+    throw new Error(`curso do cliente com foto só da equipe: ${fotosCliente.equipe.join(", ")}`);
+  }
+  // A página da equipe precisa apontar cada foto só da equipe para a pasta protegida.
+  for (const c of Object.values(dadosEquipe.capturas ?? {})) {
+    const nome = nomeDoArquivo(c.foto);
+    if (fotosEquipe.equipe.includes(nome) && !c.foto.includes("/curso/equipe/")) {
+      throw new Error(`curso da equipe aponta foto só da equipe para fora de /curso/equipe/: ${c.foto}`);
+    }
+  }
 
   const publicas = path.join(raiz, "public", "curso", "capturas");
-  const admin = path.join(raiz, "curso-equipe", "capturas");
+  const protegidas = path.join(raiz, "curso-equipe", "capturas");
   recriar(publicas);
-  recriar(admin);
+  recriar(protegidas);
   copiar(path.join(saidaCliente, "capturas"), fotosCliente.app, publicas);
   copiar(path.join(saidaEquipe, "capturas"), fotosEquipe.app, publicas);
-  copiar(path.join(saidaEquipe, "capturas"), fotosEquipe.admin, admin);
+  copiar(path.join(saidaEquipe, "capturas"), fotosEquipe.equipe, protegidas);
 
   writeFileSync(
     path.join(raiz, "lib", "curso", "paginas", "cliente.ts"),
@@ -132,8 +141,8 @@ function principal(): void {
     path.join(raiz, "lib", "curso", "paginas", "equipe.ts"),
     modulo("HTML_EQUIPE", htmlEquipe),
   );
-  console.log(
-    `publicado: ${fotosCliente.app.length} fotos do cliente, ${fotosEquipe.admin.length} do Admin`,
+  console.info(
+    `publicado: ${fotosCliente.app.length} fotos do cliente, ${fotosEquipe.equipe.length} só da equipe`,
   );
 }
 

@@ -6,20 +6,22 @@ const html = (dados: unknown, extra = "") =>
   `<html>${extra}<script id="dados" type="application/json">${JSON.stringify(dados)}</script></html>`;
 
 describe("separarFotos", () => {
-  it("separa fotos do Admin das do app, e jornada (sem módulo) vai para o app", () => {
-    const telas: Record<string, string> = {
-      "admin-marca": "/admin/marca",
-      inbox: "/app/inbox",
+  it("separa fotos da equipe das do app, e jornada (sem módulo) vai para o app", () => {
+    const modulos: Record<string, { id: string; tela: string }> = {
+      "admin-marca": { id: "admin-marca", tela: "/admin/marca" },
+      inbox: { id: "inbox", tela: "/app/inbox" },
+      atualizacao: { id: "atualizacao", tela: "/app/settings/atualizacao" },
     };
     const r = separarFotos(
       {
         "admin-marca--x--p1": { foto: "/curso/capturas/admin-marca--x--p1.jpg" },
         "inbox--conhecendo-a-tela--p1": { foto: "capturas/inbox--conhecendo-a-tela--p1.jpg" },
+        "atualizacao--versao--p1": { foto: "/curso/equipe/capturas/atualizacao--versao--p1.jpg" },
         "demo-advocacia-consulta--historia--chegada": { foto: "capturas/j.jpg" },
       },
-      (chave) => telas[chave.split("--")[0] ?? chave],
+      (chave) => modulos[chave.split("--")[0] ?? chave],
     );
-    expect(r.admin).toEqual(["admin-marca--x--p1.jpg"]);
+    expect(r.equipe).toEqual(["admin-marca--x--p1.jpg", "atualizacao--versao--p1.jpg"]);
     expect(r.app).toEqual(["inbox--conhecendo-a-tela--p1.jpg", "j.jpg"]);
   });
 });
@@ -30,9 +32,9 @@ describe("separarFotos (chave desconhecida e /admin exato)", () => {
       /x--y--z/,
     );
   });
-  it("tela /admin exata conta como admin", () => {
-    const r = separarFotos({ "m--l--p": { foto: "a.jpg" } }, () => "/admin");
-    expect(r.admin).toEqual(["a.jpg"]);
+  it("tela /admin exata conta como da equipe", () => {
+    const r = separarFotos({ "m--l--p": { foto: "a.jpg" } }, () => ({ id: "m", tela: "/admin" }));
+    expect(r.equipe).toEqual(["a.jpg"]);
   });
 });
 
