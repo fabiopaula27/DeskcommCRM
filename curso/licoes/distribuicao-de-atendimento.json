@@ -162,7 +162,9 @@
             },
             {
               "alvo": {
-                "role": "switch"
+                "role": "switch",
+                "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+                "exato": true
               },
               "rotulo": "Telefone entra sozinho na ficha",
               "tipo": "numero"
@@ -890,7 +892,9 @@
             {
               "acao": "rolar",
               "alvo": {
-                "role": "switch"
+                "role": "switch",
+                "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+                "exato": true
               }
             }
           ],
@@ -905,7 +909,9 @@
             },
             {
               "alvo": {
-                "role": "switch"
+                "role": "switch",
+                "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+                "exato": true
               },
               "rotulo": "Liga e desliga",
               "tipo": "seta"
@@ -919,7 +925,9 @@
             }
           ],
           "clicar": {
-            "role": "switch"
+            "role": "switch",
+            "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+            "exato": true
           }
         },
         {
@@ -930,7 +938,9 @@
             {
               "acao": "click",
               "alvo": {
-                "role": "switch"
+                "role": "switch",
+                "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+                "exato": true
               }
             },
             {
@@ -944,7 +954,9 @@
           "destaques": [
             {
               "alvo": {
-                "role": "switch"
+                "role": "switch",
+                "nome": "Telefone informado pelo cliente entra sozinho na ficha sem número",
+                "exato": true
               },
               "rotulo": "Ligada",
               "tipo": "seta"

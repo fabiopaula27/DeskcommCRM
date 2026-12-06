@@ -1,6 +1,6 @@
 {
   "id": "produtos",
-  "titulo": "Produtos",
+  "titulo": "Produtos / Serviços",
   "tela": "/app/products",
   "resumo": "A lista do que a empresa vende, com preço e estoque: é nela que o atendente de IA procura o valor quando um cliente pergunta quanto custa.",
   "licoes": [
@@ -23,7 +23,7 @@
           "id": "p1",
           "titulo": "Onde fica a tela",
           "rota": "/app/crm",
-          "texto": "Produtos não aparece direto no menu lateral. No grupo \"CRM\" do menu, clique em \"Ver tudo em CRM\". Na parte \"Preparar a venda\" está o cartão \"Produtos\". O caminho completo é: CRM › Ver tudo em CRM › Produtos.",
+          "texto": "Produtos não aparece direto no menu lateral. No grupo \"CRM\" do menu, clique em \"Ver tudo em CRM\". Na parte \"Preparar a venda\" está o cartão \"Produtos / Serviços\". O caminho completo é: CRM › Ver tudo em CRM › Produtos / Serviços.",
           "dica": "Com o \"Perfil de interface\" \"Simplificada\", o cartão não aparece; quem administra escolhe as áreas visíveis em Configurações › Organização. Quem é atendente ou só tem permissão de leitura vê o catálogo, mas não consegue alterar.",
           "antes": [],
           "destaques": [
@@ -63,7 +63,7 @@
             {
               "alvo": {
                 "role": "heading",
-                "nome": "Produtos",
+                "nome": "Produtos / Serviços",
                 "exato": true
               },
               "rotulo": "O catálogo",

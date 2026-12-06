@@ -1,19 +1,18 @@
 /**
- * Serve uma língua do curso com a marca em vigor. Nunca lança: sem marca
+ * Serve um curso (cliente ou equipe) com a marca em vigor. Nunca lança: sem marca
  * legível, o curso sai com o nome padrão do produto e as cores dele.
  */
 import { logoDoLogin } from "@/lib/branding/logo-do-login";
 import { marcaDaSaida } from "@/lib/branding/saida";
 
 import { aplicarMarca, type MarcaDoCurso } from "./marca";
-import { HTML_EN } from "./paginas/en";
-import { HTML_ES } from "./paginas/es";
-import { HTML_PT } from "./paginas/pt";
+import { HTML_CLIENTE } from "./paginas/cliente";
+import { HTML_EQUIPE } from "./paginas/equipe";
 
-export type IdiomaDoCurso = "pt" | "en" | "es";
+export type PublicoDoCurso = "cliente" | "equipe";
 
 /** As páginas vêm como módulo (não arquivo lido do disco): o build standalone só leva o que é importado. */
-const PAGINAS: Record<IdiomaDoCurso, string> = { pt: HTML_PT, en: HTML_EN, es: HTML_ES };
+const PAGINAS: Record<PublicoDoCurso, string> = { cliente: HTML_CLIENTE, equipe: HTML_EQUIPE };
 
 async function marcaEmVigor(): Promise<MarcaDoCurso> {
   try {
@@ -24,8 +23,8 @@ async function marcaEmVigor(): Promise<MarcaDoCurso> {
   }
 }
 
-export async function servirCurso(idioma: IdiomaDoCurso): Promise<Response> {
-  const html = PAGINAS[idioma];
+export async function servirCurso(publico: PublicoDoCurso): Promise<Response> {
+  const html = PAGINAS[publico];
   const marca = await marcaEmVigor();
   return new Response(aplicarMarca(html, marca), {
     status: 200,

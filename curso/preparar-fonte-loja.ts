@@ -2,6 +2,7 @@
  * Administra apenas Postgres localhost. O endereço LAN é o caminho de leitura
  * visto pelo contêiner do app, submetido também à política real do produto.
  */
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import path from "node:path";
@@ -88,6 +89,6 @@ async function main() {
     console.info("Fonte fictícia local preparada; senha aleatória somente cifrada na bancada.");
   } finally { await admin.end(); }
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   main().catch(() => { console.error("Preparação recusada. Confira destino local, ownership da fixture e configuração privada; nenhum segredo é exibido."); process.exitCode = 1; });
 }

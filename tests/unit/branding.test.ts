@@ -359,6 +359,12 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
       "fixture que reproduz o CHANGELOG real, incluindo as URLs do repositório no GitHub. A marca aqui é o nome do repositório upstream, que o clone não renomeia",
     marcas: ["deskcommcrm", "deskcommcrm", "deskcommcrm"],
   },
+  "lib/curso/marca.test.ts": {
+    categoria: "DEV",
+    motivo:
+      "fixtures com a casca do curso como o gerador a escreve (nome padrão do produto) para provar que `aplicarMarca` troca o nome pelo da instalação e que nenhum sobra; é fixture de teste e não embarca na imagem",
+    marcas: Array(12).fill("deskcomm"),
+  },
 
   // ─── PADRAO — a marca padrão precisa existir em algum lugar. ───
   "lib/branding.ts": {
@@ -366,6 +372,32 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
     motivo:
       "é a DEFINIÇÃO de DEFAULT_APP_NAME — o valor que aparece quando o operador não configurou marca nenhuma. Se esta linha sumir, some o padrão",
     marcas: ["deskcommcrm"],
+  },
+  "lib/curso/marca.ts": {
+    categoria: "PADRAO",
+    motivo:
+      "a regex que RECONHECE o nome padrão no HTML do curso para trocá-lo pelo nome da instalação a cada resposta de /curso. Tirar a marca daqui desliga a troca — e aí o nome padrão chegaria à tela de todo revendedor",
+    marcas: ["deskcomm", "deskcomm"],
+  },
+  // As duas páginas são GERADAS por `curso/publicar-no-crm.ts` a partir de
+  // `curso/montar.ts`: o texto das lições sai com o nome padrão, e
+  // `lib/curso/servir.ts` passa tudo por `aplicarMarca` antes de responder
+  // (a prova pela tela é `tests/e2e/curso-licoes.spec.ts`, que reprova
+  // qualquer "DeskComm" em /curso). O `curso-deskcomm` é a chave do
+  // localStorage do progresso do aluno (`curso/site/app.js`): renomear apaga o
+  // progresso de quem já começou. A contagem muda quando o curso é regerado —
+  // atualize a linha junto com a regeração.
+  "lib/curso/paginas/cliente.ts": {
+    categoria: "PADRAO",
+    motivo:
+      "HTML gerado do curso do cliente: o nome padrão nas lições é trocado pelo da instalação por `aplicarMarca` a cada resposta; `curso-deskcomm` é a chave de progresso no localStorage do aluno",
+    marcas: ["curso-deskcomm", ...Array(18).fill("deskcomm")],
+  },
+  "lib/curso/paginas/equipe.ts": {
+    categoria: "PADRAO",
+    motivo:
+      "HTML gerado do curso da equipe (/curso/equipe, só platform admin): o nome padrão nas lições é trocado pelo da instalação por `aplicarMarca`; `curso-deskcomm` é a chave de progresso no localStorage do aluno",
+    marcas: ["curso-deskcomm", ...Array(19).fill("deskcomm")],
   },
   // `lib/video/jitsi.ts` ficou DE FORA por decisão do review do #2441: ele
   // prefixa a sala do Jitsi com `sala-`, neutro. O link é repassado no chat e
@@ -1113,6 +1145,32 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "placeholder do campo de client id do Google: exibe o FORMATO do identificador (e o host que ele carrega) para quem vai criar a credencial no console.",
   },
+  // ── curso com lições no CRM: dados fictícios da demonstração ─────────────
+  "clinicabemviver.com.br": {
+    categoria: "AMOSTRA",
+    motivo:
+      "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): os e-mails da equipe da clínica de exemplo, mostrados no texto das lições. O produto nunca fala com este host; ele só chega à tela do curso como exemplo.",
+  },
+  "prontuario.clinicabemviver.com.br": {
+    categoria: "AMOSTRA",
+    motivo:
+      "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): a URL de exemplo de servidor MCP externo na lição do recurso. O produto não fala com ele; é amostra do formato que o aluno digita no campo.",
+  },
+  "smtp.clinicabemviver.com.br": {
+    categoria: "AMOSTRA",
+    motivo:
+      "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): o servidor SMTP de exemplo na lição de e-mail do Admin (curso da equipe). Amostra do formato do campo; o produto não fala com ele a partir do curso.",
+  },
+  "sip.provedor-exemplo.com.br": {
+    categoria: "AMOSTRA",
+    motivo:
+      "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): o host de exemplo do trunk SIP na lição do recurso. Amostra do formato do campo; o produto não fala com ele a partir do curso.",
+  },
+  "catalogo.guiasdeclinica.com.br": {
+    categoria: "AMOSTRA",
+    motivo:
+      "domínio FICTÍCIO da demonstração do curso (lib/curso/paginas/, gerado de curso/licoes/ e curso/semear/): a origem de exemplo de catálogo de extensões na lição do Admin (curso da equipe). Amostra do formato; o produto não busca nada nela a partir do curso.",
+  },
   // ── entrada conferida e identificador de fio ─────────────────────────────
   "meet.google.com": {
     categoria: "PLATAFORMA",
@@ -1378,9 +1436,17 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): agregador de bio-links,
       // marca agregador sem fetch — nunca chamado, nunca exibido.
       "carrd.co",
+      // Decisão escrita (curso com lições no CRM): domínio FICTÍCIO da clínica de
+      // demonstração do curso, que aparece no texto das lições e nas fotos. O
+      // produto não fala com ele; vem do HTML gerado em `lib/curso/paginas/`.
+      "catalogo.guiasdeclinica.com.br",
       // A pessoa abre o produto ChatGPT para autenticar a conta; o CRM chama
       // apenas `api.openai.com` no fluxo SIWC.
       "chatgpt.com",
+      // Decisão escrita (curso com lições no CRM): domínio FICTÍCIO da clínica de
+      // demonstração do curso, que aparece no texto das lições e nas fotos. O
+      // produto não fala com ele; vem do HTML gerado em `lib/curso/paginas/`.
+      "clinicabemviver.com.br",
       "console.anthropic.com",
       // Decisão escrita: é o painel de chaves do Jev, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
@@ -1429,6 +1495,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "partners.tiendanube.com",
       "platform.deepseek.com",
       "platform.openai.com",
+      // Decisão escrita (curso com lições no CRM): domínio FICTÍCIO da clínica de
+      // demonstração do curso, que aparece no texto das lições e nas fotos. O
+      // produto não fala com ele; vem do HTML gerado em `lib/curso/paginas/`.
+      "prontuario.clinicabemviver.com.br",
       // Decisão escrita, que é o que esta lista cobra: `s.whatsapp.net` é o
       // sufixo do JID do WhatsApp, lido em `lib/waha/resolve-contact-whatsapp-id.ts`
       // desde antes desta régua. Não é destino de chamada (o código fala com o
@@ -1436,9 +1506,17 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // protocolo manda. Entrou aqui porque a régua nova do #914 passou a
       // enxergá-lo, e não porque o produto ganhou host novo.
       "s.whatsapp.net",
+      // Decisão escrita (curso com lições no CRM): domínio FICTÍCIO da clínica de
+      // demonstração do curso, que aparece no texto das lições e nas fotos. O
+      // produto não fala com ele; vem do HTML gerado em `lib/curso/paginas/`.
+      "sip.provedor-exemplo.com.br",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (Google Sites) — nunca chamada, nunca exibida.
       "sites.google.com",
+      // Decisão escrita (curso com lições no CRM): domínio FICTÍCIO da clínica de
+      // demonstração do curso, que aparece no texto das lições e nas fotos. O
+      // produto não fala com ele; vem do HTML gerado em `lib/curso/paginas/`.
+      "smtp.clinicabemviver.com.br",
       // Decisão escrita (spec 24, auditoria de site): assinatura de HTML do
       // Wix no raio-X — nunca chamada, nunca exibida.
       "static.parastorage.com",

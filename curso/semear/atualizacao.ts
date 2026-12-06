@@ -7,6 +7,7 @@
  * O pedido que a aula faz pelo botão "Atualizar agora" fica numa fila que só o
  * agente do servidor lê, e a bancada não tem agente. A base apaga o pedido antes de cada aula.
  */
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -14,7 +15,7 @@ import { type Contexto, confirmarVersaoDaInstalacao, versaoDasFotos } from "../s
 
 export async function semear(_c: Contexto) {
   const nova = versaoDasFotos();
-  const changelog = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "CHANGELOG.md"), "utf8");
+  const changelog = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "CHANGELOG.md"), "utf8");
   // a seção da versão das fotos e a anterior: a anterior é a instalada
   const secoes = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)];
   const i = secoes.findIndex((m) => m[1] === nova);

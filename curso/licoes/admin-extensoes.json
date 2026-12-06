@@ -63,7 +63,7 @@
             },
             {
               "alvo": {
-                "css": "[data-testid^='catalogo-']"
+                "css": "[data-testid^='catalogo-']:has-text('catalogo.guiasdeclinica.com.br')"
               },
               "rotulo": "Endereço, revisão, data e impressão digital",
               "tipo": "caixa"

@@ -13,17 +13,19 @@
  * grupos e nomes que vai encontrar no sistema, e tela nova do produto aparece
  * no curso (como "em breve") sem ninguém lembrar de acrescentá-la.
  */
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { GRUPO_NO_RODAPE, NAV_CATALOG, NAV_GROUPS } from "../lib/navigation/catalogo";
 import { Modulo, chaveDoPasso } from "./licao";
 import { Nicho, validarJornadas } from "./jornada";
 import { menuDoAdmin } from "./menu-do-admin";
+import { moduloEntra, prefixoDaFoto, publicoDoCurso, telaEntraNoMenu } from "./publico";
 import { pastaDaSaida } from "./configuracao";
 
-const RAIZ = path.dirname(new URL(import.meta.url).pathname);
+const RAIZ = path.dirname(fileURLToPath(import.meta.url));
 const SAIDA = pastaDaSaida();
 const ler = (f: string) => readFileSync(path.join(RAIZ, f), "utf8");
 
@@ -39,7 +41,10 @@ const todosModulos = readdirSync(path.join(RAIZ, "licoes"))
   // ordem do menu do produto (a empresa, depois o Admin), para o curso seguir a ordem da tela
   .sort((a, b) => ordemDaTela(a.tela) - ordemDaTela(b.tela));
 
-const modulos = todosModulos.filter((m) => soEstes.length === 0 || soEstes.includes(m.id));
+const PUBLICO = publicoDoCurso();
+const modulos = todosModulos
+  .filter((m) => moduloEntra(m, PUBLICO))
+  .filter((m) => soEstes.length === 0 || soEstes.includes(m.id));
 
 const ADMIN = menuDoAdmin();
 const telas = new Set<string>([...NAV_CATALOG.map((d) => d.href), ...ADMIN.map((i) => i.href)]);
@@ -137,7 +142,9 @@ const menu: Array<{ grupo: string; itens: ItemDoMenu[] }> = NAV_GROUPS.map((g) =
   grupo: g.id === GRUPO_NO_RODAPE && g.hub ? g.hub.label : g.label,
   itens: NAV_CATALOG.filter(
     (d) =>
-      d.group === g.id && (("sidebar" in d && d.sidebar) || modulos.some((m) => m.tela === d.href)),
+      d.group === g.id &&
+      telaEntraNoMenu(d.href, PUBLICO) &&
+      (("sidebar" in d && d.sidebar) || modulos.some((m) => m.tela === d.href)),
   ).map((d) => ({
     href: d.href,
     rotulo: d.label,
@@ -149,7 +156,7 @@ const menu: Array<{ grupo: string; itens: ItemDoMenu[] }> = NAV_GROUPS.map((g) =
 if (modulos.some((m) => m.tela.startsWith("/admin/"))) {
   menu.push({
     grupo: "Admin da plataforma",
-    itens: ADMIN.map((i) => {
+    itens: ADMIN.filter((i) => telaEntraNoMenu(i.href, PUBLICO)).map((i) => {
       const modulo = modulos.find((m) => m.tela === i.href);
       return {
         href: i.href,
@@ -186,7 +193,16 @@ const versao = (() => {
 const BASE = process.env.CURSO_BASE ?? "";
 if (BASE && !/^\/.*\/$/.test(BASE))
   throw new Error(`CURSO_BASE precisa começar e terminar com "/" (veio "${BASE}")`);
-for (const c of Object.values(capturas) as Array<{ foto: string }>) c.foto = BASE + c.foto;
+// fotos só da equipe (Admin e módulos fora do cliente, ver fotoSoDaEquipe) podem morar noutra
+// base, protegida (o curso do cliente não as publica); o resto, em BASE
+const BASE_ADMIN = process.env.CURSO_BASE_ADMIN ?? BASE;
+if (BASE_ADMIN && !/^\/.*\/$/.test(BASE_ADMIN))
+  throw new Error(`CURSO_BASE_ADMIN precisa começar e terminar com "/" (veio "${BASE_ADMIN}")`);
+for (const [chave, c] of Object.entries(capturas) as Array<[string, { foto: string }]>) {
+  // a chave de passo começa pelo id do módulo; chave de jornada não é de módulo nenhum e fica em BASE
+  const modulo = modulos.find((m) => chave.startsWith(`${m.id}--`));
+  c.foto = prefixoDaFoto(modulo, BASE, BASE_ADMIN) + c.foto;
+}
 
 const dados = {
   versao,
@@ -209,7 +225,9 @@ const dados = {
 // "<" escapado: o JSON vai dentro de <script>, e um "</script>" num texto de lição fecharia a tag
 const json = JSON.stringify(dados).replace(/</g, "\\u003c");
 const html = ler("site/pagina.html")
-  .replace("/*ESTILO*/", () => ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css"))
+  .replace("/*ESTILO*/", () =>
+    (ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css")).replaceAll("/*FONTES*/", `${BASE}fontes/`),
+  )
   .replace("/*DADOS*/", () => json)
   .replace("/*APP*/", () => ler("site/demonstracoes.js") + "\n" + ler("site/app.js"));
 const DOCUMENTO = `<!doctype html>
@@ -219,6 +237,14 @@ const DOCUMENTO = `<!doctype html>
 <meta name="description" content="Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.">
 `;
 writeFileSync(path.join(SAIDA, "index.html"), BASE ? DOCUMENTO + html : html);
+// As fontes moram no próprio CRM (public/curso/fontes/, servidas em /curso/fontes/), nunca num
+// terceiro: o navegador de quem abre o curso não fala com ninguém além do CRM. A cópia na saída
+// serve à prévia local (sem CURSO_BASE o caminho é relativo à pasta da saída).
+const FONTES = path.join(RAIZ, "..", "public", "curso", "fontes");
+mkdirSync(path.join(SAIDA, "fontes"), { recursive: true });
+for (const f of readdirSync(FONTES).filter((n) => n.endsWith(".woff2"))) {
+  copyFileSync(path.join(FONTES, f), path.join(SAIDA, "fontes", f));
+}
 console.info(
   `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}`,
 );

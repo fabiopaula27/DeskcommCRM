@@ -175,7 +175,7 @@
         {
           "id": "p3",
           "titulo": "O campo do token",
-          "texto": "Cole o token no campo \"Token de acesso\". O \"EAA...\" cinza dentro do campo é só um exemplo de como o token começa: o campo ainda está vazio. Enquanto ele estiver vazio, ou curto demais para ser um token inteiro, o botão \"Salvar\" fica apagado e, ao lado, aparece \"Cole o token para poder salvar.\". Na primeira vez, o token é obrigatório.",
+          "texto": "Cole o token no campo \"Token de acesso\". O \"EAA...\" cinza dentro do campo é só um exemplo de como o token começa: o campo ainda está vazio. Na primeira vez, o token é obrigatório. O botão \"Salvar\" fica apagado até o token e a conta padrão estarem preenchidos; enquanto falta a conta, aparece ao lado \"Informe a conta padrão no formato act_123456789.\".",
           "antes": [],
           "destaques": [
             {
@@ -192,12 +192,12 @@
                 "nome": "Salvar",
                 "exato": true
               },
-              "rotulo": "Apagado até colar o token",
+              "rotulo": "Apagado até preencher",
               "tipo": "seta"
             },
             {
               "alvo": {
-                "texto": "Cole o token para poder salvar.",
+                "texto": "Informe a conta padrão no formato act_123456789.",
                 "exato": true
               },
               "rotulo": "Por que não dá para salvar",
@@ -207,17 +207,17 @@
         },
         {
           "id": "p4",
-          "titulo": "A conta que abre primeiro",
-          "texto": "O campo \"Conta padrão (opcional)\" escolhe qual conta de anúncios a tela de Meta Ads abre primeiro. Escreva \"act_\" seguido dos números da conta, como no exemplo cinza dentro do campo. Se deixar em branco, a tela abre a primeira conta ativa que o token alcançar.",
-          "dica": "Se o número não estiver nesse formato, ao salvar aparece \"Confira os campos: algum valor não está no formato esperado.\".",
+          "titulo": "A conta de anúncios",
+          "texto": "O campo \"Conta padrão\" é obrigatório: a tela de Meta Ads mostra só as contas informadas aqui, mesmo que o token alcance outras. Escreva \"act_\" seguido dos números da conta, como no exemplo cinza dentro do campo. Outras contas, com o mesmo token, entram em \"Outras contas de anúncio\".",
+          "dica": "Sem o \"act_\" na frente, o \"Salvar\" continua apagado e o aviso ao lado pede o formato certo.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "rotulo": "Conta padrão (opcional)",
+                "rotulo": "Conta padrão",
                 "exato": true
               },
-              "rotulo": "Opcional: act_ e os números",
+              "rotulo": "Obrigatória: act_ e os números",
               "tipo": "caixa"
             }
           ]

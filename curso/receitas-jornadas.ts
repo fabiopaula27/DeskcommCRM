@@ -1,4 +1,5 @@
 /** Catálogo versionado: unidade não depende das fotos privadas em saida/. */
+import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -18,7 +19,7 @@ export type Receita = z.infer<typeof Receita>;
 export type Historia = Nicho["jornadas"][number];
 export const chaveDaCena = (jornada: string, cena: string) => `demo-${jornada}--historia--${cena}`;
 export function lerHistorias() {
-  const pasta = path.join(path.dirname(new URL(import.meta.url).pathname), "demonstracoes");
+  const pasta = path.join(path.dirname(fileURLToPath(import.meta.url)), "demonstracoes");
   return readdirSync(pasta).filter((f) => f.endsWith(".json")).sort()
     .flatMap((f) => Nicho.parse(JSON.parse(readFileSync(path.join(pasta, f), "utf8"))).jornadas);
 }
