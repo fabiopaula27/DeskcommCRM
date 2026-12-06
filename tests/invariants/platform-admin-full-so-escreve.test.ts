@@ -446,3 +446,84 @@ describe("0533 — support_readonly não escreve na fatia 2 do #2115 (prioridade
     expect(writeCountAs(FULL_0533, `delete from public.recurring_entries where id = '${RECORRENTE_PROBE_0533}'`)).toBe(1);
   });
 });
+/* ======================================================================== *
+ * 9119 — `crm_lead_products` (9117) nasceu com a escrita na função pura.
+ *
+ * A 9117 criou `crm_lead_products_write` (FOR ALL) com `fn_is_platform_admin()`
+ * no USING e no WITH CHECK: o platform admin `support_readonly` inseria,
+ * alterava e apagava itens do negócio. A 9119 troca a escrita para `_full` e
+ * mantém a leitura (`crm_lead_products_select`) com a pura.
+ *
+ * Previsão escrita antes de rodar (sabotagem): com a policy de volta à pura,
+ * o caso de catálogo acusa "ainda aceita a pura" e os três casos "0" do
+ * support_readonly devolvem 1 — vermelho. A leitura segue verde.
+ * ======================================================================== */
+
+const ORG_9119 = "cccccccc-9119-4000-8000-000000000001";
+const FULL_9119 = "cccccccc-9119-4000-8000-000000000100";
+const READONLY_9119 = "cccccccc-9119-4000-8000-000000000101";
+const PIPELINE_9119 = "cccccccc-9119-4000-8000-000000000002";
+const STAGE_9119 = "cccccccc-9119-4000-8000-000000000003";
+const LEAD_9119 = "cccccccc-9119-4000-8000-000000000004";
+const ITEM_9119 = "cccccccc-9119-4000-8000-000000000005";
+const ITEM_PROBE_9119 = "cccccccc-9119-4000-8000-000000000006";
+
+describe("9119 — support_readonly não escreve em crm_lead_products", () => {
+  beforeAll(() => {
+    sql(`
+      delete from public.organizations where id = '${ORG_9119}';
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_9119}', 'org-9119', 'Org 9119', 'Org 9119');
+      insert into auth.users (id, email) values
+        ('${FULL_9119}', 'full-9119@invariant.test'),
+        ('${READONLY_9119}', 'readonly-9119@invariant.test')
+      on conflict (id) do nothing;
+      delete from public.platform_admins where user_id in ('${FULL_9119}', '${READONLY_9119}');
+      insert into public.platform_admins (user_id, granted_by, scope, mfa_required, reason) values
+        ('${FULL_9119}', '${FULL_9119}', 'full', false, 'invariante 9119'),
+        ('${READONLY_9119}', '${FULL_9119}', 'support_readonly', false, 'invariante 9119');
+      insert into public.crm_pipelines (id, organization_id, name, slug)
+        values ('${PIPELINE_9119}', '${ORG_9119}', 'Funil 9119', 'funil-9119');
+      insert into public.crm_stages (id, organization_id, pipeline_id, name, slug, position)
+        values ('${STAGE_9119}', '${ORG_9119}', '${PIPELINE_9119}', 'Novo', 'novo', 1000);
+      insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title)
+        values ('${LEAD_9119}', '${ORG_9119}', '${PIPELINE_9119}', '${STAGE_9119}', 'Lead 9119');
+      insert into public.crm_lead_products (id, organization_id, lead_id, nome, preco_unit_cents)
+        values ('${ITEM_9119}', '${ORG_9119}', '${LEAD_9119}', 'Item 9119', 1000),
+               ('${ITEM_PROBE_9119}', '${ORG_9119}', '${LEAD_9119}', 'Sonda 9119', 2000);
+    `);
+  });
+
+  it("catálogo: crm_lead_products_write usa _full e não a pura", () => {
+    const expr = expressaoViva("crm_lead_products", "crm_lead_products_write");
+    expect(expr).toContain("fn_is_platform_admin_full");
+    expect(/fn_is_platform_admin\s*\(/.test(expr), `ainda aceita a pura: ${expr}`).toBe(false);
+  });
+
+  it("catálogo: a leitura MANTÉM a função pura", () => {
+    const expr = expressaoViva("crm_lead_products", "crm_lead_products_select");
+    expect(expr).toContain("fn_is_platform_admin");
+    expect(expr).not.toContain("fn_is_platform_admin_full");
+  });
+
+  it("support_readonly segue LENDO os itens do negócio", () => {
+    expect(countAs(READONLY_9119, `select count(*) from public.crm_lead_products where lead_id = '${LEAD_9119}';`)).toBe(2);
+  });
+
+  it("UPDATE 0 como support_readonly; 1 como full", () => {
+    expect(writeCountAs(READONLY_9119, `update public.crm_lead_products set nome = 'hackeado' where id = '${ITEM_9119}'`)).toBe(0);
+    expect(writeCountAs(FULL_9119, `update public.crm_lead_products set nome = 'escrito pelo full' where id = '${ITEM_9119}'`)).toBe(1);
+  });
+
+  it("INSERT 0 como support_readonly; 1 como full", () => {
+    const linha = (id: string, nome: string) =>
+      `insert into public.crm_lead_products (id, organization_id, lead_id, nome) values ('${id}', '${ORG_9119}', '${LEAD_9119}', '${nome}')`;
+    expect(writeCountAs(READONLY_9119, linha("cccccccc-9119-4000-8000-0000000000c1", "sonda readonly"))).toBe(0);
+    expect(writeCountAs(FULL_9119, linha("cccccccc-9119-4000-8000-0000000000c2", "sonda full"))).toBe(1);
+  });
+
+  it("DELETE 0 como support_readonly; a sonda some como full", () => {
+    expect(writeCountAs(READONLY_9119, `delete from public.crm_lead_products where id = '${ITEM_PROBE_9119}'`)).toBe(0);
+    expect(writeCountAs(FULL_9119, `delete from public.crm_lead_products where id = '${ITEM_PROBE_9119}'`)).toBe(1);
+  });
+});

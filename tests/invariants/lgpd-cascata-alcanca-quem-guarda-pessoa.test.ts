@@ -76,6 +76,14 @@ const DIVIDA_LGPD_CONHECIDA: Record<string, string> = {
     "estão aqui, as duas também já cobertas por trigger. Sai no dia em que " +
     "`tabelasNaCascata()` passar a derivar do catálogo também os triggers de " +
     "`contacts`, ou no dia em que a função ganhar o passo.",
+  contact_notes:
+    "Migration 9115 (anotações do lead): body é texto livre sobre a pessoa. " +
+    "⚠️ ELA JÁ ESTÁ PROTEGIDA: o gatilho `trg_apagar_anotacoes_ao_anonimizar` APAGA as " +
+    "anotações na transição `is_anonymized false → true`, e " +
+    "`tests/invariants/anotacoes-e-relatorios-no-baseline.test.ts` prova o efeito pelo " +
+    "comportamento. A entrada existe só porque ESTE instrumento lê UMA função e não " +
+    "enxerga trigger — a mesma razão de crm_tasks. Sai no dia em que " +
+    "`tabelasNaCascata()` derivar também os triggers de `contacts`.",
   webhook_lead_captures:
     "captured_name, captured_email e captured_phone — o payload cru de captação. " +
     "A própria migration 0174 escreveu que 'o cascade de anonimização precisa alcançar esta tabela' " +

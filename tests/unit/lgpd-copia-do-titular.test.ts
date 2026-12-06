@@ -24,7 +24,7 @@
  *   que a chamada de atendente grava, nem pelo caso — ao abri-lo, nas notas e
  *   no encerramento por token, nem pelo assunto da demanda copiado do caso;
  * - 2A: o Brasil recebe TODAS as mensagens e a lista das seções no limite;
- * - 3A: em Portugal as seis notas da equipe sobre ele voltam (marca `NOTA`),
+ * - 3A: em Portugal as notas da equipe sobre ele voltam (marca `NOTA`),
  *   com o texto e a data e sem o nome de quem escreveu; no Brasil, não.
  *
  * O PDF não muda: ele é desenhado do payload inteiro, antes da cópia. Quem o
@@ -46,13 +46,14 @@ import { collectExportData, type ExportPayload } from "@/lib/lgpd/export-collect
 const SECOES_PROIBIDAS = ["conversation_notes", "case_chat_messages", "appointment_notices"];
 
 /**
- * As seis notas da equipe SOBRE o titular (doc 110, 3A), escritas à mão: fora
+ * As notas da equipe SOBRE o titular (doc 110, 3A), escritas à mão: fora
  * no Brasil, dentro em Portugal. `conversation_notes` é seção inteira no Brasil.
  */
 const NOTAS: Array<[string, string]> = [
   ["sales", "notes"],
   ["passagens", "content"],
   ["contact_field_proposals", "motivo_recusa"],
+  ["contact_notes", "body"],
   ["b2b.pessoa", "notes"],
   ["b2b.vinculos", "notes"],
 ];
@@ -78,6 +79,7 @@ const CAMPOS_PROIBIDOS: Array<[string, string]> = [
   ["avisos_de_caso", "erro_codigo"],
   ["avisos_de_caso", "tentativas"],
   ["prospecting_candidates", "error"],
+  ["contact_notes", "transcription_status"],
   ["b2b.linhas_importadas", "error"],
 ];
 
@@ -162,6 +164,20 @@ function payloadCheio(): ExportPayload {
     ],
     contact_field_proposals: [
       { id: "SEGREDO-cfp", campo: "FICA-campo", trecho: "FICA-trecho", motivo_recusa: "NOTA-recusa" },
+    ],
+    // Anotação do lead (9115): o texto é nota da equipe sobre ele (3A); tipo,
+    // duração e datas vão sempre; o estado da transcrição é encanamento.
+    contact_notes: [
+      {
+        id: "SEGREDO-ctn",
+        kind: "FICA-audio",
+        body: "NOTA-anotacao-da-ficha",
+        audio_mime: "FICA-audio/webm",
+        audio_duration_s: 42,
+        transcription_status: "SEGREDO-status-da-transcricao",
+        created_at: "FICA-quando-anotou-na-ficha",
+        updated_at: "FICA-quando-editou-na-ficha",
+      },
     ],
     appointment_notices: [{ id: "SEGREDO-an", title: "SEGREDO-aviso-da-central" }],
     // A narrativa (`body`) repete entre aspas o `content` de quem passou
@@ -349,7 +365,7 @@ describe("doc 110 — as três respostas do dono", () => {
     },
   );
 
-  it("3A: no Brasil nenhuma das seis notas da equipe sobre ele sai (doc 103)", () => {
+  it("3A: no Brasil nenhuma das notas da equipe sobre ele sai (doc 103)", () => {
     const copia = copiaDoTitular(payloadCheio(), "BR");
     expect(copia).not.toHaveProperty("conversation_notes");
     for (const [secao, campo] of NOTAS)
@@ -357,7 +373,7 @@ describe("doc 110 — as três respostas do dono", () => {
     expect(JSON.stringify(copia).match(/NOTA-[a-z-]+/g) ?? []).toEqual([]);
   });
 
-  it("3A: em Portugal as seis notas saem com o texto e a data, sem o nome de quem escreveu nem o anexo", () => {
+  it("3A: em Portugal as notas saem com o texto e a data, sem o nome de quem escreveu nem o anexo", () => {
     const copia = copiaDoTitular(payloadCheio(), "PT");
     const texto = JSON.stringify(copia);
     for (const nota of JSON.stringify(payloadCheio()).match(/NOTA-[a-z-]+/g)!) expect(texto, nota).toContain(nota);
@@ -520,6 +536,23 @@ beforeEach(() => {
       linha(doVizinho, { id: "n2", headline: "VIZINHO-memoria", body: "x" }),
       linha(daOutraOrg, { id: "n3", headline: "OUTRA-ORG-memoria", body: "x" }),
     ],
+    // Anotações do lead (9115). `audio_path` e `created_by` existem na linha e
+    // não podem chegar ao payload: caminho interno e dado do funcionário.
+    contact_notes: [
+      linha(meu, {
+        id: "cn1",
+        kind: "audio",
+        body: "MEU-anotacao-transcrita",
+        audio_path: "SEGREDO-caminho-do-audio",
+        audio_mime: "audio/webm",
+        audio_duration_s: 12,
+        transcription_status: "ready",
+        created_by: "SEGREDO-vendedor",
+        updated_at: "2026-10-01T00:00:00Z",
+      }),
+      linha(doVizinho, { id: "cn2", kind: "text", body: "VIZINHO-anotacao", transcription_status: "none" }),
+      linha(daOutraOrg, { id: "cn3", kind: "text", body: "OUTRA-ORG-anotacao", transcription_status: "none" }),
+    ],
   };
   mock.admin.mockReturnValue({ from: consulta, rpc: async () => ({ data: null, error: null }) });
 });
@@ -536,6 +569,38 @@ describe("isolamento do arquivo do titular", () => {
     const arquivo = JSON.stringify(copiaDoTitular(data, "BR"));
     for (const meu of ["MEU-nome", "MEU-mensagem", "MEU-lead", "MEU-memoria"]) expect(arquivo, meu).toContain(meu);
     expect(arquivo.match(/(VIZINHO|OUTRA-ORG)-[a-z-]+/g) ?? []).toEqual([]);
+  });
+
+  it("anotações do lead (9115): o coletor entrega as dele — o texto em Portugal, o registro no Brasil", async () => {
+    const coletar = (pais: string) =>
+      collectExportData({ organizationId: ORG, requestId: "pedido-1", contactId: CONTATO, externalCustomerId: null, pais });
+    const data = await coletar("PT");
+    expect(data.contact_notes, "o que a anonimização apaga, o acesso entrega").toEqual([
+      {
+        id: "cn1",
+        kind: "audio",
+        body: "MEU-anotacao-transcrita",
+        audio_mime: "audio/webm",
+        audio_duration_s: 12,
+        transcription_status: "ready",
+        created_at: "2026-10-01T00:00:00Z",
+        updated_at: "2026-10-01T00:00:00Z",
+      },
+    ]);
+    const pt = JSON.stringify(copiaDoTitular(data, "PT"));
+    expect(pt).toContain("MEU-anotacao-transcrita");
+    const br = copiaDoTitular(await coletar("BR"), "BR");
+    expect(br.contact_notes).toEqual([
+      { kind: "audio", audio_mime: "audio/webm", audio_duration_s: 12, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" },
+    ]);
+    for (const arquivo of [pt, JSON.stringify(br)])
+      expect(arquivo.match(/(VIZINHO|OUTRA-ORG|SEGREDO)-[a-z-]+/g) ?? []).toEqual([]);
+  });
+
+  it("anotações do lead: quem não tem nenhuma recebe o payload sem a seção (o arquivo não muda)", async () => {
+    banco.contact_notes = [];
+    const data = await collectExportData({ organizationId: ORG, requestId: "pedido-1", contactId: CONTATO, externalCustomerId: null, pais: "BR" });
+    expect(data).not.toHaveProperty("contact_notes");
   });
 
   it("2A: no Brasil o arquivo leva TODAS as mensagens dele e a lista das seções no limite", async () => {

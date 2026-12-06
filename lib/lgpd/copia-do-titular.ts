@@ -32,7 +32,7 @@
  *   desconhecida) sai; a opinião de uma PESSOA da equipe segue a 3A. Por lista de
  *   permissão, não de proibição: ação nova da IA nasce sem argumento no
  *   arquivo. Revê o #1965 só nesse ponto. Vale para todo país.
- * - 3A: em Portugal, as seis notas que a equipe escreve SOBRE o titular voltam
+ * - 3A: em Portugal, as notas que a equipe escreve SOBRE o titular voltam
  *   ao arquivo, com o texto e a data e sem o nome de quem escreveu
  *   (`NOTAS_SOBRE_O_TITULAR`). Pelo RGPD a opinião registrada sobre a pessoa é
  *   dado dela (TJUE, Nowak, 2017), e o art. 15.º, n.º 4 só autoriza proteger
@@ -127,6 +127,8 @@ export const O_QUE_FICA = {
   group_messages_authored: "o que ele escreveu em grupos",
   conversation_drafts: "o texto escrito PARA ele por outro sistema",
   contact_field_proposals: "o dado dele que a IA ouviu na conversa e propôs gravar, e o que se decidiu",
+  contact_notes:
+    "que a equipe registrou anotações sobre ele na ficha, e quando: tipo (texto ou áudio) e duração do áudio (o texto segue `NOTAS_SOBRE_O_TITULAR`)",
   lead_attachments: "os documentos anexados aos negócios dele: nome, tipo, tamanho e data (o arquivo não vai no relatório)",
   lead_notes: "a memória que a IA guarda sobre ele (LGPD art. 20)",
   ai_agent_runs:
@@ -188,6 +190,7 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
     tentativas: "contagem de reenvio do aviso à equipe",
   },
   prospecting_candidates: { error: "mensagem de erro interna da abordagem" },
+  contact_notes: { transcription_status: "estado interno da transcrição do áudio pela IA" },
   "b2b.linhas_importadas": { error: "erro interno da importação da planilha" },
 };
 
@@ -203,6 +206,7 @@ export const NOTAS_SOBRE_O_TITULAR: Readonly<Record<string, Readonly<Record<stri
   "b2b.pessoa": { notes: "anotação da equipe sobre a pessoa na base de empresas" },
   "b2b.vinculos": { notes: "anotação da equipe sobre o vínculo com a empresa" },
   contact_field_proposals: { motivo_recusa: "por que a equipe recusou a proposta de gravar um dado dele" },
+  contact_notes: { body: "o texto (ou a transcrição do áudio) que o vendedor anotou sobre ele na ficha (migration 9115)" },
   passagens: {
     content:
       "a razão que a pessoa da equipe escreveu ao escalar o caso (origem `caso_escalado`). Nas outras origens ele sai em todo país: ver `ORIGENS_DIGITADAS_PELA_IA`",
@@ -301,7 +305,7 @@ function soOQueAIaFez(toolCalls: unknown): unknown[] {
  * uma regra para a cópia em objeto e outra para o arquivo em stream.
  */
 interface Projecao {
-  /** Doc 110, 3A: as seis notas da equipe sobre ele voltam em Portugal. */
+  /** Doc 110, 3A: as notas da equipe sobre ele voltam em Portugal. */
   recebeAsNotas: boolean;
 }
 

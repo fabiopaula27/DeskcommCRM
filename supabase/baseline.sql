@@ -9608,14 +9608,31 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add column if not exists evolution_instance_name text;
 
+-- meta_social (migration 9116, Messenger e Instagram Direct pela conexão
+-- direta) — colunas do provider, nullable e ANTES das constraints que as
+-- referenciam. O resto da 9116 (índice, função de resolução) mora no bloco
+-- `(migration 9116)` no fim deste arquivo.
+alter table public.channel_sessions
+  add column if not exists meta_social_account_id text,
+  add column if not exists meta_social_page_id text,
+  add column if not exists meta_social_platform text,
+  add column if not exists meta_social_token_encrypted bytea;
+
+alter table public.channel_sessions
+  drop constraint if exists channel_sessions_meta_social_platform_check;
+alter table public.channel_sessions
+  add constraint channel_sessions_meta_social_platform_check
+    check (meta_social_platform is null or meta_social_platform in ('facebook', 'instagram'));
+
 alter table public.channel_sessions
   drop constraint if exists channel_sessions_provider_check;
 
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
-  -- 'wacalls' (0233), 'zernio_social' (0368) e 'datafy' (0387) somados AQUI —
+  -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'evolution'
+  -- (9108) e 'meta_social' (9116) somados AQUI —
   -- UM bloco só por constraint (não duplicar drop+add por migration).
-  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'evolution'::text]));
+  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'evolution'::text, 'meta_social'::text]));
 
 alter table public.channel_sessions
   drop constraint if exists channel_sessions_provider_ref_check;
@@ -9629,7 +9646,11 @@ alter table public.channel_sessions
     (provider in ('zernio', 'zernio_social') and zernio_account_id is not null) or
     (provider = 'wacalls'    and wacalls_session_id    is not null) or
     (provider = 'datafy'     and datafy_phone_number_id is not null) or
-    (provider = 'evolution'  and evolution_instance_name is not null)
+    (provider = 'evolution'  and evolution_instance_name is not null) or
+    -- 'meta_social' (migration 9116): a conta (sessionRef), a página e a
+    -- plataforma são as três obrigatórias.
+    (provider = 'meta_social' and meta_social_account_id is not null
+       and meta_social_page_id is not null and meta_social_platform is not null)
   );
 
 comment on column public.channel_sessions.zernio_account_id is
@@ -14794,7 +14815,9 @@ alter table public.webhook_events_log
     -- (migration 0601) os provedores de cobrança do revendedor. A linha deles
     -- nasce com organization_id nulo e corpo {id,type}: é ponteiro, nunca o
     -- corpo do provedor, e fica invisível ao tenant pela própria policy.
-    'stripe', 'asaas'
+    'stripe', 'asaas',
+    -- (migration 9116) Messenger e Instagram Direct pela conexão direta.
+    'meta_social'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -73467,5 +73490,935 @@ $$;
 
 revoke execute on function public.fn_apagar_contato_com_historico(uuid, uuid) from public, anon;
 grant  execute on function public.fn_apagar_contato_com_historico(uuid, uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- logo exclusivo da página de login (migration 9110) ----
+-- Opcional: null = o login segue usando o logo da marca. Coluna nullable, então a
+-- constraint não pode ser violada por linha existente (nasce vazia no update).
+alter table public.platform_branding add column if not exists login_logo_path text;
+alter table public.platform_branding drop constraint if exists platform_branding_login_logo_path;
+alter table public.platform_branding add constraint platform_branding_login_logo_path check (
+  login_logo_path is null or
+  login_logo_path ~ '^platform/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$'
+);
+comment on column public.platform_branding.login_logo_path is
+  'Logo mostrado só na página de login, subido em Admin › Marca. Caminho em brand-logos; null usa o logo da marca.';
+
+notify pgrst, 'reload schema';
+
+-- ---- relatórios, parte 1: atendimento, leads & vendas e funil (migration 9111) ----
+-- Somas no banco; a rota só monta a resposta. SECURITY INVOKER: a RLS do chamador vale.
+-- Critérios iguais aos de Métricas: venda = crm_leads.status 'won' com closed_at na janela;
+-- receita = soma de value_cents; mensagem de IA = sent_via 'ai'; humana = 'user','crm','external_device'.
+
+create or replace function public.fn_relatorio_atendimento(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_tz text,
+  p_user uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with
+  dias as (
+    select (now() at time zone p_tz)::date as hoje
+  ),
+  limites as (
+    select
+      (d.hoje::timestamp at time zone p_tz) as ini_hoje,
+      ((d.hoje + 1)::timestamp at time zone p_tz) as fim_hoje,
+      ((d.hoje - 1)::timestamp at time zone p_tz) as ini_ontem,
+      ((d.hoje - 29)::timestamp at time zone p_tz) as ini_30
+    from dias d
+  ),
+  cards as (
+    select
+      jsonb_build_object(
+        'conversas', (select count(*) from public.conversations c where c.organization_id = p_org and c.created_at >= l.ini_hoje and c.created_at < l.fim_hoje),
+        'leads', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.created_at >= l.ini_hoje and x.created_at < l.fim_hoje),
+        'vendas', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_hoje and x.closed_at < l.fim_hoje),
+        'receita_cents', (select coalesce(sum(x.value_cents), 0) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_hoje and x.closed_at < l.fim_hoje)
+      ) as hoje,
+      jsonb_build_object(
+        'conversas', (select count(*) from public.conversations c where c.organization_id = p_org and c.created_at >= l.ini_ontem and c.created_at < l.ini_hoje),
+        'leads', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.created_at >= l.ini_ontem and x.created_at < l.ini_hoje),
+        'vendas', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_ontem and x.closed_at < l.ini_hoje),
+        'receita_cents', (select coalesce(sum(x.value_cents), 0) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_ontem and x.closed_at < l.ini_hoje)
+      ) as ontem,
+      jsonb_build_object(
+        'conversas', (select count(*) from public.conversations c where c.organization_id = p_org and c.created_at >= l.ini_30),
+        'leads', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.created_at >= l.ini_30),
+        'vendas', (select count(*) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_30),
+        'receita_cents', (select coalesce(sum(x.value_cents), 0) from public.crm_leads x where x.organization_id = p_org and x.status = 'won' and x.closed_at >= l.ini_30)
+      ) as trinta
+    from limites l
+  ),
+  convs as (
+    select c.*
+    from public.conversations c
+    where c.organization_id = p_org
+      and c.created_at >= p_from and c.created_at < p_to
+      and (p_user is null or c.assigned_to_user_id = p_user)
+  ),
+  msgs as (
+    select m.*
+    from public.messages m
+    where m.organization_id = p_org
+      and m.created_at >= p_from and m.created_at < p_to
+      and (
+        p_user is null
+        or m.sent_by_user_id = p_user
+        or (m.direction = 'inbound' and m.conversation_id in (
+          select c2.id from public.conversations c2
+          where c2.organization_id = p_org and c2.assigned_to_user_id = p_user
+        ))
+      )
+  ),
+  primeira as (
+    select
+      m.conversation_id,
+      min(m.created_at) filter (where m.direction = 'inbound') as primeira_in,
+      min(m.created_at) filter (where m.direction = 'outbound' and m.sent_via in ('user', 'crm', 'external_device')) as primeira_humana
+    from msgs m
+    group by m.conversation_id
+  )
+select jsonb_build_object(
+  'hoje', (select hoje from cards),
+  'ontem', (select ontem from cards),
+  'trinta_dias', (select trinta from cards),
+  'conversas_por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total) order by dia)
+    from (select (created_at at time zone p_tz)::date as dia, count(*) as total from convs group by 1) s
+  ), '[]'::jsonb),
+  'conversas_resumo', jsonb_build_object(
+    'total', (select count(*) from convs),
+    'ativas', (select count(*) from convs where status in ('open', 'pending', 'claimed', 'ai_handling') and (bot_silenced_until is null or bot_silenced_until <= now())),
+    'pausadas', (select count(*) from convs where bot_silenced_until > now()),
+    'tempo_medio_atendimento_s', (
+      select round(avg(extract(epoch from (service_closed_at - service_started_at))))
+      from convs where service_started_at is not null and service_closed_at > service_started_at
+    ),
+    'tempo_primeira_resposta_s', (
+      select round(percentile_cont(0.5) within group (order by extract(epoch from (primeira_humana - primeira_in))))
+      from primeira where primeira_in is not null and primeira_humana > primeira_in
+    )
+  ),
+  'por_canal', coalesce((
+    select jsonb_agg(jsonb_build_object('canal', canal, 'total', total) order by total desc)
+    from (select coalesce(channel, 'outro') as canal, count(*) as total from convs group by 1) s
+  ), '[]'::jsonb),
+  'mensagens', jsonb_build_object(
+    'enviadas', (select count(*) from msgs where direction = 'outbound'),
+    'humanas', (select count(*) from msgs where direction = 'outbound' and sent_via in ('user', 'crm', 'external_device')),
+    'ia', (select count(*) from msgs where direction = 'outbound' and sent_via = 'ai'),
+    'recebidas', (select count(*) from msgs where direction = 'inbound'),
+    'conversas_com_mensagem', (select count(distinct conversation_id) from msgs)
+  ),
+  'humanas_por_hora', coalesce((
+    select jsonb_agg(jsonb_build_object('hora', hora, 'total', total) order by hora)
+    from (select extract(hour from created_at at time zone p_tz)::int as hora, count(*) as total
+          from msgs where direction = 'outbound' and sent_via in ('user', 'crm', 'external_device') group by 1) s
+  ), '[]'::jsonb),
+  'ia_por_hora', coalesce((
+    select jsonb_agg(jsonb_build_object('hora', hora, 'total', total) order by hora)
+    from (select extract(hour from created_at at time zone p_tz)::int as hora, count(*) as total
+          from msgs where direction = 'outbound' and sent_via = 'ai' group by 1) s
+  ), '[]'::jsonb),
+  'ia_por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total) order by dia)
+    from (select (created_at at time zone p_tz)::date as dia, count(*) as total
+          from msgs where direction = 'outbound' and sent_via = 'ai' group by 1) s
+  ), '[]'::jsonb),
+  'atendentes', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'user_id', u.user_id,
+      'conversas', coalesce(c.total, 0),
+      'mensagens', coalesce(m.total, 0),
+      'leads', coalesce(ld.total, 0),
+      'vendas', coalesce(v.total, 0)
+    ) order by coalesce(c.total, 0) desc)
+    from (
+      select assigned_to_user_id as user_id from convs where assigned_to_user_id is not null
+      union select sent_by_user_id from msgs where direction = 'outbound' and sent_by_user_id is not null
+      union select owner_user_id from public.crm_leads
+            where organization_id = p_org and owner_user_id is not null
+              and ((created_at >= p_from and created_at < p_to) or (status = 'won' and closed_at >= p_from and closed_at < p_to))
+    ) u
+    left join (select assigned_to_user_id as uid, count(*) as total from convs group by 1) c on c.uid = u.user_id
+    left join (select sent_by_user_id as uid, count(*) as total from msgs where direction = 'outbound' group by 1) m on m.uid = u.user_id
+    left join (select owner_user_id as uid, count(*) as total from public.crm_leads
+               where organization_id = p_org and created_at >= p_from and created_at < p_to group by 1) ld on ld.uid = u.user_id
+    left join (select owner_user_id as uid, count(*) as total from public.crm_leads
+               where organization_id = p_org and status = 'won' and closed_at >= p_from and closed_at < p_to group by 1) v on v.uid = u.user_id
+    where (p_user is null or u.user_id = p_user)
+  ), '[]'::jsonb),
+  'distribuicoes', coalesce((
+    select jsonb_agg(jsonb_build_object('user_id', uid, 'total', total) order by total desc)
+    from (select e.to_user_id as uid, count(*) as total
+          from public.conversation_assignment_events e
+          where e.organization_id = p_org and e.to_user_id is not null
+            and (p_user is null or e.to_user_id = p_user)
+            and e.created_at >= p_from and e.created_at < p_to
+          group by 1) s
+  ), '[]'::jsonb)
+);
+$$;
+
+create or replace function public.fn_relatorio_leads(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_tz text,
+  p_owner uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with
+  criados as (
+    select * from public.crm_leads
+    where organization_id = p_org and created_at >= p_from and created_at < p_to
+      and (p_owner is null or owner_user_id = p_owner)
+  ),
+  ganhos as (
+    select * from public.crm_leads
+    where organization_id = p_org and status = 'won' and closed_at >= p_from and closed_at < p_to
+      and (p_owner is null or owner_user_id = p_owner)
+  )
+select jsonb_build_object(
+  'leads_total', (select count(*) from criados),
+  'convertidos', (select count(*) from criados where status = 'won'),
+  'leads_por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total) order by dia)
+    from (select (created_at at time zone p_tz)::date as dia, count(*) as total from criados group by 1) s
+  ), '[]'::jsonb),
+  'origens', coalesce((
+    select jsonb_agg(jsonb_build_object('origem', origem, 'total', total) order by total desc)
+    from (select coalesce(nullif(btrim(source), ''), 'sem origem') as origem, count(*) as total from criados group by 1) s
+  ), '[]'::jsonb),
+  'vendas_total', (select count(*) from ganhos),
+  'receita_cents', (select coalesce(sum(value_cents), 0) from ganhos),
+  'vendas_por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total, 'receita_cents', receita) order by dia)
+    from (select (closed_at at time zone p_tz)::date as dia, count(*) as total, coalesce(sum(value_cents), 0) as receita
+          from ganhos group by 1) s
+  ), '[]'::jsonb),
+  'vendedores', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'user_id', u.user_id,
+      'leads', coalesce(c.total, 0),
+      'vendas', coalesce(g.total, 0),
+      'receita_cents', coalesce(g.receita, 0)
+    ) order by coalesce(g.receita, 0) desc, coalesce(c.total, 0) desc)
+    from (
+      select owner_user_id as user_id from criados where owner_user_id is not null
+      union select owner_user_id from ganhos where owner_user_id is not null
+    ) u
+    left join (select owner_user_id as uid, count(*) as total from criados group by 1) c on c.uid = u.user_id
+    left join (select owner_user_id as uid, count(*) as total, coalesce(sum(value_cents), 0) as receita from ganhos group by 1) g on g.uid = u.user_id
+    where (p_owner is null or u.user_id = p_owner)
+  ), '[]'::jsonb)
+);
+$$;
+
+create or replace function public.fn_relatorio_funil(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with leads as (
+  select * from public.crm_leads
+  where organization_id = p_org and created_at >= p_from and created_at < p_to
+    and (p_pipeline is null or pipeline_id = p_pipeline)
+)
+select jsonb_build_object(
+  'funis', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'pipeline_id', p.id, 'nome', p.name, 'posicao', p.position,
+      'leads', coalesce(l.total, 0), 'valor_cents', coalesce(l.valor, 0)
+    ) order by p.position, p.name)
+    from public.crm_pipelines p
+    left join (select pipeline_id, count(*) as total, coalesce(sum(value_cents), 0) as valor
+               from leads group by 1) l on l.pipeline_id = p.id
+    where p.organization_id = p_org and p.is_archived = false
+      and (p_pipeline is null or p.id = p_pipeline)
+  ), '[]'::jsonb),
+  'etapas', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'pipeline_id', s.pipeline_id, 'stage_id', s.id, 'nome', s.name,
+      'posicao', s.position, 'leads', coalesce(l.total, 0)
+    ) order by s.pipeline_id, s.position)
+    from public.crm_stages s
+    left join (select stage_id, count(*) as total from leads group by 1) l on l.stage_id = s.id
+    where s.organization_id = p_org and s.is_archived = false
+      and (p_pipeline is null or s.pipeline_id = p_pipeline)
+  ), '[]'::jsonb)
+);
+$$;
+
+revoke all on function public.fn_relatorio_atendimento(uuid, timestamptz, timestamptz, text, uuid) from public, anon;
+revoke all on function public.fn_relatorio_leads(uuid, timestamptz, timestamptz, text, uuid) from public, anon;
+revoke all on function public.fn_relatorio_funil(uuid, timestamptz, timestamptz, uuid) from public, anon;
+grant execute on function public.fn_relatorio_atendimento(uuid, timestamptz, timestamptz, text, uuid) to authenticated, service_role;
+grant execute on function public.fn_relatorio_leads(uuid, timestamptz, timestamptz, text, uuid) to authenticated, service_role;
+grant execute on function public.fn_relatorio_funil(uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- relatórios, parte 2: metas & produtos e templates oficiais (migration 9112) ----
+-- SECURITY INVOKER (RLS do chamador), search_path vazio, só `authenticated`.
+-- Metas: `crm_metas` só tem o indicador `vendas_ganhas` (quantidade por mês, da empresa
+-- ou por funil); o realizado é o mesmo de Métricas (status 'won', closed_at na janela).
+-- Produtos: itens de propostas ACEITAS (`crm_proposals.status = 'aceita'`, decided_at na janela).
+-- Templates: mensagens `type = 'template'` enviadas (por `sent_at`, a coluna indexada e a régua das métricas);
+-- respondida = entrada na mesma conversa em até 24 h.
+create index if not exists idx_messages_template_enviado
+  on public.messages (organization_id, sent_at)
+  where type = 'template' and direction = 'outbound';
+
+create or replace function public.fn_relatorio_metas(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_tz text, p_owner uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with
+  meses as (
+    select m.periodo, m.pipeline_id, m.alvo
+    from public.crm_metas m
+    where m.organization_id = p_org and m.indicador = 'vendas_ganhas'
+      and m.periodo >= date_trunc('month', (p_from at time zone p_tz))::date
+      and m.periodo < (p_to at time zone p_tz)::date
+  ),
+  ganhos as (
+    select * from public.crm_leads
+    where organization_id = p_org and status = 'won' and closed_at >= p_from and closed_at < p_to
+      and (p_owner is null or owner_user_id = p_owner)
+  )
+select jsonb_build_object(
+  'metas_total', (select count(*) from meses),
+  'alvo_empresa', (select coalesce(sum(alvo), 0) from meses where pipeline_id is null),
+  'alvo_por_funis', (select coalesce(sum(alvo), 0) from meses where pipeline_id is not null),
+  'realizado', (select count(*) from ganhos),
+  'receita_cents', (select coalesce(sum(value_cents), 0) from ganhos),
+  'meses', coalesce((
+    select jsonb_agg(jsonb_build_object('periodo', periodo, 'alvo', alvo) order by periodo)
+    from (
+      select periodo,
+        coalesce(sum(alvo) filter (where pipeline_id is null), sum(alvo) filter (where pipeline_id is not null)) as alvo
+      from meses group by periodo
+    ) efetivo
+  ), '[]'::jsonb),
+  'realizado_por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total) order by dia)
+    from (select (closed_at at time zone p_tz)::date as dia, count(*) as total from ganhos group by 1) s
+  ), '[]'::jsonb),
+  'por_funil', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'pipeline_id', p.id, 'nome', p.name,
+      'alvo', coalesce(mm.alvo, 0), 'realizado', coalesce(g.total, 0)
+    ) order by p.position, p.name)
+    from public.crm_pipelines p
+    left join (select pipeline_id, sum(alvo) as alvo from meses where pipeline_id is not null group by 1) mm on mm.pipeline_id = p.id
+    left join (select pipeline_id, count(*) as total from ganhos group by 1) g on g.pipeline_id = p.id
+    where p.organization_id = p_org and p.is_archived = false
+      and (mm.alvo is not null or g.total is not null)
+  ), '[]'::jsonb),
+  'por_vendedor', coalesce((
+    select jsonb_agg(jsonb_build_object('user_id', uid, 'vendas', total, 'receita_cents', receita) order by total desc)
+    from (select owner_user_id as uid, count(*) as total, coalesce(sum(value_cents), 0) as receita
+          from ganhos where owner_user_id is not null group by 1) s
+  ), '[]'::jsonb)
+);
+$$;
+
+create or replace function public.fn_relatorio_produtos(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_tz text, p_owner uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with itens as (
+  select
+    coalesce(i.product_id::text, 'livre:' || lower(btrim(i.descricao))) as chave,
+    coalesce(cp.nome, i.descricao) as nome,
+    i.quantidade,
+    greatest(i.quantidade * coalesce(i.preco_unitario_cents, 0) - coalesce(i.desconto_cents, 0), 0) as receita_cents,
+    coalesce(i.desconto_cents, 0) as desconto_cents,
+    p.decided_at,
+    l.owner_user_id
+  from public.crm_proposal_items i
+  join public.crm_proposals p on p.id = i.proposal_id
+  left join public.crm_leads l on l.id = p.lead_id
+  left join public.catalog_products cp on cp.id = i.product_id
+  where i.organization_id = p_org and p.organization_id = p_org
+    and p.status = 'aceita'
+    and p.decided_at >= p_from and p.decided_at < p_to
+    and (p_owner is null or l.owner_user_id = p_owner)
+)
+select jsonb_build_object(
+  'produtos_distintos', (select count(distinct chave) from itens),
+  'itens_vendidos', (select coalesce(sum(quantidade), 0) from itens),
+  'receita_cents', (select coalesce(sum(receita_cents), 0) from itens),
+  'descontos_cents', (select coalesce(sum(desconto_cents), 0) from itens),
+  'por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'total', total, 'receita_cents', receita) order by dia)
+    from (select (decided_at at time zone p_tz)::date as dia, sum(quantidade) as total, sum(receita_cents) as receita
+          from itens group by 1) s
+  ), '[]'::jsonb),
+  'por_hora', coalesce((
+    select jsonb_agg(jsonb_build_object('hora', hora, 'total', total) order by hora)
+    from (select extract(hour from decided_at at time zone p_tz)::int as hora, sum(quantidade) as total
+          from itens group by 1) s
+  ), '[]'::jsonb),
+  'top_produtos', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'nome', nome, 'quantidade', qtd, 'receita_cents', receita, 'descontos_cents', descontos
+    ) order by receita desc)
+    from (select min(nome) as nome, sum(quantidade) as qtd, sum(receita_cents) as receita, sum(desconto_cents) as descontos
+          from itens group by chave order by sum(receita_cents) desc limit 20) s
+  ), '[]'::jsonb),
+  'por_vendedor', coalesce((
+    select jsonb_agg(jsonb_build_object('user_id', uid, 'itens', qtd, 'receita_cents', receita) order by receita desc)
+    from (select owner_user_id as uid, sum(quantidade) as qtd, sum(receita_cents) as receita
+          from itens where owner_user_id is not null group by 1) s
+  ), '[]'::jsonb)
+);
+$$;
+
+create or replace function public.fn_relatorio_templates(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_tz text, p_template text default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+with
+  enviados as (
+    select m.id, m.conversation_id, m.sent_at, m.template_name
+    from public.messages m
+    where m.organization_id = p_org and m.direction = 'outbound' and m.type = 'template'
+      and m.sent_at >= p_from and m.sent_at < p_to
+      and m.template_name is not null
+      and (p_template is null or m.template_name = p_template)
+  ),
+  marcados as (
+    select e.*,
+      exists (
+        select 1 from public.messages r
+        where r.organization_id = p_org and r.conversation_id = e.conversation_id
+          and r.direction = 'inbound'
+          and r.sent_at > e.sent_at and r.sent_at <= e.sent_at + interval '24 hours'
+      ) as respondido
+    from enviados e
+  ),
+  categoria as (
+    select distinct on (t.name) t.name, upper(t.category) as category
+    from public.meta_templates t
+    where t.organization_id = p_org
+    order by t.name, t.synced_at desc nulls last
+  )
+select jsonb_build_object(
+  'enviados', (select count(*) from marcados),
+  'respondidos', (select count(*) from marcados where respondido),
+  'por_dia', coalesce((
+    select jsonb_agg(jsonb_build_object('dia', dia, 'enviados', env, 'respondidos', resp) order by dia)
+    from (select (sent_at at time zone p_tz)::date as dia, count(*) as env, count(*) filter (where respondido) as resp
+          from marcados group by 1) s
+  ), '[]'::jsonb),
+  'por_template', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'nome', s.template_name, 'categoria', c.category, 'enviados', s.env, 'respondidos', s.resp
+    ) order by s.env desc)
+    from (select template_name, count(*) as env, count(*) filter (where respondido) as resp
+          from marcados group by 1) s
+    left join categoria c on c.name = s.template_name
+  ), '[]'::jsonb),
+  'nomes', coalesce((
+    select jsonb_agg(name order by name) from (select distinct name from public.meta_templates where organization_id = p_org) n
+  ), '[]'::jsonb)
+);
+$$;
+
+revoke all on function public.fn_relatorio_metas(uuid, timestamptz, timestamptz, text, uuid) from public, anon;
+revoke all on function public.fn_relatorio_produtos(uuid, timestamptz, timestamptz, text, uuid) from public, anon;
+revoke all on function public.fn_relatorio_templates(uuid, timestamptz, timestamptz, text, text) from public, anon;
+grant execute on function public.fn_relatorio_metas(uuid, timestamptz, timestamptz, text, uuid) to authenticated, service_role;
+grant execute on function public.fn_relatorio_produtos(uuid, timestamptz, timestamptz, text, uuid) to authenticated, service_role;
+grant execute on function public.fn_relatorio_templates(uuid, timestamptz, timestamptz, text, text) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- relatórios: envio agendado do PDF (migration 9113) ----
+-- Uma linha por organização. Leitura e escrita só pelo servidor (service role),
+-- depois de conferir que quem pede é dono/admin: a tabela não tem policy para
+-- `authenticated`, então o PostgREST não a entrega a ninguém direto.
+
+create table if not exists public.report_schedules (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  ativo boolean not null default true,
+  frequencia text not null default 'diario',
+  horario time not null default '08:00',
+  emails text[] not null default '{}',
+  telefones text[] not null default '{}',
+  channel_session_id uuid references public.channel_sessions(id) on delete set null,
+  ultimo_periodo text,
+  ultimo_envio_em timestamptz,
+  ultimo_erro text,
+  tentativas_do_periodo int not null default 0,
+  updated_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint report_schedules_frequencia check (frequencia in ('diario', 'semanal', 'mensal')),
+  constraint report_schedules_max_emails check (cardinality(emails) <= 20),
+  constraint report_schedules_max_telefones check (cardinality(telefones) <= 20)
+);
+
+alter table public.report_schedules enable row level security;
+revoke all on table public.report_schedules from anon, authenticated;
+
+-- PDFs gerados para o envio por WhatsApp: privado, link assinado de curta duração.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('relatorios', 'relatorios', false, 10485760, array['application/pdf'])
+on conflict (id) do nothing;
+
+-- O eco do PDF enviado pelo WhatsApp não vira conversa (lib/relatorios/eco-do-envio.ts).
+create table if not exists public.report_send_marks (
+  id bigint generated always as identity primary key,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  nome_arquivo text not null,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_report_send_marks_busca on public.report_send_marks (organization_id, nome_arquivo, expires_at);
+alter table public.report_send_marks enable row level security;
+revoke all on table public.report_send_marks from anon, authenticated;
+
+-- Reserva do período ANTES de enviar: duas rodadas (ou uma rodada cortada no
+-- meio) nunca mandam o mesmo relatório duas vezes. Só reserva se o período
+-- ainda não foi enviado nem está sendo enviado.
+create or replace function public.fn_reservar_envio_de_relatorio(p_org uuid, p_chave text)
+returns boolean
+language sql security invoker set search_path = '' as $$
+  with r as (
+    update public.report_schedules
+       set ultimo_periodo = 'enviando:' || p_chave, updated_at = now()
+     where organization_id = p_org
+       and ultimo_periodo is distinct from p_chave
+       and ultimo_periodo is distinct from 'enviando:' || p_chave
+    returning 1
+  )
+  select exists (select 1 from r);
+$$;
+revoke all on function public.fn_reservar_envio_de_relatorio(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_reservar_envio_de_relatorio(uuid, text) to service_role;
+
+-- Grant próprio para o servidor (a 9113 só revoga de anon/authenticated). Desde
+-- 30/10/2026 a Supabase não concede privilégio automático a tabela nova de
+-- `public` (ver bloco da 9037): sem isto, numa instalação nova o service_role
+-- receberia `permission denied` ao ler/gravar o agendamento e as marcas de eco.
+grant select, insert, update, delete on table public.report_schedules to service_role;
+grant select, insert, update, delete on table public.report_send_marks to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- relatórios: nova tentativa por telefone e distribuição por fila (migration 9114) ----
+
+-- Telefones que falharam no envio do período (os outros destinos já receberam).
+alter table public.report_schedules
+  add column if not exists telefones_pendentes text[] not null default '{}';
+
+-- Reserva da NOVA TENTATIVA só para os telefones pendentes do período já enviado.
+-- Esvazia a lista DENTRO da reserva e devolve a lista antiga: uma segunda rodada
+-- simultânea encontra a lista vazia e não reenvia. O desfecho devolve à lista só
+-- os telefones que falharem de novo. O limite (< 2) é o TENTATIVAS_POR_PERIODO
+-- de lib/relatorios/agendamento.ts.
+create or replace function public.fn_reservar_reenvio_de_relatorio(p_org uuid, p_chave text)
+returns text[]
+language sql security invoker set search_path = '' as $$
+  with alvo as (
+    select organization_id, telefones_pendentes
+      from public.report_schedules
+     where organization_id = p_org
+       and ultimo_periodo = p_chave
+       and cardinality(telefones_pendentes) > 0
+       and tentativas_do_periodo < 2
+     for update
+  )
+  update public.report_schedules s
+     set telefones_pendentes = '{}',
+         tentativas_do_periodo = s.tentativas_do_periodo + 1,
+         updated_at = now()
+    from alvo
+   where s.organization_id = alvo.organization_id
+  returning alvo.telefones_pendentes;
+$$;
+revoke all on function public.fn_reservar_reenvio_de_relatorio(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_reservar_reenvio_de_relatorio(uuid, text) to service_role;
+
+-- Distribuições de conversa por atendente, opcionalmente só de uma fila (setor).
+-- A fila é a ATUAL da conversa (o evento de atribuição não guarda a fila).
+create or replace function public.fn_relatorio_distribuicoes(
+  p_org uuid, p_from timestamptz, p_to timestamptz, p_setor uuid default null, p_user uuid default null
+) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('user_id', uid, 'total', total) order by total desc), '[]'::jsonb)
+  from (
+    select e.to_user_id as uid, count(*) as total
+    from public.conversation_assignment_events e
+    join public.conversations c on c.id = e.conversation_id and c.organization_id = p_org
+    where e.organization_id = p_org and e.to_user_id is not null
+      and e.created_at >= p_from and e.created_at < p_to
+      and (p_setor is null or c.sector_id = p_setor)
+      and (p_user is null or e.to_user_id = p_user)
+    group by 1
+  ) s;
+$$;
+revoke all on function public.fn_relatorio_distribuicoes(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon;
+grant execute on function public.fn_relatorio_distribuicoes(uuid, timestamptz, timestamptz, uuid, uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- anotações do lead (migration 9115) ----
+-- 9115 — ANOTAÇÕES DO LEAD
+--
+-- O que o vendedor sabe do lead, por texto ou áudio (transcrito pela IA), em
+-- linha do tempo na ficha do contato. Distinta de `conversation_notes` (presa
+-- a uma conversa) e de `crm_tasks` (lembrete com prazo).
+-- Leitura: a organização. Escrita: agent+. Editar/apagar: o autor, ou manager+.
+-- ============================================================================
+
+create table if not exists public.contact_notes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  kind text not null,
+  body text,
+  audio_path text,
+  audio_mime text,
+  audio_duration_s integer,
+  source_message_id uuid references public.messages(id) on delete set null,
+  transcription_status text not null default 'none',
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint contact_notes_kind_check check (kind in ('text','audio')),
+  constraint contact_notes_status_check check (transcription_status in ('none','pending','ready','failed','unavailable')),
+  constraint contact_notes_texto_nao_vazio check (kind <> 'text' or length(btrim(coalesce(body,''))) > 0),
+  constraint contact_notes_audio_tem_arquivo check (kind <> 'audio' or audio_path is not null),
+  constraint contact_notes_body_tamanho check (body is null or length(body) <= 20000),
+  -- O servidor lê/assina/apaga o áudio com service role: o caminho TEM de
+  -- morar na pasta do próprio contato, senão vira acesso a arquivo alheio.
+  constraint contact_notes_audio_na_pasta_do_contato check (
+    audio_path is null
+    or (audio_path like organization_id::text || '/' || contact_id::text || '/%' and position('..' in audio_path) = 0)
+  )
+);
+
+create index if not exists idx_contact_notes_contato
+  on public.contact_notes (contact_id, created_at desc);
+
+alter table public.contact_notes enable row level security;
+
+drop policy if exists contact_notes_select on public.contact_notes;
+create policy contact_notes_select on public.contact_notes
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists contact_notes_insert on public.contact_notes;
+create policy contact_notes_insert on public.contact_notes
+  for insert with check (
+    (organization_id in (select public.fn_user_org_ids()))
+    and public.fn_role_at_least(organization_id, 'agent')
+    and created_by = auth.uid()
+    and exists (select 1 from public.contacts c where c.id = contact_id and c.organization_id = contact_notes.organization_id)
+  );
+
+drop policy if exists contact_notes_update on public.contact_notes;
+create policy contact_notes_update on public.contact_notes
+  for update using (
+    (organization_id in (select public.fn_user_org_ids()))
+    and public.fn_role_at_least(organization_id, 'agent')
+    and (created_by = auth.uid() or public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (organization_id in (select public.fn_user_org_ids()))
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+-- Na edição só mudam o texto e o estado da transcrição: dono, contato, autor,
+-- arquivo e origem ficam como nasceram (a policy não enxerga OLD).
+create or replace function public.fn_contact_notes_campos_fixos()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if new.organization_id is distinct from old.organization_id
+     or new.contact_id is distinct from old.contact_id
+     or new.created_by is distinct from old.created_by
+     or new.kind is distinct from old.kind
+     or new.audio_path is distinct from old.audio_path
+     or new.audio_mime is distinct from old.audio_mime
+     or new.source_message_id is distinct from old.source_message_id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'contact_notes: só o texto e a transcrição podem mudar' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_contact_notes_campos_fixos on public.contact_notes;
+create trigger trg_contact_notes_campos_fixos
+  before update on public.contact_notes
+  for each row execute function public.fn_contact_notes_campos_fixos();
+
+drop policy if exists contact_notes_delete on public.contact_notes;
+create policy contact_notes_delete on public.contact_notes
+  for delete using (
+    (organization_id in (select public.fn_user_org_ids()))
+    and public.fn_role_at_least(organization_id, 'agent')
+    and (created_by = auth.uid() or public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.contact_notes from anon;
+grant select, insert, update, delete on public.contact_notes to authenticated;
+grant all on public.contact_notes to service_role;
+
+drop trigger if exists trg_contact_notes_updated_at on public.contact_notes;
+create trigger trg_contact_notes_updated_at
+  before update on public.contact_notes
+  for each row execute function public.fn_set_updated_at();
+
+-- Áudios das anotações: privado, lido por link assinado.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('contact-notes', 'contact-notes', false, 26214400, null)
+on conflict (id) do nothing;
+
+-- LGPD: anonimizar o contato apaga as anotações dele (texto livre sobre a
+-- pessoa). Mesmo gancho da 0210: a transição is_anonymized false → true.
+create or replace function public.fn_apagar_anotacoes_do_contato_anonimizado()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.contact_notes
+   where organization_id = new.organization_id
+     and contact_id = new.id;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_apagar_anotacoes_do_contato_anonimizado() from public, anon, authenticated;
+grant  execute on function public.fn_apagar_anotacoes_do_contato_anonimizado() to service_role;
+
+drop trigger if exists trg_apagar_anotacoes_ao_anonimizar on public.contacts;
+create trigger trg_apagar_anotacoes_ao_anonimizar
+  after update of is_anonymized on public.contacts
+  for each row
+  when (old.is_anonymized is distinct from true and new.is_anonymized = true)
+  execute function public.fn_apagar_anotacoes_do_contato_anonimizado();
+
+-- Função nova em `public` não fica exposta como RPC (doutrina de migrations,
+-- item 9). Gatilho não depende de EXECUTE de quem dispara o UPDATE.
+revoke execute on function public.fn_contact_notes_campos_fixos() from public, anon;
+
+notify pgrst, 'reload schema';
+
+-- ---- canal meta_social: Messenger e Instagram Direct (migration 9116) ----
+-- As quatro colunas, `channel_sessions_meta_social_platform_check` e o ramo
+-- `meta_social` dos CHECKs de vocabulário NÃO estão aqui: moram nos blocos
+-- únicos daquelas constraints, lá em cima (procure por
+-- `channel_sessions_provider_check` e `webhook_events_log_provider_check`) —
+-- regra "uma constraint, um bloco" (tests/unit/baseline-constraint-reconstruida.test.ts).
+-- Aqui fica o resto da 9116: o índice e a função de resolução da conta.
+
+-- A mesma página/IG só pode estar ativa em UMA organização: o webhook acha a
+-- organização pela conta, e duas linhas tornariam o dono da mensagem ambíguo.
+-- A coluna nasce nula em toda instalação que ainda não tinha a 9116: nada a deduplicar.
+create unique index if not exists channel_sessions_meta_social_account_ativo_unique
+  on public.channel_sessions (meta_social_account_id)
+  where meta_social_account_id is not null and archived_at is null;
+
+-- O webhook do app da Meta é UM endereço para todas as empresas: a organização
+-- só pode vir da CONTA do evento. O índice único acima garante no máximo uma
+-- linha ativa por conta, então esta resolução é exata. Só o service_role chama.
+create or replace function public.fn_canal_meta_social_da_conta(p_conta text, p_plataforma text)
+returns table (id uuid, organization_id uuid)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select cs.id, cs.organization_id
+    from public.channel_sessions cs
+   where cs.provider = 'meta_social'
+     and cs.meta_social_account_id = p_conta
+     and cs.meta_social_platform = p_plataforma
+     and cs.archived_at is null
+   limit 1;
+$$;
+
+revoke execute on function public.fn_canal_meta_social_da_conta(text, text) from public, anon, authenticated;
+grant execute on function public.fn_canal_meta_social_da_conta(text, text) to service_role;
+
+comment on column public.channel_sessions.meta_social_account_id is
+  'Id da página (Messenger) ou da conta IG (Instagram) na Meta — sessionRef do canal meta_social (lib/channels/session-ref.ts).';
+
+notify pgrst, 'reload schema';
+
+-- ---- produtos no negócio (migration 9117) ----
+-- 9117 — PRODUTOS NO NEGÓCIO
+--
+-- (A) O produto do catálogo diz como é precificado: `fixo` (o preço de venda
+--     vai direto ao negócio) ou `orcamento` (entra sem preço; o vendedor
+--     preenche à mão depois de enviar o orçamento).
+-- (B) `crm_lead_products`: os itens de cada negócio. Guarda o NOME do produto no
+--     momento em que entrou — renomear ou apagar o produto não apaga o
+--     histórico do negócio. `preco_unit_cents` nulo = "a definir".
+-- Leitura: a organização. Escrita: agent+ (mesmo desenho de crm_tasks, 0210).
+-- ============================================================================
+
+alter table public.catalog_products
+  add column if not exists tipo_de_preco text not null default 'fixo';
+
+alter table public.catalog_products
+  drop constraint if exists catalog_products_tipo_de_preco_check;
+alter table public.catalog_products
+  add constraint catalog_products_tipo_de_preco_check check (tipo_de_preco in ('fixo', 'orcamento'));
+
+create table if not exists public.crm_lead_products (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  lead_id uuid not null references public.crm_leads(id) on delete cascade,
+  product_id uuid references public.catalog_products(id) on delete set null,
+  nome text not null,
+  tipo_de_preco text not null default 'fixo',
+  quantidade numeric(12,3) not null default 1,
+  preco_unit_cents bigint,
+  desconto_cents bigint not null default 0,
+  vendido boolean not null default false,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint crm_lead_products_nome_check check (length(btrim(nome)) > 0),
+  constraint crm_lead_products_tipo_check check (tipo_de_preco in ('fixo', 'orcamento')),
+  constraint crm_lead_products_quantidade_check check (quantidade > 0),
+  constraint crm_lead_products_preco_check check (preco_unit_cents is null or preco_unit_cents >= 0),
+  constraint crm_lead_products_desconto_check check (desconto_cents >= 0)
+);
+
+create index if not exists idx_crm_lead_products_lead on public.crm_lead_products (lead_id, created_at);
+create index if not exists idx_crm_lead_products_org on public.crm_lead_products (organization_id);
+
+alter table public.crm_lead_products enable row level security;
+
+drop policy if exists crm_lead_products_select on public.crm_lead_products;
+create policy crm_lead_products_select on public.crm_lead_products
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists crm_lead_products_write on public.crm_lead_products;
+create policy crm_lead_products_write on public.crm_lead_products
+  using (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent')
+        and exists (select 1 from public.crm_leads l where l.id = lead_id and l.organization_id = crm_lead_products.organization_id))
+  );
+
+revoke all on public.crm_lead_products from anon;
+grant select, insert, update, delete on public.crm_lead_products to authenticated;
+grant all on public.crm_lead_products to service_role;
+
+drop trigger if exists trg_crm_lead_products_updated_at on public.crm_lead_products;
+create trigger trg_crm_lead_products_updated_at
+  before update on public.crm_lead_products
+  for each row execute function public.fn_set_updated_at();
+
+notify pgrst, 'reload schema';
+
+-- ---- agenda: fuso do profissional sem pg_timezone_names (migration 9118) ----
+-- 9118: fn_calendar_service_person_available validava o fuso em pg_timezone_names,
+-- view que lê todos os arquivos de fuso do disco (dezenas de ms) — chamada por
+-- profissional por horário, a prévia do mês estourava o statement_timeout.
+-- Agora o fuso inválido cai no 'exception when data_exception' (22023) que já existia.
+create or replace function public.fn_calendar_service_person_available(p_org uuid,p_owner uuid,p_start timestamptz,p_end timestamptz,p_ignore uuid default null,p_type uuid default null)
+returns boolean language plpgsql stable security definer set search_path=public as $$
+declare schedule jsonb;zone text; local_start timestamp;local_end timestamp;day_date date;start_min integer;end_min integer;windows int4multirange;
+begin
+  if not exists(select 1 from public.user_organizations where organization_id=p_org and user_id=p_owner and revoked_at is null) then return false;end if;
+  select a.schedule into schedule from public.attendant_availability a where a.organization_id=p_org and a.user_id=p_owner and a.is_available;
+  if not found or jsonb_typeof(schedule->'windows')<>'array' then return false;end if;
+  zone:=coalesce(nullif(schedule->>'timezone',''),'America/Sao_Paulo');
+  perform now() at time zone zone; -- fuso inválido → 22023 → exception abaixo
+  local_start:=p_start at time zone zone;local_end:=p_end at time zone zone;day_date:=local_start::date;
+  if local_end::date<>day_date and local_end::time<>'00:00:00' then return false;end if;
+  start_min:=extract(hour from local_start)::int*60+extract(minute from local_start)::int;
+  end_min:=case when local_end::date<>day_date then 1440 else extract(hour from local_end)::int*60+extract(minute from local_end)::int end;
+  if end_min<=start_min then return false;end if;
+  select range_agg(r) into windows from (
+    select int4range(split_part(w->>'start',':',1)::int*60+split_part(w->>'start',':',2)::int,
+      split_part(w->>'end',':',1)::int*60+split_part(w->>'end',':',2)::int,'[)') r
+      from jsonb_array_elements(schedule->'windows') w where (w->>'dow')::int=extract(dow from local_start)::int
+    union all select int4range(start_minute,end_minute,'[)') from public.calendar_availability_exceptions
+      where organization_id=p_org and user_id=p_owner and exception_date=day_date and not is_unavailable
+  ) x;
+  if not coalesce(windows @> int4range(start_min,end_min,'[)'),false) then return false;end if;
+  if exists(select 1 from public.calendar_availability_exceptions where organization_id=p_org and user_id=p_owner and exception_date=day_date and is_unavailable
+    and start_minute<end_min and end_minute>start_min) then return false;end if;
+  if exists(select 1 from public.calendar_appointments where organization_id=p_org and owner_user_id=p_owner and id is distinct from p_ignore
+    and status in ('pending','confirmed') and starts_at<p_end and ends_at>p_start
+    and not (p_type is not null and event_type_id=p_type
+      and starts_at-make_interval(mins=>(select buffer_before_minutes from public.calendar_event_types where organization_id=p_org and id=p_type))=p_start
+      and ends_at+make_interval(mins=>(select buffer_after_minutes from public.calendar_event_types where organization_id=p_org and id=p_type))=p_end
+      and service_occurrence_id is not null and service_booking_mode in ('collective_limited','collective_unlimited'))) then return false;end if;
+  if exists(select 1 from public.calendar_service_blocks where organization_id=p_org and scope_kind='professional' and owner_user_id=p_owner and archived_at is null
+    and starts_at<p_end and ends_at>p_start) then return false;end if;
+  return true;
+exception when invalid_text_representation or data_exception then return false;
+end $$;
+
+revoke all on function public.fn_calendar_service_person_available(uuid,uuid,timestamptz,timestamptz,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.fn_calendar_service_person_available(uuid,uuid,timestamptz,timestamptz,uuid,uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- travas do suporte nas tabelas novas das migrations 9113–9117 ----
+--
+-- A chamada "última" das travas (bloco da migration 0274, lá em cima) roda ANTES
+-- deste trecho do apêndice, então `contact_notes` (9115) e `crm_lead_products`
+-- (9117) só ganhavam as `support_write_*` na SEGUNDA aplicação do arquivo — a
+-- instalação nova saía sem a trava do modo somente leitura do suporte nessas
+-- duas tabelas. A função é idempotente (é o que o `update.sh` já faz a cada
+-- reaplicação); chamá-la de novo aqui, depois de toda tabela nova, faz a
+-- primeira aplicação chegar ao mesmo conjunto de travas que a segunda.
+-- Vigiado por tests/invariants/travas-de-suporte-cobrem-toda-tabela-na-instalacao.test.ts.
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+notify pgrst, 'reload schema';
+
+-- ---- produtos no negócio: suporte somente-leitura não escreve (migration 9119) ----
+-- A 9117 (bloco acima) criou crm_lead_products_write com fn_is_platform_admin(),
+-- que ignora o scope do JWT: o platform admin `support_readonly` gravava itens
+-- do negócio. A escrita passa a exigir fn_is_platform_admin_full() (desenho de
+-- crm_tasks_write, 0533); a leitura (crm_lead_products_select) segue com a pura.
+-- Vigiado pela conta global de tests/invariants/platform-admin-full-so-escreve.test.ts.
+drop policy if exists crm_lead_products_write on public.crm_lead_products;
+create policy crm_lead_products_write on public.crm_lead_products
+  using (
+    public.fn_is_platform_admin_full()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent')
+        and exists (select 1 from public.crm_leads l where l.id = lead_id and l.organization_id = crm_lead_products.organization_id))
+  );
 
 notify pgrst, 'reload schema';
