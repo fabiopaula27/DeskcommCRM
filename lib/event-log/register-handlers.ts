@@ -30,6 +30,7 @@ import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler
 import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-meta.handler";
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
+import { vendaSemCliqueNoGoogleHandler } from "@/lib/conversoes/venda-sem-clique-no-google.handler";
 import { vendaDeTodaOrigemNaMetaHandler } from "@/lib/conversoes/venda-de-toda-origem-na-meta.handler";
 import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
@@ -116,6 +117,7 @@ export function ensureHandlersRegistered(): void {
   // no banco. Falha dele nunca segura os handlers acima.
   registerHandler(conversaoDeVendaHandler);
   registerHandler(vendaDeTodaOrigemNaMetaHandler);
+  registerHandler(vendaSemCliqueNoGoogleHandler);
   registerHandler(conversaoDeQualificacaoHandler);
   registerHandler(conversaoDeEtapaMetaHandler);
   registerHandler(conversaoDeNascimentoMetaHandler);

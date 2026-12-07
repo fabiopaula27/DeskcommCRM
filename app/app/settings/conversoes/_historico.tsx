@@ -73,6 +73,7 @@ export function HistoricoDeEnvios({
   const eventos = [
     { valor: "Purchase", rotulo: "Compra" },
     { valor: "PurchaseOutraOrigem", rotulo: "Compra (outra origem, na Meta)" },
+    { valor: "PurchaseSemCliqueGoogle", rotulo: "Compra sem clique (Google, pelo telefone)" },
     { valor: "LeadSubmitted", rotulo: "Nascimento por anúncio" },
     ...regras.map((r) => ({ valor: r.eventName, rotulo: r.label })),
   ];

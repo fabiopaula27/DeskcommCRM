@@ -56,6 +56,7 @@ export type PlataformaDeAnuncio = "meta_ads" | "google_ads";
 export type NomeDoEvento =
   | "Purchase"
   | "PurchaseOutraOrigem"
+  | "PurchaseSemCliqueGoogle"
   | "LeadSubmitted"
   | "QualifiedLead"
   | `Etapa:${string}`

@@ -20,3 +20,17 @@ describe("venda de toda origem na Meta", () => {
     expect(origemParaAMeta(undefined)).toBe("outra");
   });
 });
+
+import { entraNaVendaSemClique, vendaSemCliqueNoGoogleLigada } from "./venda-sem-clique-no-google";
+
+describe("venda sem clique no Google", () => {
+  it("ausente é desligado", () => {
+    expect(vendaSemCliqueNoGoogleLigada({})).toBe(false);
+    expect(vendaSemCliqueNoGoogleLigada({ conversions: { google_by_phone: true } })).toBe(true);
+  });
+  it("lead com clique do Google fica no envio normal; o resto entra", () => {
+    expect(entraNaVendaSemClique("google_ads")).toBe(false);
+    expect(entraNaVendaSemClique("meta_ads")).toBe(true);
+    expect(entraNaVendaSemClique(null)).toBe(true);
+  });
+});

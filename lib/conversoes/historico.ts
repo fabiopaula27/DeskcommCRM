@@ -198,6 +198,7 @@ export function rotuloDoEvento(
 ): string {
   if (evento === "Purchase") return "Compra";
   if (evento === "PurchaseOutraOrigem") return "Compra (outra origem, na Meta)";
+  if (evento === "PurchaseSemCliqueGoogle") return "Compra sem clique (Google, pelo telefone)";
   if (evento === "LeadSubmitted") return "Nascimento por anúncio";
   const regra = regras.find((r) => r.eventName === evento);
   if (regra) return regra.label;

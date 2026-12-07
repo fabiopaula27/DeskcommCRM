@@ -76,11 +76,13 @@ import { FormularioDeConversoesGoogle } from "./_formGoogle";
 import { IdentidadeDaConversao } from "./_identidadeDaMeta";
 import { VendaPeloCanal } from "./_vendaPeloCanal";
 import { VendaDeTodaOrigem } from "./_vendaDeTodaOrigem";
+import { VendaSemCliqueGoogle } from "./_vendaSemCliqueGoogle";
 import { OrigemPorHorario } from "./_origemPorHorario";
 import { LeadSubmittedCausal } from "./_leadSubmittedCausal";
 import { ativacaoLeadMeta } from "@/lib/conversoes/ativacao-lead-meta";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { vendaDeTodaOrigemLigada } from "@/lib/conversoes/venda-de-toda-origem-na-meta";
+import { vendaSemCliqueNoGoogleLigada } from "@/lib/conversoes/venda-sem-clique-no-google";
 import { origemPorHorarioLigada } from "@/lib/leads/origem-por-horario";
 import { identidadeDaMeta } from "@/lib/plataformas-de-anuncio/meta/identidade";
 import { RegrasDeConversaoGoogle, type EtapaAberta } from "./_regrasGoogle";
@@ -189,6 +191,7 @@ export default async function ConversoesPage({
   // direta deixava quem só tem o canal com regras que enviam e que ninguém vê.
   const vendaPeloCanal = vendaPeloCanalLigada(linhaDaOrganizacao?.settings);
   const vendaDeTodaOrigem = vendaDeTodaOrigemLigada(linhaDaOrganizacao?.settings);
+  const vendaSemCliqueGoogle = vendaSemCliqueNoGoogleLigada(linhaDaOrganizacao?.settings);
   // Etapas abertas agrupadas por funil, na ordem do funil; a primeira de cada
   // funil é onde o lead nasce (a sugestão "Novo lead" do recomendado).
   const vistosOsFunis = new Set<string>();
@@ -393,6 +396,7 @@ export default async function ConversoesPage({
           )}
           <VendaPeloCanal ligada={vendaPeloCanal} idioma={idioma} />
           <VendaDeTodaOrigem ligada={vendaDeTodaOrigem} idioma={idioma} />
+          <VendaSemCliqueGoogle ligada={vendaSemCliqueGoogle} idioma={idioma} />
           {estado.conectada && (
             <IdentidadeDaConversao
               pageId={identidadeMeta.pageId}
