@@ -210,6 +210,7 @@ async function enviar(
     customData.value = conversao.valorCentavos / 100;
     customData.currency = conversao.moeda.toUpperCase();
   }
+  if (conversao.origemDoLead) customData.lead_origin = conversao.origemDoLead;
 
   const corpo: Record<string, unknown> = {
     data: [

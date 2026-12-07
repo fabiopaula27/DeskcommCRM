@@ -197,6 +197,7 @@ export function rotuloDoEvento(
   regras: Pick<RegraDeConversaoGoogle, "eventName" | "label">[],
 ): string {
   if (evento === "Purchase") return "Compra";
+  if (evento === "PurchaseOutraOrigem") return "Compra (outra origem, na Meta)";
   if (evento === "LeadSubmitted") return "Nascimento por anúncio";
   const regra = regras.find((r) => r.eventName === evento);
   if (regra) return regra.label;

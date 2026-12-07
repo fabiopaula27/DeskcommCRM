@@ -54,7 +54,12 @@ export type PlataformaDeAnuncio = "meta_ads" | "google_ads";
  * (0436) e `MetaEtapa:<uuid>` das da Meta (0524).
  */
 export type NomeDoEvento =
-  "Purchase" | "LeadSubmitted" | "QualifiedLead" | `Etapa:${string}` | `MetaEtapa:${string}`;
+  | "Purchase"
+  | "PurchaseOutraOrigem"
+  | "LeadSubmitted"
+  | "QualifiedLead"
+  | `Etapa:${string}`
+  | `MetaEtapa:${string}`;
 
 /**
  * Uma conversão pronta para sair — no formato da CASA, não no da plataforma.
@@ -104,6 +109,12 @@ export interface ConversaoOffline {
   telefone: string | null;
   valorCentavos: number | null;
   moeda: string;
+  /**
+   * A origem VERDADEIRA do lead quando a venda vai à Meta sem ter vindo dela
+   * (`lib/conversoes/venda-de-toda-origem-na-meta.ts`). Sai em
+   * `custom_data.lead_origin` para separar no Gerenciador de Eventos.
+   */
+  origemDoLead?: string;
   /**
    * O nome do evento NO FIO, quando ele não é o `evento` do livro-razão — o
    * evento padrão de uma regra de etapa da Meta (`InitiateCheckout`,
