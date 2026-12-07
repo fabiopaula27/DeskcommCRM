@@ -81,9 +81,10 @@ describe("quadro do funil — `?lead=` abre o negócio certo (#3004)", () => {
     montar("l-1");
     // O SEGUNDO negócio (não o primeiro da lista) e a etapa dele.
     expect(screen.getByTestId("dossie-aberto")).toHaveTextContent("l-1@Contato");
-    expect(capturado.dossies).toEqual([
-      { leadId: "l-1", stageName: "Contato", pipelineId: PIPELINE },
-    ]);
+    // Re-render (ex.: a medida da altura do quadro) desenha o MESMO dossiê de novo; o que importa é que todo desenho é o do negócio certo.
+    expect(new Set(capturado.dossies.map((d) => JSON.stringify(d)))).toEqual(
+      new Set([JSON.stringify({ leadId: "l-1", stageName: "Contato", pipelineId: PIPELINE })]),
+    );
   });
 
   it("sem `?lead=` o quadro abre sem dossiê nenhum", () => {

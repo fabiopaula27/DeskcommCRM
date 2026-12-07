@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/hooks/i18n/useT";
@@ -78,6 +78,30 @@ function groupLeadsByStage(stages: Stage[], leads: Lead[]): Map<string, Lead[]> 
   return map;
 }
 
+/**
+ * Prende o quadro na altura da JANELA: com muitos cards a página crescia e a
+ * barra de rolagem horizontal ficava lá no fim, depois de todos os cards. Com
+ * o quadro limitado ao que sobra da tela, a barra fica sempre visível no rodapé
+ * e cada coluna rola por dentro.
+ */
+function useAlturaAteORodape(): [(el: HTMLDivElement | null) => void, number | undefined] {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [altura, setAltura] = useState<number>();
+  useEffect(() => {
+    if (!el) return;
+    const medir = () => setAltura(Math.max(320, Math.floor(window.innerHeight - el.getBoundingClientRect().top - 8)));
+    medir();
+    window.addEventListener("resize", medir);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(medir);
+    ro?.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", medir);
+      ro?.disconnect();
+    };
+  }, [el]);
+  return [setEl, altura];
+}
+
 function BoardSkeleton() {
   return (
     <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
@@ -110,6 +134,7 @@ export function KanbanBoard({
   somenteLeitura = false,
 }: KanbanBoardProps) {
   const t = useT();
+  const [refDoQuadro, alturaDoQuadro] = useAlturaAteORodape();
   const useExternal = stagesProp !== undefined && leadsProp !== undefined;
   const queryResult = useBoard(useExternal ? null : pipelineId);
   // O funil INTEIRO, sem o filtro da página: com `leads` vindo de fora esse
@@ -369,6 +394,8 @@ export function KanbanBoard({
           "o quadro cabe na tela"). O respiro até os filtros vem do `gap-4` da
           página. */}
       <div
+        ref={refDoQuadro}
+        style={alturaDoQuadro ? { maxHeight: alturaDoQuadro } : undefined}
         className="flex min-h-0 flex-1 items-start gap-3 overflow-auto px-4 pb-4"
         data-quadro-do-funil
       >

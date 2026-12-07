@@ -22,13 +22,7 @@ export function AgendaGoogleCaidaBanner({ caida }: { caida: AgendaCaida | null }
       <div className="flex items-center gap-2">
         <span aria-hidden>📅</span>
         <span>
-          {t("Sua agenda do Google")}
-          {caida.email ? (
-            <>
-              {" "}
-              (<strong className="font-semibold">{caida.email}</strong>)
-            </>
-          ) : null}{" "}
+          {t("Sua agenda do Google")}{" "}
           {t("está desconectada — os compromissos do Google não chegam ao CRM nem ao resumo diário.")}
         </span>
       </div>

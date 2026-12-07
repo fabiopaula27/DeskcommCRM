@@ -13,9 +13,9 @@ describe("faixa da agenda do Google desconectada", () => {
     for (const s of ["healthy", "connecting", "rate_limited"]) expect(conexaoDaAgendaCaiu(s)).toBe(false);
   });
 
-  it("mostra a conta e o caminho para reconectar", () => {
-    render(<AgendaGoogleCaidaBanner caida={{ email: "laspjunior@gmail.com" }} />);
-    expect(screen.getByRole("alert").textContent).toMatch(/laspjunior@gmail\.com/);
+  it("avisa sem expor o e-mail da conta e mostra o caminho para reconectar", () => {
+    render(<AgendaGoogleCaidaBanner caida={{ email: "conta@exemplo.com" }} />);
+    expect(screen.getByRole("alert").textContent).not.toMatch(/conta@exemplo\.com/);
     expect(screen.getByRole("link", { name: "Reconectar agenda" }).getAttribute("href")).toBe("/app/settings/tenant/agenda");
   });
 
