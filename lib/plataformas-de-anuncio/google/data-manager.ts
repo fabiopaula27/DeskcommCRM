@@ -60,7 +60,20 @@ export function montarEvento(credencial: CredencialDeConversao, conversao: Conve
   };
 }
 
-function erroHttp(status: number): ResultadoDeEnvio {
+/** A frase do Google no corpo do erro (`error.message` + `status`), curta — sem ela a pendência não diz o que fazer. */
+async function motivoDoGoogle(resposta: Response): Promise<string | null> {
+  try {
+    const corpo = (await resposta.json()) as { error?: { message?: unknown; status?: unknown } };
+    const msg = typeof corpo.error?.message === "string" ? corpo.error.message : null;
+    const st = typeof corpo.error?.status === "string" ? corpo.error.status : null;
+    const junto = [st, msg].filter(Boolean).join(": ");
+    return junto ? junto.slice(0, 400) : null;
+  } catch {
+    return null;
+  }
+}
+
+function erroHttp(status: number, motivo: string | null = null): ResultadoDeEnvio {
   if (status === 429 || status >= 500)
     return {
       tipo: "transitorio",
@@ -68,7 +81,9 @@ function erroHttp(status: number): ResultadoDeEnvio {
     };
   return {
     tipo: "permanente",
-    detalhe: `Google recusou a operação (HTTP ${status}). Confira a Data Manager API no projeto Google Cloud, a autorização e a conta/ação de conversão.`,
+    detalhe: motivo
+      ? `Google recusou a operação (HTTP ${status}): ${motivo}`
+      : `Google recusou a operação (HTTP ${status}). Confira a Data Manager API no projeto Google Cloud, a autorização e a conta/ação de conversão.`,
   };
 }
 
@@ -107,7 +122,8 @@ async function chamar(
       signal: AbortSignal.timeout(10_000),
       cache: "no-store",
     });
-    if (!resposta.ok) return { ok: false, resultado: erroHttp(resposta.status) };
+    if (!resposta.ok)
+      return { ok: false, resultado: erroHttp(resposta.status, await motivoDoGoogle(resposta)) };
     return { ok: true, corpo: await resposta.json() };
   } catch {
     return {
