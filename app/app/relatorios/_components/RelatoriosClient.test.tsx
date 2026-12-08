@@ -14,6 +14,7 @@ vi.mock("./AbaEnvioAgendado", () => ({ AbaEnvioAgendado: () => <p>conteudo-envio
 vi.mock("./AbaFunil", () => ({ AbaFunil: () => <p>conteudo-funil</p> }));
 vi.mock("./AbaMetasEProdutos", () => ({ AbaMetasEProdutos: () => <p>conteudo-metas</p> }));
 vi.mock("./AbaTemplates", () => ({ AbaTemplates: () => <p>conteudo-templates</p> }));
+vi.mock("./AbaRastreador", () => ({ AbaRastreador: () => <p>conteudo-rastreador</p> }));
 
 import { RelatoriosClient } from "./RelatoriosClient";
 
@@ -26,7 +27,7 @@ const props = {
 };
 
 describe("RelatoriosClient", () => {
-  it("mostra as 7 abas e não tem Rastreador Inteligente", () => {
+  it("mostra as 8 abas, com o Rastreador de conversões", () => {
     render(<RelatoriosClient {...props} />);
     for (const nome of [
       "Atendimento",
@@ -34,12 +35,12 @@ describe("RelatoriosClient", () => {
       "Leads & Vendas",
       "Metas & Produtos",
       "Funil",
+      "Rastreador",
       "Consumo de IA",
       "Envio agendado",
     ]) {
       expect(screen.getByRole("tab", { name: nome })).toBeTruthy();
     }
-    expect(screen.queryByRole("tab", { name: /Rastreador/ })).toBeNull();
     expect(screen.getByText("conteudo-atendimento")).toBeTruthy();
   });
 

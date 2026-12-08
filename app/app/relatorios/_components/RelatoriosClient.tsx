@@ -20,6 +20,7 @@ import { AbaFunil } from "./AbaFunil";
 import { AbaIA } from "./AbaIA";
 import { AbaLeadsEVendas } from "./AbaLeadsEVendas";
 import { AbaMetasEProdutos } from "./AbaMetasEProdutos";
+import { AbaRastreador } from "./AbaRastreador";
 import { AbaTemplates } from "./AbaTemplates";
 
 export type Pessoa = { user_id: string; nome: string };
@@ -33,6 +34,7 @@ const ABAS = [
   { valor: "leads", rotulo: "Leads & Vendas" },
   { valor: "metas", rotulo: "Metas & Produtos" },
   { valor: "funil", rotulo: "Funil" },
+  { valor: "rastreador", rotulo: "Rastreador" },
   { valor: "ia", rotulo: "Consumo de IA" },
   { valor: "envio", rotulo: "Envio agendado" },
 ] as const;
@@ -179,6 +181,9 @@ export function RelatoriosClient({
         </TabsContent>
         <TabsContent value="funil" className="mt-4">
           <AbaFunil filtros={filtros} moeda={moeda} funis={funis} />
+        </TabsContent>
+        <TabsContent value="rastreador" className="mt-4">
+          <AbaRastreador filtros={filtros} moeda={moeda} />
         </TabsContent>
         <TabsContent value="templates" className="mt-4">
           <AbaTemplates filtros={filtros} />
