@@ -369,6 +369,7 @@ async function executarCriacaoDeAgendamento(
   if (querGrupo && ctx.actor.type !== "user") {
     throw new ApiError(422, "validation_failed", undefined, ctx.requestId, "Reunião em grupo só pode ser marcada por uma pessoa da equipe.");
   }
+  if (querGrupo) await validarGrupoAntes(ctx, input);
 
   const { data: tipo, error: erroTipo } = await supabase
     .from("calendar_event_types")
@@ -585,24 +586,64 @@ async function executarCriacaoDeAgendamento(
   if (!querGrupo) {
     return { ...(criado as Record<string, unknown>), meeting_group_id: null, group_appointment_ids: [] };
   }
-  const grupo = await criarGrupoDaReuniao(ctx, String(criado.id), input);
+  const grupo = await criarGrupoDaReuniao(supabase, ctx, String(criado.id), input);
   return { ...(criado as Record<string, unknown>), meeting_group_id: grupo.groupId, group_appointment_ids: grupo.appointmentIds };
+}
+
+const RECUSA_DO_GRUPO = "Não foi possível montar a reunião em grupo. Confira os contatos e as pessoas da equipe.";
+
+/**
+ * A MESMA régua de `fn_calendar_meeting_group_create`, conferida ANTES de a
+ * principal nascer: com ela, a recusa da função depois da criação vira o caso
+ * raro (corrida), e o caso comum — contato errado, pessoa fora da equipe —
+ * volta 422 sem nada criado. Admin client, sempre filtrado pela org do ctx.
+ */
+async function validarGrupoAntes(ctx: HandlerCtx, input: MarcarInput): Promise<void> {
+  const contatos = input.extra_contact_ids ?? [];
+  const usuarios = input.team_user_ids ?? [];
+  const recusa = () => new ApiError(422, "validation_failed", undefined, ctx.requestId, RECUSA_DO_GRUPO);
+  if (contatos.length > 20 || usuarios.length > 20) throw recusa();
+  if (new Set(contatos).size !== contatos.length || new Set(usuarios).size !== usuarios.length) throw recusa();
+  if (input.contact_id && contatos.includes(input.contact_id)) throw recusa();
+  const admin = createAdminClient();
+  if (contatos.length > 0) {
+    const { data, error } = await admin
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", ctx.organization_id)
+      .eq("is_anonymized", false)
+      .in("id", contatos);
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    if ((data ?? []).length !== contatos.length) throw recusa();
+  }
+  if (usuarios.length > 0) {
+    const { data, error } = await admin
+      .from("user_organizations")
+      .select("user_id")
+      .eq("organization_id", ctx.organization_id)
+      .is("revoked_at", null)
+      .in("user_id", usuarios);
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    if ((data ?? []).length !== usuarios.length) throw recusa();
+  }
 }
 
 /**
  * Liga a principal recém-criada a um grupo (`fn_calendar_meeting_group_create`,
  * só `service_role`, por isso o admin client — org e ator vêm do `ctx`, nunca do
- * corpo). Se a função recusa, a principal é CANCELADA com motivo
- * `grupo_invalido` e a resposta é 422: quem pediu um grupo não pode ficar com
- * uma reunião individual que não pediu.
+ * corpo). Se a função ainda assim recusa (corrida depois de `validarGrupoAntes`),
+ * a principal é CANCELADA pelo MESMO caminho do cancelamento normal
+ * (`cancelarAgendamentoHandler`: `fn_appointment_change` + timeline + audit +
+ * Google) e a resposta é 422. Se nem o cancelamento passa, é 500 com alerta:
+ * ficou uma reunião individual ativa que ninguém pediu.
  *
- * Entrega do Meet nas extras: elas nascem com `meeting_delivery = none`, igual à
- * principal neste caminho — a entrega só nasce autorizada na marcação feita
- * pela IA (`ctx.meetingBooking`), e a IA não cria grupo (recusa acima). O envio
- * de cada extra é autorizado depois, linha a linha, pelo mesmo botão
- * "Enviar link ao cliente" (`fn_meet_action`) que a individual usa.
+ * Entrega do Meet nas extras: nascem com `meeting_delivery = none`, igual à
+ * principal neste caminho (a entrega só nasce autorizada na marcação da IA, e a
+ * IA não cria grupo). Cada extra é autorizada depois pelo botão
+ * "Enviar link ao cliente" (`fn_meet_action`), como a individual.
  */
 async function criarGrupoDaReuniao(
+  supabase: SB,
   ctx: HandlerCtx,
   principalId: string,
   input: MarcarInput,
@@ -616,28 +657,39 @@ async function criarGrupoDaReuniao(
     p_users: input.team_user_ids ?? [],
   });
   const resultado = data as { group_id?: string; appointment_ids?: string[] } | null;
-  if (error || !resultado?.group_id) {
-    const { error: erroCancelar } = await admin
-      .from("calendar_appointments")
-      .update({ status: "cancelled", cancellation_reason: "grupo_invalido" })
-      .eq("organization_id", ctx.organization_id)
-      .eq("id", principalId);
-    if (erroCancelar) {
-      logger.error("[agenda.grupo] principal não foi cancelada após recusa do grupo", {
+  if (error || !resultado?.group_id || !Array.isArray(resultado.appointment_ids)) {
+    try {
+      await cancelarAgendamentoHandler(supabase, ctx, { id: principalId, reason: "grupo_invalido" });
+    } catch (erroCancelar) {
+      const motivo = erroCancelar instanceof Error ? erroCancelar.message : String(erroCancelar);
+      logger.error("[agenda.grupo] principal ficou ativa após recusa do grupo", {
         requestId: ctx.requestId,
+        organizationId: ctx.organization_id,
         appointmentId: principalId,
-        erro: erroCancelar.message,
+        erro: motivo,
       });
+      void import("@sentry/nextjs")
+        .then((Sentry) => {
+          Sentry.captureException(new Error("[agenda.grupo] compensação falhou: principal ativa"), {
+            level: "error",
+            tags: { subsystem: "agenda", operacao: "grupo_compensacao" },
+            extra: { organization_id: ctx.organization_id, appointment_id: principalId },
+          });
+        })
+        .catch(() => {
+          /* sem Sentry configurado: o logger acima é o que resta */
+        });
+      throw new ApiError(
+        500,
+        "internal_error",
+        undefined,
+        ctx.requestId,
+        "A reunião em grupo não foi montada e o compromisso individual não pôde ser desfeito. Cancele-o pela agenda.",
+      );
     }
-    throw new ApiError(
-      422,
-      "validation_failed",
-      undefined,
-      ctx.requestId,
-      "Não foi possível montar a reunião em grupo. Confira os contatos e as pessoas da equipe.",
-    );
+    throw new ApiError(422, "validation_failed", undefined, ctx.requestId, RECUSA_DO_GRUPO);
   }
-  const appointmentIds = resultado.appointment_ids ?? [principalId];
+  const appointmentIds = resultado.appointment_ids;
   void audit({
     action: "agenda.grupo_criado",
     actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,

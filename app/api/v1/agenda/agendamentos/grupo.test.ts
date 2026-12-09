@@ -6,19 +6,27 @@
  */
 import { beforeEach, expect, it, vi } from "vitest";
 
-const deps = vi.hoisted(() => ({ audit: vi.fn(), rpc: vi.fn(), updates: [] as unknown[] }));
+const deps = vi.hoisted(() => ({
+  audit: vi.fn(),
+  rpc: vi.fn(),
+  contatosValidos: [] as string[],
+  usuariosValidos: [] as string[],
+  chamadas: [] as string[],
+  cancelaFalha: false,
+}));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: deps.rpc,
-    from: () => {
+    from: (tabela: string) => {
       const q = {
-        update: (patch: unknown) => {
-          deps.updates.push(patch);
-          return q;
-        },
+        select: () => q,
         eq: () => q,
-        then: (r: (v: unknown) => unknown) => r({ error: null }),
+        is: () => q,
+        in: (_c: string, ids: string[]) => {
+          const vivos = tabela === "contacts" ? deps.contatosValidos : deps.usuariosValidos;
+          return Promise.resolve({ data: ids.filter((id) => vivos.includes(id)).map((id) => ({ id, user_id: id })), error: null });
+        },
       };
       return q;
     },
@@ -64,17 +72,36 @@ function sb(serviço = false) {
     id: TIPO, name: "Reunião", is_active: true, duration_minutes: 30, default_owner_user_id: DONO,
     requires_confirmation: false, location_kind: "google_meet", location_details: null, service_enabled: serviço,
   };
+  const linhaDaPrincipal = {
+    id: PRINCIPAL, revision: 1, owner_user_id: DONO, contact_id: null, event_type_id: TIPO,
+    status: "confirmed", time_zone: "America/Sao_Paulo", service_occurrence_id: null, service_block: false,
+  };
   return {
     from(tabela: string) {
       const q = {
-        select: () => q, eq: () => q, is: () => q, order: () => q, limit: () => q,
-        maybeSingle: async () => ({ data: tabela === "calendar_event_types" ? tipo : null, error: null }),
+        select: () => q, eq: () => q, is: () => q, order: () => q, limit: () => q, in: () => q,
+        maybeSingle: async () => ({
+          data: tabela === "calendar_event_types" ? tipo : tabela === "calendar_appointments" ? linhaDaPrincipal : null,
+          error: null,
+        }),
         single: async () => ({ data: criado, error: null }),
-        insert: () => q, update: () => q, delete: () => q,
+        insert: () => {
+          deps.chamadas.push(`inserir:${tabela}`);
+          return q;
+        },
+        update: () => q, delete: () => q,
       };
       return q;
     },
-    rpc: async () => ({ data: true, error: null }),
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      deps.chamadas.push(`rpc:${nome}`);
+      if (nome === "fn_appointment_change") {
+        deps.chamadas.push(`patch:${JSON.stringify(args.p_patch)}`);
+        if (deps.cancelaFalha) return { data: null, error: { code: "XX000", message: "boom" } };
+        return { data: { ...linhaDaPrincipal, status: "cancelled" }, error: null };
+      }
+      return { data: true, error: null };
+    },
   } as unknown as SupabaseClient;
 }
 
@@ -84,7 +111,10 @@ const pedido = { event_type_id: TIPO, starts_at: INICIO };
 beforeEach(() => {
   deps.audit.mockReset();
   deps.rpc.mockReset();
-  deps.updates.length = 0;
+  deps.contatosValidos = [C1, C2];
+  deps.usuariosValidos = [U1];
+  deps.chamadas.length = 0;
+  deps.cancelaFalha = false;
 });
 
 it("sem extras: resposta de sempre + meeting_group_id null, e a função nem é chamada", async () => {
@@ -103,13 +133,48 @@ it("com 2 contatos e 1 usuário: chama a função com org e ator do ctx e devolv
   expect(deps.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "agenda.grupo_criado", resourceId: "g-1", organizationId: ORG }));
 });
 
-it("meeting_group_invalid da função → 422 validation_failed e a principal é CANCELADA", async () => {
+it("contato fora da org (ou anonimizado) → 422 ANTES de criar a principal", async () => {
+  deps.contatosValidos = [C1];
+  await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, extra_contact_ids: [C1, C2] })).rejects.toMatchObject({
+    status: 422, code: "validation_failed",
+  });
+  expect(deps.chamadas).not.toContain("inserir:calendar_appointments");
+  expect(deps.rpc).not.toHaveBeenCalled();
+});
+
+it("usuário que não é membro ativo → 422 sem nada criado", async () => {
+  deps.usuariosValidos = [];
+  await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, team_user_ids: [U1] })).rejects.toMatchObject({ status: 422 });
+  expect(deps.chamadas).not.toContain("inserir:calendar_appointments");
+});
+
+it("contato repetido → 422 sem nada criado", async () => {
+  await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, extra_contact_ids: [C1, C1] })).rejects.toMatchObject({ status: 422 });
+  expect(deps.chamadas).not.toContain("inserir:calendar_appointments");
+});
+
+it("recusa da função depois de criar → cancela pelo caminho NORMAL (fn_appointment_change + audit) e 422", async () => {
   deps.rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "meeting_group_invalid" } });
   await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, extra_contact_ids: [C1] })).rejects.toMatchObject({
     status: 422, code: "validation_failed",
   });
-  expect(deps.updates).toEqual([{ status: "cancelled", cancellation_reason: "grupo_invalido" }]);
+  expect(deps.chamadas).toContain(`patch:${JSON.stringify({ status: "cancelled", cancellation_reason: "grupo_invalido" })}`);
+  expect(deps.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "agenda.appointment_cancelled", resourceId: PRINCIPAL }));
   expect(deps.audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "agenda.grupo_criado" }));
+});
+
+it("função devolve sucesso sem ids → tratado como recusa (cancela e 422)", async () => {
+  deps.rpc.mockResolvedValue({ data: { group_id: "g-1" }, error: null });
+  await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, extra_contact_ids: [C1] })).rejects.toMatchObject({ status: 422 });
+  expect(deps.chamadas).toContain("rpc:fn_appointment_change");
+});
+
+it("se nem o cancelamento compensatório passa → 500 internal_error", async () => {
+  deps.rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "meeting_group_invalid" } });
+  deps.cancelaFalha = true;
+  await expect(marcarAgendamentoHandler(sb(), ctx, { ...pedido, extra_contact_ids: [C1] })).rejects.toMatchObject({
+    status: 500, code: "internal_error",
+  });
 });
 
 it("token/IA pedindo grupo → 422 antes de qualquer escrita", async () => {
