@@ -123,6 +123,13 @@ export interface MarcarInput {
    */
   duration_minutes?: number;
   expected_service_revision?: number;
+  /**
+   * Reunião em grupo: contatos a MAIS (uma linha por contato, ligadas por
+   * `meeting_group_id`) e usuários da equipe convidados. Ausentes ou vazios, o
+   * fluxo é o de sempre. Quem cria o grupo é `fn_calendar_meeting_group_create`.
+   */
+  extra_contact_ids?: string[];
+  team_user_ids?: string[];
 }
 
 export interface AlterarInput {
@@ -355,6 +362,14 @@ async function executarCriacaoDeAgendamento(
     );
   }
 
+  const querGrupo = (input.extra_contact_ids?.length ?? 0) + (input.team_user_ids?.length ?? 0) > 0;
+  // O grupo precisa de uma PESSOA que o crie (a função confere que ela é membro
+  // ativo, `agent` ou acima): token e IA não marcam reunião em grupo. Recusa
+  // ANTES de qualquer escrita — nada de principal órfã.
+  if (querGrupo && ctx.actor.type !== "user") {
+    throw new ApiError(422, "validation_failed", undefined, ctx.requestId, "Reunião em grupo só pode ser marcada por uma pessoa da equipe.");
+  }
+
   const { data: tipo, error: erroTipo } = await supabase
     .from("calendar_event_types")
     .select(
@@ -369,6 +384,10 @@ async function executarCriacaoDeAgendamento(
   }
   if (!tipo.is_active) {
     throw new ApiError(422, "agenda_tipo_desativado", undefined, ctx.requestId, `"${tipo.name}" está desativado.`);
+  }
+
+  if (tipo.service_enabled && querGrupo) {
+    throw new ApiError(422, "validation_failed", undefined, ctx.requestId, "Reunião em grupo não vale para tipo de serviço.");
   }
 
   if (tipo.service_enabled) {
@@ -563,7 +582,76 @@ async function executarCriacaoDeAgendamento(
     metadata: { event_type_id: tipo.id, owner_user_id: donoId, time_zone: criado.time_zone },
   });
 
-  return criado as Record<string, unknown>;
+  if (!querGrupo) {
+    return { ...(criado as Record<string, unknown>), meeting_group_id: null, group_appointment_ids: [] };
+  }
+  const grupo = await criarGrupoDaReuniao(ctx, String(criado.id), input);
+  return { ...(criado as Record<string, unknown>), meeting_group_id: grupo.groupId, group_appointment_ids: grupo.appointmentIds };
+}
+
+/**
+ * Liga a principal recém-criada a um grupo (`fn_calendar_meeting_group_create`,
+ * só `service_role`, por isso o admin client — org e ator vêm do `ctx`, nunca do
+ * corpo). Se a função recusa, a principal é CANCELADA com motivo
+ * `grupo_invalido` e a resposta é 422: quem pediu um grupo não pode ficar com
+ * uma reunião individual que não pediu.
+ *
+ * Entrega do Meet nas extras: elas nascem com `meeting_delivery = none`, igual à
+ * principal neste caminho — a entrega só nasce autorizada na marcação feita
+ * pela IA (`ctx.meetingBooking`), e a IA não cria grupo (recusa acima). O envio
+ * de cada extra é autorizado depois, linha a linha, pelo mesmo botão
+ * "Enviar link ao cliente" (`fn_meet_action`) que a individual usa.
+ */
+async function criarGrupoDaReuniao(
+  ctx: HandlerCtx,
+  principalId: string,
+  input: MarcarInput,
+): Promise<{ groupId: string; appointmentIds: string[] }> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("fn_calendar_meeting_group_create", {
+    p_org: ctx.organization_id,
+    p_actor: ctx.actor.id,
+    p_primary: principalId,
+    p_extra_contacts: input.extra_contact_ids ?? [],
+    p_users: input.team_user_ids ?? [],
+  });
+  const resultado = data as { group_id?: string; appointment_ids?: string[] } | null;
+  if (error || !resultado?.group_id) {
+    const { error: erroCancelar } = await admin
+      .from("calendar_appointments")
+      .update({ status: "cancelled", cancellation_reason: "grupo_invalido" })
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", principalId);
+    if (erroCancelar) {
+      logger.error("[agenda.grupo] principal não foi cancelada após recusa do grupo", {
+        requestId: ctx.requestId,
+        appointmentId: principalId,
+        erro: erroCancelar.message,
+      });
+    }
+    throw new ApiError(
+      422,
+      "validation_failed",
+      undefined,
+      ctx.requestId,
+      "Não foi possível montar a reunião em grupo. Confira os contatos e as pessoas da equipe.",
+    );
+  }
+  const appointmentIds = resultado.appointment_ids ?? [principalId];
+  void audit({
+    action: "agenda.grupo_criado",
+    actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+    organizationId: ctx.organization_id,
+    resourceType: "calendar_meeting_group",
+    resourceId: resultado.group_id,
+    requestId: ctx.requestId,
+    metadata: {
+      primary_appointment_id: principalId,
+      appointment_count: appointmentIds.length,
+      team_user_count: input.team_user_ids?.length ?? 0,
+    },
+  });
+  return { groupId: resultado.group_id, appointmentIds };
 }
 
 /**

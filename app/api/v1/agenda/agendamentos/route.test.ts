@@ -382,3 +382,25 @@ describe("GET /api/v1/agenda/agendamentos — continua só-sessão", () => {
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/v1/agenda/agendamentos — reunião em grupo (forma do corpo)", () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  it("21 contatos extras → 422, handler não roda", async () => {
+    sessaoOk();
+    const { POST } = await import("./route");
+    const res = await POST(postReq({ ...BODY, extra_contact_ids: Array.from({ length: 21 }, (_, i) => uuid(i + 1)) }));
+    expect(res.status).toBe(422);
+    expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
+  });
+
+  it("2 contatos e 1 usuário chegam ao handler com a org da SESSÃO", async () => {
+    sessaoOk();
+    const { POST } = await import("./route");
+    const res = await POST(postReq({ ...BODY, organization_id: OUTRA_ORG, extra_contact_ids: [uuid(1), uuid(2)], team_user_ids: [uuid(3)] }));
+    expect(res.status).toBe(201);
+    const [, ctx, input] = vi.mocked(marcarAgendamentoHandler).mock.calls[0]!;
+    expect(ctx.organization_id).toBe(ORG_ID);
+    expect(input).toMatchObject({ extra_contact_ids: [uuid(1), uuid(2)], team_user_ids: [uuid(3)] });
+  });
+});

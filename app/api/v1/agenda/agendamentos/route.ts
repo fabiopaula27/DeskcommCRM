@@ -130,6 +130,9 @@ const marcarSchema = z.object({
   participant_name: z.string().trim().min(1).max(120).optional(),
   participants: z.array(z.string().trim().min(1).max(120)).min(1).max(20).optional(),
   expected_service_revision: z.number().int().positive().optional(),
+  /** Reunião em grupo: até 20 contatos a mais e até 20 pessoas da equipe. */
+  extra_contact_ids: z.array(z.string().uuid()).max(20).optional(),
+  team_user_ids: z.array(z.string().uuid()).max(20).optional(),
 });
 
 const alterarSchema = z

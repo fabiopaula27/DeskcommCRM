@@ -801,6 +801,7 @@ export const AUDIT_ACTIONS = [
   // negar ter feito.
   //
   "agenda.appointment_created",
+  "agenda.grupo_criado",
   "agenda.appointment_outcome_recorded",
   "agenda.appointment_updated",
   "agenda.confirmation_sweep_run",
