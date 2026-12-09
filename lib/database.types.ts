@@ -2906,6 +2906,8 @@ export type Database = {
           google_connection_id: string | null;
           google_etag: string | null;
           google_event_id: string | null;
+          google_publish_disabled: boolean;
+          meeting_group_id: string | null;
           google_ical_uid: string | null;
           google_local_revision: number;
           google_next_attempt_at: string;
@@ -2988,6 +2990,8 @@ export type Database = {
           google_connection_id?: string | null;
           google_etag?: string | null;
           google_event_id?: string | null;
+          google_publish_disabled?: boolean;
+          meeting_group_id?: string | null;
           google_ical_uid?: string | null;
           google_local_revision?: number;
           google_next_attempt_at?: string;
@@ -3069,6 +3073,8 @@ export type Database = {
           google_connection_id?: string | null;
           google_etag?: string | null;
           google_event_id?: string | null;
+          google_publish_disabled?: boolean;
+          meeting_group_id?: string | null;
           google_ical_uid?: string | null;
           google_local_revision?: number;
           google_next_attempt_at?: string;
@@ -3694,6 +3700,38 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      calendar_meeting_group_users: {
+        Row: { group_id: string; organization_id: string; user_id: string };
+        ComputedFields: never;
+        Insert: { group_id: string; organization_id: string; user_id: string };
+        Update: { group_id?: string; organization_id?: string; user_id?: string };
+        Relationships: [];
+      };
+      calendar_meeting_groups: {
+        Row: {
+          created_at: string;
+          created_by_user_id: string | null;
+          id: string;
+          organization_id: string;
+          primary_appointment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by_user_id?: string | null;
+          id?: string;
+          organization_id: string;
+          primary_appointment_id: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by_user_id?: string | null;
+          id?: string;
+          organization_id?: string;
+          primary_appointment_id?: string;
+        };
+        Relationships: [];
       };
       calendar_oauth_nonces: {
         Row: {
@@ -5689,6 +5727,8 @@ export type Database = {
       };
       config_aviso_de_agendamento: {
         Row: {
+          atendente_enabled: boolean;
+          atendente_template: string | null;
           atualizado_por: string | null;
           channel_session_id: string | null;
           created_at: string;
@@ -5701,6 +5741,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          atendente_enabled?: boolean;
+          atendente_template?: string | null;
           atualizado_por?: string | null;
           channel_session_id?: string | null;
           created_at?: string;
@@ -5712,6 +5754,8 @@ export type Database = {
           usa_numero_do_aviso_de_caso?: boolean;
         };
         Update: {
+          atendente_enabled?: boolean;
+          atendente_template?: string | null;
           atualizado_por?: string | null;
           channel_session_id?: string | null;
           created_at?: string;
@@ -14291,6 +14335,8 @@ export type Database = {
           google_connection_id: string | null;
           google_etag: string | null;
           google_event_id: string | null;
+          google_publish_disabled: boolean | null;
+          meeting_group_id: string | null;
           google_ical_uid: string | null;
           google_local_revision: number;
           google_next_attempt_at: string;
@@ -14373,6 +14419,8 @@ export type Database = {
           google_connection_id?: string | null;
           google_etag?: string | null;
           google_event_id?: string | null;
+          google_publish_disabled?: boolean | null;
+          meeting_group_id?: string | null;
           google_ical_uid?: string | null;
           google_local_revision?: number | null;
           google_next_attempt_at?: string | null;
@@ -14454,6 +14502,8 @@ export type Database = {
           google_connection_id?: string | null;
           google_etag?: string | null;
           google_event_id?: string | null;
+          google_publish_disabled?: boolean | null;
+          meeting_group_id?: string | null;
           google_ical_uid?: string | null;
           google_local_revision?: number | null;
           google_next_attempt_at?: string | null;
@@ -15068,6 +15118,16 @@ export type Database = {
       };
       fn_calendar_service_can_resolve: { Args: { p_id: string; p_org: string }; Returns: boolean };
       fn_calendar_service_catalog: { Args: { p_org: string }; Returns: Json };
+      fn_calendar_meeting_group_create: {
+        Args: {
+          p_actor: string;
+          p_extra_contacts: string[];
+          p_org: string;
+          p_primary: string;
+          p_users: string[];
+        };
+        Returns: Json;
+      };
       fn_calendar_service_check: {
         Args: {
           p_ignore?: string;
