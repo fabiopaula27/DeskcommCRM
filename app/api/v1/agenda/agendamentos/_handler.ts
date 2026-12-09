@@ -741,9 +741,16 @@ export async function alterarAgendamentoHandler(
     "status",
     "time_zone",
     "service_occurrence_id",
+    "meeting_group_id",
   ]);
 
   await exigeDonoDoCompromisso(supabase, ctx, atual);
+  // Reunião em grupo: a OCUPAÇÃO do grupo é a da principal (as extras não
+  // contam na coleta — `coletaOQueOcupa`). Remarcar qualquer linha ignora a
+  // principal, senão o grupo se veria como conflito de si mesmo.
+  const principalDoGrupo = atual.meeting_group_id
+    ? await principalDaReuniao(supabase, ctx, atual.meeting_group_id as string)
+    : null;
 
   if (input.revision !== undefined && input.revision !== Number(atual.revision)) throw new ApiError(409,"conflict",undefined,ctx.requestId,"O compromisso mudou. Recarregue antes de confirmar.");
   if (atual.status === "cancelled") {
@@ -842,7 +849,7 @@ export async function alterarAgendamentoHandler(
         // molde — senão remarcar um atendimento de 90 minutos passaria por cima
         // de outro de 30 (issue #3709).
         duracaoMin: duracaoDoBlocoMin,
-        ignorarAgendamentoId: atual.id as string,
+        ignorarAgendamentoId: principalDoGrupo ?? (atual.id as string),
       });
       mudanca.starts_at = novoInicio.toISOString();
       mudanca.ends_at = novoFim.toISOString();
@@ -893,7 +900,44 @@ export async function alterarAgendamentoHandler(
 
   if (Object.keys(mudanca).length === 0) return { id: atual.id, inalterado: true };
 
-  const salvo = await alteraComRevisao(supabase,ctx,input.id,input.revision ?? Number(atual.revision),mudanca);
+  // REMARCAR A REUNIÃO EM GRUPO move TODAS as linhas, numa transação só
+  // (`fn_calendar_meeting_group_change`). Só o horário viaja às demais: anotação,
+  // título, convidado e desfecho são de cada contato.
+  const moverGrupo = Boolean(atual.meeting_group_id) && transicao === "rescheduled" && "starts_at" in mudanca;
+  let demaisDoGrupo: LinhaDoGrupo[] = [];
+  let salvo: Record<string, unknown>;
+  if (moverGrupo) {
+    const horario: Record<string, unknown> = {};
+    for (const k of ["starts_at", "ends_at", "time_zone"]) if (k in mudanca) horario[k] = mudanca[k];
+    const grupo = await alteraGrupoComRevisao(supabase, ctx, input.id, input.revision ?? Number(atual.revision), mudanca, horario);
+    salvo = grupo.row;
+    demaisDoGrupo = grupo.others;
+  } else {
+    salvo = await alteraComRevisao(supabase,ctx,input.id,input.revision ?? Number(atual.revision),mudanca);
+  }
+
+  // Cada linha do grupo segue o caminho de sempre: lembrete, timeline e evento
+  // do contato DELA, e uma linha de auditoria por compromisso.
+  for (const outra of demaisDoGrupo) {
+    await fecharOLaco(supabase, ctx, {
+      appointmentId: String(outra.row.id),
+      contactId: (outra.row.contact_id as string | null) ?? null,
+      atividade: atividadeDaTransicao(outra.previous_status as SituacaoAnterior, "rescheduled"),
+      gatilho: gatilhoDaTransicao(outra.previous_status as SituacaoAnterior, "rescheduled"),
+      transicao: "rescheduled",
+      fusoDoCompromisso: String(outra.row.time_zone),
+      nomeDoTipo: await nomeDoTipoDoCompromisso(supabase, ctx, (outra.row.event_type_id as string | null) ?? null),
+    });
+    void audit({
+      action: "agenda.appointment_rescheduled",
+      actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+      organizationId: ctx.organization_id,
+      resourceType: "calendar_appointment",
+      resourceId: String(outra.row.id),
+      requestId: ctx.requestId,
+      metadata: { status: outra.row.status, revision: outra.row.revision, meeting_group_id: atual.meeting_group_id, via_appointment_id: input.id },
+    });
+  }
 
   if (transicao) {
     await fecharOLaco(supabase, ctx, {
@@ -917,6 +961,7 @@ export async function alterarAgendamentoHandler(
   if (!transicao) void audit({action:"agenda.appointment_updated",actorUserId:ctx.actor.type==="user"?ctx.actor.id:null,
     organizationId:ctx.organization_id,resourceType:"calendar_appointment",resourceId:input.id,requestId:ctx.requestId,
     metadata:{revision:salvo.revision,confirmation_next_at:salvo.confirmation_next_at}});
+  if (moverGrupo) return { ...salvo, group_appointment_ids: [input.id, ...demaisDoGrupo.map((o) => String(o.row.id))] };
   return salvo as Record<string, unknown>;
 }
 
@@ -946,6 +991,7 @@ export async function cancelarAgendamentoHandler(
     "event_type_id",
     "status",
     "time_zone",
+    "meeting_group_id",
   ]);
 
   await exigeDonoDoCompromisso(supabase, ctx, atual);
@@ -957,9 +1003,39 @@ export async function cancelarAgendamentoHandler(
     return { id: atual.id, status: "cancelled", ja_estava: true };
   }
 
-  const salvo = await alteraComRevisao(supabase,ctx,input.id,input.revision ?? Number(atual.revision),{
-    status:"cancelled",cancellation_reason:input.reason,
-  });
+  const cancelamento = { status: "cancelled", cancellation_reason: input.reason };
+  // CANCELAR A REUNIÃO EM GRUPO cancela todas as linhas, por qualquer uma
+  // delas, numa transação só. Cada linha fecha o próprio laço abaixo.
+  let demaisDoGrupo: LinhaDoGrupo[] = [];
+  let salvo: Record<string, unknown>;
+  if (atual.meeting_group_id) {
+    const grupo = await alteraGrupoComRevisao(supabase, ctx, input.id, input.revision ?? Number(atual.revision), cancelamento, cancelamento);
+    salvo = grupo.row;
+    demaisDoGrupo = grupo.others;
+  } else {
+    salvo = await alteraComRevisao(supabase,ctx,input.id,input.revision ?? Number(atual.revision),cancelamento);
+  }
+
+  for (const outra of demaisDoGrupo) {
+    await fecharOLaco(supabase, ctx, {
+      appointmentId: String(outra.row.id),
+      contactId: (outra.row.contact_id as string | null) ?? null,
+      atividade: atividadeDaTransicao(outra.previous_status as SituacaoAnterior, "cancelled"),
+      gatilho: gatilhoDaTransicao(outra.previous_status as SituacaoAnterior, "cancelled"),
+      transicao: "cancelled",
+      fusoDoCompromisso: String(outra.row.time_zone),
+      nomeDoTipo: await nomeDoTipoDoCompromisso(supabase, ctx, (outra.row.event_type_id as string | null) ?? null),
+    });
+    void audit({
+      action: "agenda.appointment_cancelled",
+      actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+      organizationId: ctx.organization_id,
+      resourceType: "calendar_appointment",
+      resourceId: String(outra.row.id),
+      requestId: ctx.requestId,
+      metadata: { reason: input.reason, meeting_group_id: atual.meeting_group_id, via_appointment_id: input.id },
+    });
+  }
 
   await fecharOLaco(supabase, ctx, {
     appointmentId: atual.id as string,
@@ -981,6 +1057,7 @@ export async function cancelarAgendamentoHandler(
     metadata: { reason: input.reason },
   });
 
+  if (atual.meeting_group_id) return { ...salvo, group_appointment_ids: [input.id, ...demaisDoGrupo.map((o) => String(o.row.id))] };
   return salvo as Record<string, unknown>;
 }
 
@@ -1558,15 +1635,66 @@ async function leadAtivoDoContato(
   return rota.routed ? rota.leadId : null;
 }
 
+function erroDaMudanca(ctx: HandlerCtx, error: { code?: string; message: string }): ApiError {
+  // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
+  const conflito=error.code === "PT409" || error.code === "40001";
+  if (error.message.includes("appointment_cancelled")) return new ApiError(422,"agenda_ja_cancelado",undefined,ctx.requestId,"Este agendamento foi cancelado. Marque um novo em vez de reabrir este.");
+  return new ApiError(conflito ? 409 : error.code === "42501" ? 403 : error.code === "P0002" ? 404 : 422,
+    conflito ? "conflict" : error.code === "42501" ? "forbidden" : error.code === "P0002" ? "not_found" : "validation_failed",undefined,ctx.requestId,
+    conflito ? "Este compromisso mudou. Atualize os dados antes de confirmar novamente." : error.message.includes("service_human_confirmation_required") ? "A confirmação deste serviço depende da equipe. A reserva continua aguardando." : "Não foi possível alterar este compromisso. Confira a presença, o horário e a mensagem vinculada.");
+}
+
 async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:number,patch:Record<string,unknown>):Promise<Record<string,unknown>> {
   await guardServiceEffect();
   const execution = execucaoDoServico();
   const {data,error}=await supabase.rpc("fn_appointment_change",{p_org:ctx.organization_id,p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}});
-  // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
-  const conflito=error?.code === "PT409" || error?.code === "40001";
-  if(error) throw new ApiError(conflito ? 409 : error.code === "42501" ? 403 : error.code === "P0002" ? 404 : 422,
-    conflito ? "conflict" : error.code === "42501" ? "forbidden" : error.code === "P0002" ? "not_found" : "validation_failed",undefined,ctx.requestId,
-    conflito ? "Este compromisso mudou. Atualize os dados antes de confirmar novamente." : error.message.includes("service_human_confirmation_required") ? "A confirmação deste serviço depende da equipe. A reserva continua aguardando." : "Não foi possível alterar este compromisso. Confira a presença, o horário e a mensagem vinculada.");
+  if(error) throw erroDaMudanca(ctx,error);
   const row = data as Record<string,unknown>;
   return row.service_occurrence_id ? reciboDoServico(row) : row;
+}
+
+/** Uma das OUTRAS linhas da reunião em grupo, como a função devolve. */
+interface LinhaDoGrupo {
+  previous_status: string;
+  row: Record<string, unknown>;
+}
+
+/**
+ * A mudança da reunião em grupo — `fn_calendar_meeting_group_change`, pelo
+ * MESMO client da mudança individual: o núcleo decide papel, MFA, suporte e
+ * "agenda do colega" pelo `auth.uid()` da sessão, linha por linha. Tudo numa
+ * transação: se uma linha recusa, nenhuma muda.
+ */
+async function alteraGrupoComRevisao(
+  supabase: SB,
+  ctx: HandlerCtx,
+  id: string,
+  revision: number,
+  patch: Record<string, unknown>,
+  patchDoGrupo: Record<string, unknown>,
+): Promise<{ row: Record<string, unknown>; others: LinhaDoGrupo[] }> {
+  await guardServiceEffect();
+  const { data, error } = await supabase.rpc("fn_calendar_meeting_group_change", {
+    p_org: ctx.organization_id,
+    p_id: id,
+    p_revision: revision,
+    p_patch: patch,
+    p_group_patch: patchDoGrupo,
+  });
+  if (error) throw erroDaMudanca(ctx, error);
+  const r = data as { row?: Record<string, unknown>; others?: LinhaDoGrupo[] } | null;
+  if (!r?.row) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "A reunião em grupo não respondeu.");
+  return { row: r.row, others: Array.isArray(r.others) ? r.others : [] };
+}
+
+/** A linha principal da reunião em grupo — sempre com o filtro de organização. */
+async function principalDaReuniao(supabase: SB, ctx: HandlerCtx, grupoId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("calendar_meeting_groups")
+    .select("primary_appointment_id")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", grupoId)
+    .maybeSingle();
+  if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  return (data as { primary_appointment_id?: string } | null)?.primary_appointment_id ?? null;
 }

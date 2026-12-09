@@ -9,6 +9,7 @@ import { logger } from "@/lib/logger";
 import { motivoDoMeet, semSegredos } from "@/lib/agenda/motivo-do-meet";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { audit } from "@/lib/audit";
+import { autorizarEnvioAosExtras } from "@/lib/agenda/meet-do-grupo";
 
 export async function meetingAction(
   req: Request,
@@ -44,7 +45,8 @@ export async function meetingAction(
       { requestId },
     );
   try {
-    const changed = await googleRpc(await createClient(), "fn_meet_action", {
+    const db = await createClient();
+    const changed = await googleRpc(db, "fn_meet_action", {
       p_org: auth.org.orgId,
       p_id: id,
       p_revision: parsed.data.revision,
@@ -62,7 +64,32 @@ export async function meetingAction(
         requestId,
         metadata: { action },
       });
-    return ok({ pending: true, changed: Boolean(changed) }, { requestId });
+    // Reunião em grupo: autorizar na principal autoriza as extras (ver
+    // `lib/agenda/meet-do-grupo.ts`). Só no `deliver`; o `resend` é por linha.
+    const grupo = action === "deliver" ? await autorizarEnvioAosExtras(db, auth.org.orgId, id) : null;
+    if (grupo && grupo.authorized.length + grupo.skipped.length + grupo.failed.length > 0)
+      await audit({
+        action: "agenda.meet_group_delivery_requested",
+        organizationId: auth.org.orgId,
+        actorUserId: auth.user.id,
+        resourceType: "calendar_meeting_group",
+        resourceId: grupo.group_id,
+        requestId,
+        metadata: {
+          primary_appointment_id: id,
+          authorized_contact_ids: grupo.authorized,
+          skipped_contact_ids: grupo.skipped,
+          failed_contact_ids: grupo.failed,
+        },
+      });
+    return ok(
+      {
+        pending: true,
+        changed: Boolean(changed),
+        ...(grupo ? { meet_delivery_skipped: grupo.skipped, meet_delivery_failed: grupo.failed } : {}),
+      },
+      { requestId },
+    );
   } catch (error) {
     // O MOTIVO REAL, derivado do que a função escolheu DIZER.
     //

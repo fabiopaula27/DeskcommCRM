@@ -484,6 +484,9 @@ export async function coletaOQueOcupa(
     .select("starts_at, ends_at, status")
     .eq("organization_id", organizationId)
     .eq("owner_user_id", params.donoId)
+    // Linha extra de reunião em grupo repete dono e instante da principal por
+    // desenho (migration 9120): quem ocupa a agenda é a principal.
+    .eq("google_publish_disabled", false)
     .lt("starts_at", params.ate.toISOString())
     .gt("ends_at", params.de.toISOString());
   if (params.ignorarAgendamentoId) agendamentos = agendamentos.neq("id", params.ignorarAgendamentoId);

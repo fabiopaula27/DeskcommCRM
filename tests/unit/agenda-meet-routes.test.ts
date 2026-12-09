@@ -1,6 +1,6 @@
 import { logger } from "@/lib/logger";
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
@@ -19,6 +19,9 @@ const org = "aaaaaaaa-0000-4000-8000-000000000001",
   id = "aaaaaaaa-0000-4000-8000-000000000003";
 const ctx = { params: Promise.resolve({ id }) },
   body = { revision: "9007199254740993", request_id: id, conversation_id: id };
+// Sessão sem reunião em grupo: a leitura da linha volta vazia.
+const semLinha = { select: () => semLinha, eq: () => semLinha, maybeSingle: async () => ({ data: null, error: null }) };
+const sessao = { session: true, from: () => semLinha };
 const request = (payload: unknown = body) =>
   new Request("http://local/meet", { method: "POST", body: JSON.stringify(payload) });
 beforeEach(() => {
@@ -29,7 +32,7 @@ beforeEach(() => {
     user: { id: user },
     org: { orgId: org },
   } as never);
-  vi.mocked(createClient).mockResolvedValue({ session: true } as never);
+  vi.mocked(createClient).mockResolvedValue(sessao as never);
   vi.mocked(googleRpc).mockResolvedValue(true);
 });
 it.each([retry, deliver])(
@@ -48,7 +51,7 @@ it.each([retry, deliver])(
 );
 it("entrega usa sessão, org confiável e CAS textual; no-op não audita", async () => {
   expect((await deliver(request(), ctx)).status).toBe(200);
-  expect(googleRpc).toHaveBeenCalledWith({ session: true }, "fn_meet_action", {
+  expect(googleRpc).toHaveBeenCalledWith(sessao, "fn_meet_action", {
     p_org: org,
     p_id: id,
     p_revision: body.revision,
@@ -150,4 +153,66 @@ it("detalhe consulta o telefone real e formata o destino no idioma de quem lê",
     expect(response.status).toBe(200);
     expect((await response.json()).data.meeting.destinations).toEqual([{ id, label }]);
   }
+});
+
+describe("reunião em grupo: autorizar na principal autoriza as extras", () => {
+  const G = "aaaaaaaa-0000-4000-8000-0000000000f1";
+  const comConversa = "aaaaaaaa-0000-4000-8000-0000000000c1";
+  const semConversa = "aaaaaaaa-0000-4000-8000-0000000000c2";
+  function sessaoDoGrupo(principalEhExtra = false) {
+    return {
+      from(tabela: string) {
+        let contato: string | null = null;
+        const q = {
+          select: () => q,
+          eq: (col: string, v: string) => { if (col === "contact_id") contato = v; return q; },
+          neq: () => q, not: () => q, order: () => q, limit: () => q,
+          maybeSingle: async () => ({
+            data: tabela === "calendar_appointments"
+              ? { meeting_group_id: G, google_publish_disabled: principalEhExtra }
+              : contato === comConversa ? { id: "conv-1" } : null,
+            error: null,
+          }),
+          then: (res: (v: unknown) => unknown) => res({
+            data: [
+              { id: "x1", contact_id: comConversa, revision: 2, meeting_request_id: null },
+              { id: "x2", contact_id: semConversa, revision: 5, meeting_request_id: null },
+            ],
+            error: null,
+          }),
+        };
+        return q;
+      },
+    };
+  }
+  it("autoriza cada extra com conversa e devolve as puladas; audita", async () => {
+    const s = sessaoDoGrupo();
+    vi.mocked(createClient).mockResolvedValue(s as never);
+    const res = await deliver(request(), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ meet_delivery_skipped: [semConversa], meet_delivery_failed: [] });
+    expect(googleRpc).toHaveBeenCalledWith(s, "fn_meet_action", {
+      p_org: org, p_id: "x1", p_revision: "2", p_request: null, p_action: "deliver", p_conversation: "conv-1",
+    });
+    expect(vi.mocked(googleRpc).mock.calls.some((c) => (c[2] as { p_id: string }).p_id === "x2")).toBe(false);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "agenda.meet_group_delivery_requested", organizationId: org, resourceId: G,
+      metadata: expect.objectContaining({ authorized_contact_ids: [comConversa], skipped_contact_ids: [semConversa] }),
+    }));
+  });
+  it("extra recusada pelo banco volta em meet_delivery_failed sem derrubar a principal", async () => {
+    vi.mocked(createClient).mockResolvedValue(sessaoDoGrupo() as never);
+    vi.mocked(googleRpc).mockImplementation(async (_db, _n, args) => {
+      if ((args as { p_id: string }).p_id === "x1") throw Object.assign(Error("meet_conversation_stale"), { code: "PT409" });
+      return true;
+    });
+    const res = await deliver(request(), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ changed: true, meet_delivery_failed: [comConversa] });
+  });
+  it("autorizar numa EXTRA não propaga", async () => {
+    vi.mocked(createClient).mockResolvedValue(sessaoDoGrupo(true) as never);
+    await deliver(request(), ctx);
+    expect(googleRpc).toHaveBeenCalledTimes(1);
+  });
 });

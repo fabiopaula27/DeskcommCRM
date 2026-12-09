@@ -802,6 +802,7 @@ export const AUDIT_ACTIONS = [
   //
   "agenda.appointment_created",
   "agenda.grupo_criado",
+  "agenda.meet_group_delivery_requested",
   "agenda.appointment_outcome_recorded",
   "agenda.appointment_updated",
   "agenda.confirmation_sweep_run",
