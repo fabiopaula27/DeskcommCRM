@@ -120,6 +120,8 @@ export function participantesDoAgendamento(input: {
   contactEmail?: string | null;
   contactName?: string | null;
   guestEmail?: string | null;
+  /** Demais convidados de uma reunião em grupo (contatos extras e atendentes). */
+  extras?: { email: string | null; nome?: string | null }[];
 }): ParticipanteDoAgendamento[] {
   const out: ParticipanteDoAgendamento[] = [];
   const vistos = new Set<string>();
@@ -135,6 +137,7 @@ export function participantesDoAgendamento(input: {
   };
   entra(input.contactEmail, input.contactName);
   entra(input.guestEmail);
+  for (const x of input.extras ?? []) entra(x.email, x.nome);
   return out;
 }
 

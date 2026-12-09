@@ -239,6 +239,8 @@ export function delta(
     guest_email?: string | null;
     contact_email?: string | null;
     contact_nome?: string | null;
+    /** Convidados de reunião em grupo: entram junto de uma alteração. */
+    extras?: { email: string | null; nome?: string | null }[];
   },
   e: EventoDoGoogle,
   base: Base | null,
@@ -281,6 +283,18 @@ export function delta(
           responseStatus: "needsAction",
         };
         if (a.contact_nome?.trim()) convidado.displayName = a.contact_nome.trim();
+        kept.push(convidado);
+      }
+      // Reunião em grupo: os demais convidados entram sem tocar nos que já
+      // estão (RSVP preservado — só se acrescenta quem falta).
+      for (const x of a.extras ?? []) {
+        const em = x.email?.trim().toLowerCase();
+        if (!em || kept.some((p) => p.email?.toLowerCase() === em)) continue;
+        const convidado: { email: string; responseStatus: "needsAction"; displayName?: string } = {
+          email: em,
+          responseStatus: "needsAction",
+        };
+        if (x.nome?.trim()) convidado.displayName = x.nome.trim();
         kept.push(convidado);
       }
       patch.attendees = kept;

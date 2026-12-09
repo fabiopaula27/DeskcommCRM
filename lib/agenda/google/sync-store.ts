@@ -25,6 +25,7 @@ export const appointmentSnapshotSchema = z.object({
   location_kind: z.enum(["in_person", "phone", "whatsapp", "video_link", "google_meet"]),
   location_details: z.string().nullable(),
   guest_email: z.string().nullable(),
+  meeting_group_id: z.uuid().nullable().default(null),
   revision: z.string(),
   google_local_revision: z.string(),
   google_synced_local_revision: z.string(),

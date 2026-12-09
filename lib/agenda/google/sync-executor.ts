@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { observeMeeting, type MeetingObservation } from "./meet";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lerConvidadosDoGrupo } from "@/lib/agenda/grupo";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   paraEventoDoGoogle,
@@ -211,6 +212,7 @@ export async function reconcileAppointment(
       return "processed";
     }
     const contato = await emailDoContato(db, org, a.contact_id);
+    const extras = a.meeting_group_id ? await lerConvidadosDoGrupo(db, org, a.meeting_group_id) : [];
     if (!a.google_connection_id || !a.google_calendar_id || !a.google_event_id)
       throw new Error("Publicação antiga sem identidade completa. Revise a conexão.");
     const api = googleTransport(
@@ -522,6 +524,7 @@ export async function reconcileAppointment(
               contactEmail: contato?.email,
               contactName: contato?.nome,
               guestEmail: a.guest_email,
+              extras,
             }),
           }) as unknown as Record<string, unknown>,
           null,
@@ -536,8 +539,12 @@ export async function reconcileAppointment(
     // `comConviteDaFicha` (decisão do dono, doc 36: sem convite em massa na
     // 1ª sincronização depois da atualização).
     const decision = comConviteDaFicha(compare(base, local, remote), {
-      temEmail: Boolean(contato?.email),
-      eventoJaTemOEmail: Boolean(contato?.email && event && eventoTemEmail(event, contato.email)),
+      temEmail: Boolean(contato?.email) || extras.some((x) => x.email?.trim()),
+      eventoJaTemOEmail:
+        Boolean(event) &&
+        (!contato?.email || eventoTemEmail(event, contato.email)) &&
+        extras.every((x) => !x.email?.trim() || eventoTemEmail(event, x.email)) &&
+        Boolean(contato?.email || extras.some((x) => x.email?.trim())),
       cancelado: event?.status === "cancelled" || a.status === "cancelled",
     });
     if (decision.kind === "conflict") {
@@ -609,6 +616,7 @@ export async function reconcileAppointment(
               ...a,
               contact_email: contato?.email ?? null,
               contact_nome: contato?.nome ?? null,
+              extras,
             },
             event,
             base,
@@ -692,6 +700,7 @@ export async function reconcileAppointment(
               contactEmail: contato?.email,
               contactName: contato?.nome,
               guestEmail: a.guest_email,
+              extras,
             }),
           }) as unknown as Record<string, unknown>;
         } else if (method === "PATCH") {
@@ -702,6 +711,7 @@ export async function reconcileAppointment(
               meet_aberto: true,
               contact_email: contato?.email ?? null,
               contact_nome: contato?.nome ?? null,
+              extras,
             },
             event!,
             base,
