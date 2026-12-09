@@ -40,6 +40,8 @@ interface Mundo {
   pacing: DecisaoDePacing;
   destinoProprio: boolean;
   anonimizado: boolean;
+  /** Linhas extras de um grupo que o fake devolve (sem filtro) na agenda do dia. */
+  extrasDoDia: AgendamentoDoAviso[];
   entregas: Map<string, EntregaDeAgendamento & { event_id?: string; dia?: string; alvo?: string }>;
   enviadas: string[];
   /** O endereço de cada envio, na mesma ordem de `enviadas`. */
@@ -78,6 +80,7 @@ function novoMundo(): Mundo {
     destinoProprio: false,
     anonimizado: false,
     entregas: new Map(),
+    extrasDoDia: [],
     googlePedidoPara: [] as string[],
     doGoogle: [] as { inicio: Date; titulo: string; diaInteiro: boolean }[],
     enviadas: [],
@@ -167,7 +170,7 @@ function db(): AvisoDeAgendamentoDb {
       [...mundo.entregas.values()].some(
         (e) => e.appointment_id === appointmentId && e.alvo === alvo && (e.status === "enviado" || e.status === "no_resumo"),
       ),
-    agendaEntre: async () => (mundo.agendamento ? [mundo.agendamento] : []),
+    agendaEntre: async () => (mundo.agendamento ? [mundo.agendamento, ...mundo.extrasDoDia] : []),
     compromissosDoGoogleDoNumero: async (_o, telefone) => {
       mundo.googlePedidoPara.push(telefone);
       return mundo.doGoogle;
@@ -559,5 +562,49 @@ describe("aviso também no grupo do WhatsApp", () => {
     const r = await aplicaAvisoDeAgendamento(d, evento("appointment.created", "ev1", TARDE));
     expect(r.status).toBe("retry");
     expect(mundo.para).toEqual([NUMERO]);
+  });
+});
+
+describe("reunião em grupo: uma ação = um aviso ao dono", () => {
+  const GRUPO = "44444444-4444-4444-8444-444444444444";
+  const extra = (id: string): AgendamentoDoAviso => ({
+    ...novoMundo().agendamento!,
+    id,
+    meeting_group_id: GRUPO,
+    google_publish_disabled: true,
+  });
+
+  it("remarcar grupo (1 principal + 3 extras) gera um único aviso, o da principal", async () => {
+    const eventos = [AG, "e2", "e3", "e4"].map((id, i) => {
+      const ev = evento("appointment.rescheduled", `ev${i}`, TARDE);
+      return { ...ev, entity_id: id, payload: { appointment_id: id } };
+    });
+    for (const ev of eventos) {
+      const id = ev.entity_id as string;
+      mundo.agendamento = id === AG ? { ...novoMundo().agendamento!, meeting_group_id: GRUPO } : extra(id);
+      await aplicaAvisoDeAgendamento(deps(TARDE), ev);
+    }
+    expect(mundo.enviadas).toHaveLength(1);
+  });
+
+  it("cancelar e criar também ignoram a linha extra", async () => {
+    mundo.agendamento = extra("e2");
+    for (const t of ["appointment.created", "appointment.cancelled"]) {
+      const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento(t, `ev-${t}`, TARDE));
+      expect(r).toEqual({ status: "skipped", detail: "extra_de_grupo" });
+    }
+    expect(mundo.enviadas).toHaveLength(0);
+  });
+
+  it("agendamento avulso segue avisando", async () => {
+    await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.rescheduled", "ev1", TARDE));
+    expect(mundo.enviadas).toHaveLength(1);
+  });
+
+  it("o resumo das 7h conta o grupo uma vez", async () => {
+    mundo.extrasDoDia = [extra("e2"), extra("e3"), extra("e4")];
+    const r = await aplicaResumoDoDia(deps(SETE_E_DEZ), ORG);
+    expect(r.status).toBe("ok");
+    expect(mundo.enviadas[0]).toContain("Total: 1");
   });
 });

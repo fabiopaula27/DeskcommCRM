@@ -133,6 +133,14 @@ export interface AgendamentoDoAviso {
   event_type_id: string | null;
   title: string | null;
   created_by_kind: string | null;
+  /** Reunião em grupo: só a linha PRINCIPAL avisa o dono (as extras têm `google_publish_disabled`). */
+  meeting_group_id?: string | null;
+  google_publish_disabled?: boolean | null;
+}
+
+/** Linha EXTRA de um grupo: o aviso do dono sai uma vez, pela principal. */
+export function ehExtraDeGrupo(a: Pick<AgendamentoDoAviso, "meeting_group_id" | "google_publish_disabled">): boolean {
+  return !!a.meeting_group_id && a.google_publish_disabled === true;
 }
 
 export interface EntregaDeAgendamento {
@@ -360,6 +368,9 @@ export async function aplicaAvisoDeAgendamento(
   // ── 3. O agendamento ainda merece este aviso? ────────────────────────────
   const agendamento = await deps.db.carregaAgendamento(orgId, appointmentId);
   if (!agendamento) return skipped("agendamento_inexistente");
+  // Reunião em grupo: uma ação = um aviso. As linhas extras emitem o próprio
+  // evento, mas quem avisa o dono é a principal.
+  if (ehExtraDeGrupo(agendamento)) return skipped("extra_de_grupo");
   if (evento !== "appointment.cancelled" && !SITUACOES_VIVAS.has(agendamento.status)) {
     // Marcou e cancelou antes do dreno chegar: o cancelamento é a notícia.
     return skipped(`agendamento_${agendamento.status}`);
@@ -539,7 +550,7 @@ async function resumoParaUmDestino(
 
   const nomes = criaCacheDeNomes(deps.db, orgId);
   const agenda: LinhaDoResumo[] = await Promise.all(
-    agendaBruta.map(async (a) => ({
+    agendaBruta.filter((a) => !ehExtraDeGrupo(a)).map(async (a) => ({
       inicio: new Date(a.starts_at),
       cliente: await nomes.cliente(a.contact_id),
       servico: (await nomes.servico(a.event_type_id)) ?? a.title,
@@ -765,7 +776,7 @@ export async function condenaCom(
 const COLUNAS_DA_ENTREGA =
   "id, organization_id, appointment_id, evento, alvo, destino, status, tentativas, created_at, updated_at";
 const COLUNAS_DO_AGENDAMENTO =
-  "id, status, starts_at, contact_id, owner_user_id, event_type_id, title, created_by_kind";
+  "id, status, starts_at, contact_id, owner_user_id, event_type_id, title, created_by_kind, meeting_group_id, google_publish_disabled";
 
 /**
  * ⚠️ TODA consulta filtra `organization_id` À MÃO. O client é o de service
@@ -968,6 +979,8 @@ export function createSupabaseAvisoDeAgendamentoDb(
         .in("status", ["pending", "confirmed"])
         .gte("starts_at", inicio.toISOString())
         .lt("starts_at", fim.toISOString())
+        // Reunião em grupo conta uma vez no resumo: só a principal.
+        .or("meeting_group_id.is.null,google_publish_disabled.eq.false")
         .order("starts_at", { ascending: true })
         // Um teto que nenhuma agenda de PME alcança, e que impede uma
         // mensagem de WhatsApp gigante se algo der muito errado.
