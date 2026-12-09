@@ -14,6 +14,7 @@ import * as React from "react";
 
 import { AvisoDaConexaoGoogle } from "./_components/AvisoDaConexaoGoogle";
 import { CartaoDaConexaoGoogle } from "./_components/CartaoDaConexaoGoogle";
+import { aoMudarPrincipal, paraEnvio, SEM_PARTICIPANTES } from "@/lib/agenda/participantes-validos";
 import {
   ParticipantesDoGrupo,
   type ParticipantesDoGrupoValor,
@@ -276,6 +277,8 @@ export function AgendaClient({
   const escolherTipo = React.useCallback(
     (id: string) => {
       setTipoId(id);
+      // Tipo novo pode ser serviço (sem grupo): a escolha não volta sozinha depois.
+      setParticipantes(SEM_PARTICIPANTES);
       const parametros = new URLSearchParams(busca.toString());
       if (id) parametros.set("tipo", id);
       else parametros.delete("tipo");
@@ -851,7 +854,11 @@ export function AgendaClient({
                 <VinculoDaMarcacao
                   contactId={contactId}
                   conversationId={conversationId}
-                  onChange={(contact, conversation) => escolherVinculo({ contact, conversation })}
+                  onChange={(contact, conversation) => {
+                    // O novo principal sai dos extras; sem principal, sem grupo.
+                    setParticipantes((atual) => aoMudarPrincipal(atual, contact));
+                    escolherVinculo({ contact, conversation });
+                  }}
                 />
               </div>
             ) : null}
@@ -1133,21 +1140,17 @@ export function AgendaClient({
                       // REUNIÃO EM GRUPO: vazio fica FORA do corpo (a rota trata
                       // lista vazia como agendamento comum), e serviço nunca
                       // leva — a rota recusa grupo ali.
-                      extra_contact_ids:
-                        !tipo.servico && participantes.contatos.length
-                          ? participantes.contatos.map((c) => c.id)
-                          : undefined,
-                      team_user_ids:
-                        !tipo.servico && participantes.usuarios.length
-                          ? participantes.usuarios.map((u) => u.id)
-                          : undefined,
+                      ...paraEnvio(participantes, {
+                        principalId: contactId,
+                        servico: Boolean(tipo.servico),
+                      }),
                     })
                     .then((r) => {
                       setEmailConvidado("");
                       setEnderecoEditado(null);
                       setObservacao("");
                       setTituloLivre("");
-                      setParticipantes({ contatos: [], usuarios: [] });
+                      setParticipantes(SEM_PARTICIPANTES);
                       // Guardado para o fechamento saber para onde levar a grade.
                       setMarcadoEm(instante);
                       return r;
