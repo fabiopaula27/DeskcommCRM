@@ -933,7 +933,7 @@ export async function alterarAgendamentoHandler(
       actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
       organizationId: ctx.organization_id,
       resourceType: "calendar_appointment",
-      resourceId: String(outra.row.id),
+      resourceId: outra.row.id as string,
       requestId: ctx.requestId,
       metadata: { status: outra.row.status, revision: outra.row.revision, meeting_group_id: atual.meeting_group_id, via_appointment_id: input.id },
     });
@@ -1031,7 +1031,7 @@ export async function cancelarAgendamentoHandler(
       actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
       organizationId: ctx.organization_id,
       resourceType: "calendar_appointment",
-      resourceId: String(outra.row.id),
+      resourceId: outra.row.id as string,
       requestId: ctx.requestId,
       metadata: { reason: input.reason, meeting_group_id: atual.meeting_group_id, via_appointment_id: input.id },
     });

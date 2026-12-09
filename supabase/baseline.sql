@@ -60217,7 +60217,7 @@ alter table public.entregas_de_aviso_de_agendamento
   drop constraint if exists entregas_de_aviso_de_agendamento_tipo_check;
 alter table public.entregas_de_aviso_de_agendamento
   add constraint entregas_de_aviso_de_agendamento_tipo_check
-  check (tipo in ('aviso', 'resumo'));
+  check (tipo in ('aviso', 'resumo', 'atendente'));
 
 alter table public.entregas_de_aviso_de_agendamento
   drop constraint if exists entregas_de_aviso_de_agendamento_forma_check;
@@ -60226,6 +60226,7 @@ alter table public.entregas_de_aviso_de_agendamento
   check (
     (tipo = 'aviso' and event_id is not null and evento is not null and dia is null)
     or (tipo = 'resumo' and dia is not null and event_id is null and appointment_id is null and evento is null)
+    or (tipo = 'atendente' and event_id is not null and dia is null)
   );
 
 alter table public.entregas_de_aviso_de_agendamento
@@ -68794,83 +68795,6 @@ create trigger trg_interromper_turnos_ao_assumir
 
 notify pgrst, 'reload schema';
 
--- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
---
--- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
--- função entra ANTES dele — quem o empurrar para o meio desarma a cura para tudo
--- que vier depois. (O último bloco do arquivo é a chamada das travas do suporte,
--- migration 0274, que não cria função.)
--- Vigiado por `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts`.
---
--- A 0108 revogou anon numa LISTA de 8 funções, medida num banco instalado do
--- ZERO. Quem ATUALIZA tem outro estado: o `ALTER DEFAULT PRIVILEGES ... GRANT
--- ALL ON FUNCTIONS TO anon` do corpo deste arquivo grava uma entrada em
--- `pg_default_acl` que fica no catálogo PARA SEMPRE, e a partir daí toda função
--- criada em `public` nasce com EXECUTE para anon — inclusive as deste apêndice.
---
--- Medido numa VPS real (2026-08-07), comparando com o que um install fresco
--- produz: 6 definer expostas a anon e 5 a authenticated, entre elas
--- `fn_decrypt_oauth` — alcançável pela anon key, que vai para o browser.
---
--- Lista conserta o estoque e reabre no próximo `create function`. Esta varredura
--- é auto-curativa e roda DEPOIS de tudo que cria função, então cura no mesmo run
--- em que o defeito nasceria. Desfazer o ALTER DEFAULT PRIVILEGES não serve: ele
--- vem do `pg_dump` do Supabase e é reescrito a cada re-aplicação.
---
--- As duas origens de EXECUTE (a mesma lição da 0108): grant DIRETO a anon, que
--- `revoke from public` não remove; e grant a PUBLIC, do qual anon HERDA, que
--- `revoke from anon` não remove. O privilégio EFETIVO de authenticated e
--- service_role é medido ANTES e devolvido depois — tira anon sem tirar leitura.
-do $$
-declare
-  f record;
-  tinha_auth boolean;
-  tinha_service boolean;
-begin
-  if to_regrole('anon') is null then
-    return;
-  end if;
-
-  for f in
-    select p.oid, p.oid::regprocedure as assinatura
-      from pg_proc p
-      join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = 'public'
-       and p.prosecdef
-  loop
-    tinha_auth := to_regrole('authenticated') is not null
-                  and has_function_privilege('authenticated', f.oid, 'EXECUTE');
-    tinha_service := to_regrole('service_role') is not null
-                     and has_function_privilege('service_role', f.oid, 'EXECUTE');
-
-    execute format('revoke execute on function %s from public, anon', f.assinatura);
-
-    if tinha_auth then
-      execute format('grant execute on function %s to authenticated', f.assinatura);
-    end if;
-    if tinha_service then
-      execute format('grant execute on function %s to service_role', f.assinatura);
-    end if;
-  end loop;
-end $$;
-
--- regra 2 (authenticated): as 5 que o update abriu e o install não abre. Aqui não
--- cabe varredura — `authenticated` PRECISA de EXECUTE nos helpers de RLS e em
--- `retrieve_top_k_chunks` (num install fresco ele tem). É julgamento por função,
--- e o alvo de cada linha é o valor que um install fresco produz, medido.
-revoke execute on function public.fn_audit_log_row() from authenticated;
-revoke execute on function public.fn_decrypt_oauth(bytea) from authenticated;
-revoke execute on function public.fn_encrypt_oauth(text) from authenticated;
-revoke execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) from authenticated;
-revoke execute on function public.fn_update_budget_consumption() from authenticated;
-
-grant execute on function public.fn_audit_log_row() to service_role;
-grant execute on function public.fn_decrypt_oauth(bytea) to service_role;
-grant execute on function public.fn_encrypt_oauth(text) to service_role;
-grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
-grant execute on function public.fn_update_budget_consumption() to service_role;
-
-
 -- ---- Criador provisório sai na entrega (migration 0237) ----
 -- As duas funções acima já saíram com a regra; aqui fica só a COLUNA, que é
 -- o dado que faltava. Idempotente. NÃO há expurgo retroativo, de propósito:
@@ -74319,19 +74243,10 @@ create policy crm_lead_products_select on public.crm_lead_products
     (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
   );
 
-drop policy if exists crm_lead_products_write on public.crm_lead_products;
-create policy crm_lead_products_write on public.crm_lead_products
-  using (
-    public.fn_is_platform_admin()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent'))
-  )
-  with check (
-    public.fn_is_platform_admin()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent')
-        and exists (select 1 from public.crm_leads l where l.id = lead_id and l.organization_id = crm_lead_products.organization_id))
-  );
+-- crm_lead_products_write: a definição final (com fn_is_platform_admin_full)
+-- está no bloco da migration 9119, abaixo. A intermediária da 9117 saiu daqui
+-- para não valer a cada update até a final chegar
+-- (tests/unit/baseline-nao-constroi-o-que-derruba.test.ts).
 
 revoke all on public.crm_lead_products from anon;
 grant select, insert, update, delete on public.crm_lead_products to authenticated;
@@ -74480,21 +74395,11 @@ revoke insert, update, delete, truncate on public.calendar_meeting_group_users f
 alter table public.config_aviso_de_agendamento add column if not exists atendente_enabled boolean not null default false;
 alter table public.config_aviso_de_agendamento add column if not exists atendente_template text;
 
--- 6 · entrega do aviso ao atendente (tipo novo)
-alter table public.entregas_de_aviso_de_agendamento
-  drop constraint if exists entregas_de_aviso_de_agendamento_tipo_check;
-alter table public.entregas_de_aviso_de_agendamento
-  add constraint entregas_de_aviso_de_agendamento_tipo_check
-  check (tipo in ('aviso', 'resumo', 'atendente'));
-alter table public.entregas_de_aviso_de_agendamento
-  drop constraint if exists entregas_de_aviso_de_agendamento_forma_check;
-alter table public.entregas_de_aviso_de_agendamento
-  add constraint entregas_de_aviso_de_agendamento_forma_check
-  check (
-    (tipo = 'aviso' and event_id is not null and evento is not null and dia is null)
-    or (tipo = 'resumo' and dia is not null and event_id is null and appointment_id is null and evento is null)
-    or (tipo = 'atendente' and event_id is not null and dia is null)
-  );
+-- 6 · entrega do aviso ao atendente (tipo novo): o vocabulário final de
+-- entregas_de_aviso_de_agendamento_tipo_check / _forma_check (com 'atendente')
+-- vive no bloco ORIGINAL da tabela, mais acima — uma constraint, um bloco
+-- (tests/unit/baseline-constraint-reconstruida.test.ts). Em quem atualiza, o
+-- drop/add daquele bloco já instala a forma final antes de chegar aqui.
 
 -- 7 · `needs_google_push` ignora linha extra. Mesmo desenho da 0225: a coluna
 -- gerada só é trocada quando a expressão ainda não conhece a flag; as duas
@@ -74851,3 +74756,78 @@ create unique index if not exists entregas_de_aviso_de_agendamento_atendente_uni
   where tipo = 'atendente';
 drop index if exists public.entregas_de_aviso_de_agendamento_evento_alvo_unico;
 -- ---- fim aviso de mensagem atendente (migration 9123) ----
+
+-- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
+--
+-- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
+-- função entra ANTES dele — quem o empurrar para o meio desarma a cura para tudo
+-- que vier depois. Por isso este bloco fica no FIM do arquivo.
+-- Vigiado por `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts`.
+--
+-- A 0108 revogou anon numa LISTA de 8 funções, medida num banco instalado do
+-- ZERO. Quem ATUALIZA tem outro estado: o `ALTER DEFAULT PRIVILEGES ... GRANT
+-- ALL ON FUNCTIONS TO anon` do corpo deste arquivo grava uma entrada em
+-- `pg_default_acl` que fica no catálogo PARA SEMPRE, e a partir daí toda função
+-- criada em `public` nasce com EXECUTE para anon — inclusive as deste apêndice.
+--
+-- Medido numa VPS real (2026-08-07), comparando com o que um install fresco
+-- produz: 6 definer expostas a anon e 5 a authenticated, entre elas
+-- `fn_decrypt_oauth` — alcançável pela anon key, que vai para o browser.
+--
+-- Lista conserta o estoque e reabre no próximo `create function`. Esta varredura
+-- é auto-curativa e roda DEPOIS de tudo que cria função, então cura no mesmo run
+-- em que o defeito nasceria. Desfazer o ALTER DEFAULT PRIVILEGES não serve: ele
+-- vem do `pg_dump` do Supabase e é reescrito a cada re-aplicação.
+--
+-- As duas origens de EXECUTE (a mesma lição da 0108): grant DIRETO a anon, que
+-- `revoke from public` não remove; e grant a PUBLIC, do qual anon HERDA, que
+-- `revoke from anon` não remove. O privilégio EFETIVO de authenticated e
+-- service_role é medido ANTES e devolvido depois — tira anon sem tirar leitura.
+do $$
+declare
+  f record;
+  tinha_auth boolean;
+  tinha_service boolean;
+begin
+  if to_regrole('anon') is null then
+    return;
+  end if;
+
+  for f in
+    select p.oid, p.oid::regprocedure as assinatura
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.prosecdef
+  loop
+    tinha_auth := to_regrole('authenticated') is not null
+                  and has_function_privilege('authenticated', f.oid, 'EXECUTE');
+    tinha_service := to_regrole('service_role') is not null
+                     and has_function_privilege('service_role', f.oid, 'EXECUTE');
+
+    execute format('revoke execute on function %s from public, anon', f.assinatura);
+
+    if tinha_auth then
+      execute format('grant execute on function %s to authenticated', f.assinatura);
+    end if;
+    if tinha_service then
+      execute format('grant execute on function %s to service_role', f.assinatura);
+    end if;
+  end loop;
+end $$;
+
+-- regra 2 (authenticated): as 5 que o update abriu e o install não abre. Aqui não
+-- cabe varredura — `authenticated` PRECISA de EXECUTE nos helpers de RLS e em
+-- `retrieve_top_k_chunks` (num install fresco ele tem). É julgamento por função,
+-- e o alvo de cada linha é o valor que um install fresco produz, medido.
+revoke execute on function public.fn_audit_log_row() from authenticated;
+revoke execute on function public.fn_decrypt_oauth(bytea) from authenticated;
+revoke execute on function public.fn_encrypt_oauth(text) from authenticated;
+revoke execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) from authenticated;
+revoke execute on function public.fn_update_budget_consumption() from authenticated;
+
+grant execute on function public.fn_audit_log_row() to service_role;
+grant execute on function public.fn_decrypt_oauth(bytea) to service_role;
+grant execute on function public.fn_encrypt_oauth(text) to service_role;
+grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
+grant execute on function public.fn_update_budget_consumption() to service_role;
