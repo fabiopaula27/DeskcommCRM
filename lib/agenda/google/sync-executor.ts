@@ -212,9 +212,16 @@ export async function reconcileAppointment(
       return "processed";
     }
     const contato = await emailDoContato(db, org, a.contact_id);
-    const extras = a.meeting_group_id ? await lerConvidadosDoGrupo(db, org, a.meeting_group_id) : [];
     if (!a.google_connection_id || !a.google_calendar_id || !a.google_event_id)
       throw new Error("Publicação antiga sem identidade completa. Revise a conexão.");
+    // Reunião em grupo: quem mais entra no evento. Cancelamento (DELETE) não
+    // precisa da lista. Erro de leitura PROPAGA: o push falha e o backoff
+    // existente tenta de novo — publicar com lista parcial perderia convidados
+    // sem reparo (a projeção não enxerga extras).
+    const extras =
+      a.meeting_group_id && a.status !== "cancelled"
+        ? await lerConvidadosDoGrupo(db, org, a.meeting_group_id)
+        : [];
     const api = googleTransport(
       options.token ?? (await tokenForConnection(db, org, a.google_connection_id)),
       options.transport,
@@ -538,14 +545,15 @@ export async function reconcileAppointment(
     // O e-mail da ficha vai junto de uma alteração, nunca sozinho — ver
     // `comConviteDaFicha` (decisão do dono, doc 36: sem convite em massa na
     // 1ª sincronização depois da atualização).
+    const emailsDosExtras = extras.map((x) => x.email?.trim()).filter((e): e is string => Boolean(e));
     const decision = comConviteDaFicha(compare(base, local, remote), {
-      temEmail: Boolean(contato?.email) || extras.some((x) => x.email?.trim()),
-      eventoJaTemOEmail:
-        Boolean(event) &&
-        (!contato?.email || eventoTemEmail(event, contato.email)) &&
-        extras.every((x) => !x.email?.trim() || eventoTemEmail(event, x.email)) &&
-        Boolean(contato?.email || extras.some((x) => x.email?.trim())),
+      temEmail: Boolean(contato?.email),
+      eventoJaTemOEmail: Boolean(contato?.email && event && eventoTemEmail(event, contato.email)),
       cancelado: event?.status === "cancelled" || a.status === "cancelled",
+      // Os convidados do grupo não entram na projeção (`guest` é só guest_email):
+      // se o evento já existe sem algum deles, é publicação pendente, não
+      // "converged" — o grupo pode ter nascido depois do primeiro push.
+      extrasFaltando: emailsDosExtras.some((e) => !event || !eventoTemEmail(event, e)),
     });
     if (decision.kind === "conflict") {
       await conflict(decision.reason!, remote, decision.groups);

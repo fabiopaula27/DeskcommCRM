@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logger } from "@/lib/logger";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 export interface ConvidadoDoGrupo {
@@ -20,65 +21,76 @@ export async function lerConvidadosDoGrupo(
   org: string,
   groupId: string,
 ): Promise<ConvidadoDoGrupo[]> {
-  const out: ConvidadoDoGrupo[] = [];
   try {
-    const { data: grupo } = await db
-      .from("calendar_meeting_groups")
-      .select("primary_appointment_id")
-      .eq("organization_id", org)
-      .eq("id", groupId)
-      .maybeSingle();
-    const principal = (grupo as { primary_appointment_id?: string } | null)?.primary_appointment_id;
+    return await ler(db, org, groupId);
+  } catch (e) {
+    // Lista parcial NUNCA volta: o push seria confirmado sem os convidados e
+    // nada o repararia. Quem chama deixa propagar e o backoff tenta de novo.
+    logger.error("[agenda-grupo] leitura dos convidados falhou", {
+      grupo: groupId,
+      erro: e instanceof Error ? e.message : "desconhecido",
+    });
+    throw e;
+  }
+}
 
-    const { data: linhas } = await db
-      .from("calendar_appointments")
-      .select("id,contact_id")
-      .eq("organization_id", org)
-      .eq("meeting_group_id", groupId);
-    const contactIds = [
-      ...new Set(
-        ((linhas ?? []) as { id: string; contact_id: string | null }[])
-          .filter((l) => l.id !== principal && l.contact_id)
-          .map((l) => l.contact_id as string),
-      ),
-    ];
-    if (contactIds.length) {
-      const { data: contatos } = await db
-        .from("contacts")
-        .select("email,name,display_name,is_anonymized")
-        .eq("organization_id", org)
-        .in("id", contactIds);
-      for (const c of (contatos ?? []) as {
-        email: string | null;
-        name: string | null;
-        display_name: string | null;
-        is_anonymized: boolean | null;
-      }[]) {
-        if (c.is_anonymized) continue;
-        out.push({ email: c.email?.trim() || null, nome: nomeDoContato(c) });
-      }
-    }
+async function ler(db: SupabaseClient, org: string, groupId: string): Promise<ConvidadoDoGrupo[]> {
+  const out: ConvidadoDoGrupo[] = [];
+  const { data: grupo, error: eGrupo } = await db
+    .from("calendar_meeting_groups")
+    .select("primary_appointment_id")
+    .eq("organization_id", org)
+    .eq("id", groupId)
+    .maybeSingle();
+  if (eGrupo) throw new Error(`grupo: ${eGrupo.message}`);
+  const principal = (grupo as { primary_appointment_id?: string } | null)?.primary_appointment_id;
 
-    const { data: membros } = await db
-      .from("calendar_meeting_group_users")
-      .select("user_id")
+  const { data: linhas, error: eLinhas } = await db
+    .from("calendar_appointments")
+    .select("id,contact_id,status")
+    .eq("organization_id", org)
+    .eq("meeting_group_id", groupId);
+  if (eLinhas) throw new Error(`linhas: ${eLinhas.message}`);
+  const contactIds = [
+    ...new Set(
+      ((linhas ?? []) as { id: string; contact_id: string | null; status?: string }[])
+        .filter((l) => l.id !== principal && l.contact_id && l.status !== "cancelled")
+        .map((l) => l.contact_id as string),
+    ),
+  ];
+  if (contactIds.length) {
+    const { data: contatos, error: eContatos } = await db
+      .from("contacts")
+      .select("email,name,display_name,is_anonymized")
       .eq("organization_id", org)
-      .eq("group_id", groupId);
-    for (const m of (membros ?? []) as { user_id: string }[]) {
-      try {
-        const { data } = await db.auth.admin.getUserById(m.user_id);
-        if (!data?.user || data.user.id !== m.user_id) continue;
-        const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
-        const nome = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as
-          | string
-          | undefined;
-        out.push({ email: data.user.email?.trim() || null, nome: nome?.trim() || null });
-      } catch {
-        // um atendente ilegível não derruba o convite dos demais
-      }
+      .in("id", contactIds);
+    if (eContatos) throw new Error(`contatos: ${eContatos.message}`);
+    for (const c of (contatos ?? []) as {
+      email: string | null;
+      name: string | null;
+      display_name: string | null;
+      is_anonymized: boolean | null;
+    }[]) {
+      if (c.is_anonymized) continue;
+      out.push({ email: c.email?.trim() || null, nome: nomeDoContato(c) });
     }
-  } catch {
-    // devolve o que já foi lido
+  }
+
+  const { data: membros, error: eMembros } = await db
+    .from("calendar_meeting_group_users")
+    .select("user_id")
+    .eq("organization_id", org)
+    .eq("group_id", groupId);
+  if (eMembros) throw new Error(`atendentes: ${eMembros.message}`);
+  for (const m of (membros ?? []) as { user_id: string }[]) {
+    const { data, error } = await db.auth.admin.getUserById(m.user_id);
+    if (error) throw new Error(`usuário: ${error.message}`);
+    if (!data?.user || data.user.id !== m.user_id) continue;
+    const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+    const nome = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as
+      | string
+      | undefined;
+    out.push({ email: data.user.email?.trim() || null, nome: nome?.trim() || null });
   }
   return out;
 }

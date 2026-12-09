@@ -209,8 +209,20 @@ export function compare(base: Base | null, local: Projection, remote: Projection
  */
 export function comConviteDaFicha(
   decision: Comparison,
-  ficha: { temEmail: boolean; eventoJaTemOEmail: boolean; cancelado: boolean },
+  ficha: {
+    temEmail: boolean;
+    eventoJaTemOEmail: boolean;
+    cancelado: boolean;
+    /** Reunião em grupo: falta no evento algum convidado do grupo. */
+    extrasFaltando?: boolean;
+  },
 ): Comparison {
+  if (ficha.extrasFaltando && !ficha.cancelado) {
+    if (decision.kind === "converged")
+      return { ...decision, kind: "publish", groups: ["guest"] };
+    if (decision.kind === "publish" && !decision.groups.includes("guest"))
+      return { ...decision, groups: [...decision.groups, "guest"] };
+  }
   if (decision.kind !== "publish") return decision;
   if (!ficha.temEmail || ficha.eventoJaTemOEmail || ficha.cancelado) return decision;
   if (decision.groups.includes("guest")) return decision;

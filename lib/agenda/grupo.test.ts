@@ -44,4 +44,31 @@ describe("lerConvidadosDoGrupo", () => {
     for (const t of ["calendar_meeting_groups", "calendar_appointments", "contacts", "calendar_meeting_group_users"])
       expect(filtros[t]).toContain("organization_id=org1");
   });
+
+  it("erro de leitura propaga (nunca devolve lista parcial)", async () => {
+    const db = {
+      from: () => {
+        const q: Record<string, unknown> = {};
+        q.select = () => q;
+        q.eq = () => q;
+        q.maybeSingle = async () => ({ data: null, error: { message: "boom" } });
+        return q;
+      },
+    } as never;
+    await expect(lerConvidadosDoGrupo(db, "org1", "g1")).rejects.toThrow(/grupo/);
+  });
+
+  it("linha extra cancelada não convida o contato", async () => {
+    const filtros: Record<string, string[]> = {};
+    const db = mock(
+      {
+        calendar_meeting_groups: [{ primary_appointment_id: "p" }],
+        calendar_appointments: [{ id: "e", contact_id: "c1", status: "cancelled" }],
+        contacts: [],
+        calendar_meeting_group_users: [],
+      },
+      filtros,
+    );
+    expect(await lerConvidadosDoGrupo(db, "org1", "g1")).toEqual([]);
+  });
 });
