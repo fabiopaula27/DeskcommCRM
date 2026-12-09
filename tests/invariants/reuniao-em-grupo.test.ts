@@ -40,14 +40,14 @@ async function contato(org = A.org) {
   await pool.query("insert into contacts(id,organization_id,display_name) values($1,$2,'Contato fictício')", [id, org]);
   return id;
 }
-async function principal(org = A.org, owner = A.manager) {
+async function principal(org = A.org, owner = A.manager, local = "in_person") {
   const c = await contato(org);
   slot += 1;
   const start = new Date(Date.UTC(2031, 0, 1, 8 + slot)).toISOString();
   const end = new Date(Date.UTC(2031, 0, 1, 8 + slot, 30)).toISOString();
   const { rows } = await pool.query(
-    "insert into calendar_appointments(organization_id,title,starts_at,ends_at,status,owner_user_id,contact_id,notes) values($1,'Reunião fictícia',$2,$3,'confirmed',$4,$5,'obs') returning id",
-    [org, start, end, owner, c],
+    "insert into calendar_appointments(organization_id,title,starts_at,ends_at,status,owner_user_id,contact_id,notes,location_kind) values($1,'Reunião fictícia',$2,$3,'confirmed',$4,$5,'obs',$6) returning id",
+    [org, start, end, owner, c, local],
   );
   return { id: rows[0].id as string, contact: c };
 }
@@ -84,6 +84,36 @@ describe("reunião em grupo", () => {
     expect(cand.rows.map((x) => x.id)).toEqual([p.id]);
     const users = await pool.query("select user_id from calendar_meeting_group_users where group_id=$1", [r.group_id]);
     expect(users.rows.map((u) => u.user_id)).toEqual([A.agent]);
+  });
+
+  it("Meet: extra não fica 'pending'; herda o link quando a principal fica pronta", async () => {
+    const p = await principal(A.org, A.manager, "google_meet");
+    const { rows } = await criar(A.org, A.manager, p.id, [await contato()], []);
+    const g = rows[0].r.group_id as string;
+    const extra = async () =>
+      (await pool.query(
+        "select meeting_state,meeting_url,meeting_request_id,meeting_next_attempt_at from calendar_appointments where meeting_group_id=$1 and google_publish_disabled",
+        [g],
+      )).rows[0];
+    expect((await pool.query("select meeting_state from calendar_appointments where id=$1", [p.id])).rows[0].meeting_state).toBe("pending");
+    expect(await extra()).toMatchObject({ meeting_state: "not_requested", meeting_url: null, meeting_request_id: null, meeting_next_attempt_at: null });
+    // edição comum da extra não a joga no pipeline do Meet
+    await pool.query("update calendar_appointments set notes='x' where meeting_group_id=$1 and google_publish_disabled", [g]);
+    expect((await extra()).meeting_state).toBe("not_requested");
+    await pool.query(
+      "update calendar_appointments set meeting_state='ready',meeting_url='https://meet.google.com/abc-defg-hij',meeting_ready_at=now() where id=$1",
+      [p.id],
+    );
+    expect(await extra()).toMatchObject({ meeting_state: "ready", meeting_url: "https://meet.google.com/abc-defg-hij" });
+  });
+
+  it("apagar a principal apaga as extras do grupo", async () => {
+    const p = await principal();
+    const { rows } = await criar(A.org, A.manager, p.id, [await contato(), await contato()], []);
+    const ids = rows[0].r.appointment_ids as string[];
+    await pool.query("delete from calendar_appointments where id=$1", [p.id]);
+    const sobra = await pool.query("select id from calendar_appointments where id = any($1::uuid[])", [ids]);
+    expect(sobra.rows).toEqual([]);
   });
 
   it("recusa contato repetido", async () => {

@@ -74629,5 +74629,81 @@ $$;
 revoke execute on function public.fn_calendar_meeting_group_create(uuid,uuid,uuid,uuid[],uuid[]) from public, anon, authenticated;
 grant execute on function public.fn_calendar_meeting_group_create(uuid,uuid,uuid,uuid[],uuid[]) to service_role;
 
+comment on column public.calendar_appointments.needs_google_push is
+  'Derivada: a linha ainda não foi ao Google, ou mudou depois da última ida — e nunca para linha extra de reunião em grupo (`google_publish_disabled`). Existe porque o PostgREST não compara coluna com coluna — o filtro do worker de push é `.eq("needs_google_push", true)`.';
+
+-- 10 · Meet do grupo: a linha extra NÃO pede reunião própria (o worker do
+-- Google nunca a vê); ela HERDA a da principal. Roda depois de
+-- `trg_zz_meet_stamp` (ordem alfabética dos BEFORE) e desfaz o `pending` que
+-- ele carimbaria. Estado da principal pending/not_requested → extra
+-- `not_requested`; ready/failed/cancelled → copiado, com o link.
+create or replace function public.fn_meeting_group_meet_inherit()
+returns trigger language plpgsql security definer set search_path=public, pg_temp as $$
+declare p public.calendar_appointments;
+begin
+  if new.meeting_group_id is null or not new.google_publish_disabled
+     or new.status='cancelled' or new.location_kind<>'google_meet' then
+    return new;
+  end if;
+  select a.* into p from public.calendar_meeting_groups g
+    join public.calendar_appointments a on a.organization_id=g.organization_id and a.id=g.primary_appointment_id
+   where g.organization_id=new.organization_id and g.id=new.meeting_group_id;
+  if not found or p.location_kind<>'google_meet' or p.meeting_state in ('pending','not_requested') then
+    new.meeting_state:='not_requested';
+    new.meeting_url:=null;
+    new.meeting_ready_at:=null;
+  else
+    new.meeting_state:=p.meeting_state;
+    new.meeting_url:=p.meeting_url;
+    new.meeting_ready_at:=p.meeting_ready_at;
+  end if;
+  new.meeting_request_id:=null;
+  new.meeting_next_attempt_at:=null;
+  new.meeting_requested_at:=null;
+  new.meeting_attempts:=0;
+  new.meeting_last_error:=null;
+  return new;
+end;$$;
+revoke all on function public.fn_meeting_group_meet_inherit() from public, anon, authenticated;
+drop trigger if exists trg_zzz_meeting_group_meet_inherit on public.calendar_appointments;
+create trigger trg_zzz_meeting_group_meet_inherit before insert or update on public.calendar_appointments
+  for each row execute function public.fn_meeting_group_meet_inherit();
+
+-- Quando o Meet da principal muda, as extras são tocadas e o gatilho acima
+-- recopia. Sem HTTP: só UPDATE. A extra não dispara de volta (não é principal).
+create or replace function public.fn_meeting_group_meet_propagate()
+returns trigger language plpgsql security definer set search_path=public, pg_temp as $$
+begin
+  if new.meeting_group_id is null or new.google_publish_disabled then return new; end if;
+  if row(new.meeting_state,new.meeting_url,new.location_kind) is not distinct from row(old.meeting_state,old.meeting_url,old.location_kind) then
+    return new;
+  end if;
+  update public.calendar_appointments e set meeting_url=new.meeting_url
+   where e.organization_id=new.organization_id and e.meeting_group_id=new.meeting_group_id
+     and e.google_publish_disabled and e.id<>new.id;
+  return new;
+end;$$;
+revoke all on function public.fn_meeting_group_meet_propagate() from public, anon, authenticated;
+drop trigger if exists trg_meeting_group_meet_propagate on public.calendar_appointments;
+create trigger trg_meeting_group_meet_propagate after update on public.calendar_appointments
+  for each row execute function public.fn_meeting_group_meet_propagate();
+
+-- 11 · apagar a principal apaga as extras do grupo (senão sobrariam linhas
+-- soltas, fora do Google e fora da guarda de exclusividade).
+create or replace function public.fn_meeting_group_delete_extras()
+returns trigger language plpgsql security definer set search_path=public, pg_temp as $$
+begin
+  if old.meeting_group_id is not null and not old.google_publish_disabled then
+    delete from public.calendar_appointments e
+     where e.organization_id=old.organization_id and e.meeting_group_id=old.meeting_group_id
+       and e.google_publish_disabled and e.id<>old.id;
+  end if;
+  return old;
+end;$$;
+revoke all on function public.fn_meeting_group_delete_extras() from public, anon, authenticated;
+drop trigger if exists trg_meeting_group_delete_extras on public.calendar_appointments;
+create trigger trg_meeting_group_delete_extras before delete on public.calendar_appointments
+  for each row execute function public.fn_meeting_group_delete_extras();
+
 notify pgrst, 'reload schema';
 -- ---- fim reunião em grupo (migration 9120) ----
