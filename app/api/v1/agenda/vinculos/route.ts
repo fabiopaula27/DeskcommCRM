@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const db = await createClient();
   let contacts = db
     .from("contacts")
-    .select("id,name,display_name,phone_number")
+    .select("id,name,display_name,phone_number,email")
     .eq("organization_id", auth.org.orgId)
     .eq("is_anonymized", false)
     .order("display_name", { nullsFirst: false })
@@ -48,7 +48,12 @@ export async function GET(req: Request) {
     return fail("internal_error", "Não foi possível carregar as conversas.", 500, { requestId });
   return ok(
     {
-      contacts: result.data.map((contato) => ({ id: contato.id, name: rotuloDoContato(contato) })),
+      contacts: result.data.map((contato) => ({
+        id: contato.id,
+        name: rotuloDoContato(contato),
+        // Só a tela de participantes lê: avisa quem não receberá o convite.
+        email: contato.email ?? null,
+      })),
       conversations: conversations.data,
     },
     { requestId },

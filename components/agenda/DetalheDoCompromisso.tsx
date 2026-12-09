@@ -11,9 +11,16 @@ import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { rotuloDoLocal } from "@/lib/agenda/locais";
+import { usePessoasDaAgenda } from "@/hooks/agenda/usePessoasDaAgenda";
 
 type Detalhe = {
   meeting?: MeetingDetail | null;
+  /** Reunião em grupo: quem participa. `null` num compromisso comum. */
+  group?: {
+    group_id: string;
+    contacts: Array<{ id: string; name: string; principal: boolean }>;
+    team_user_ids: string[];
+  } | null;
   google_sync?: SyncDetail;
   id: string;
   title: string;
@@ -77,6 +84,9 @@ export function DetalheDoCompromisso({
       (await apiClient.get<{ data: Detalhe }>(`/api/v1/agenda/agendamentos/${id}`)).data,
   });
   const a = query.data;
+  const { data: pessoas = [] } = usePessoasDaAgenda();
+  const nomeDaPessoa = (uid: string) =>
+    pessoas.find((p) => p.id === uid)?.nome ?? t("Membro da equipe");
   const formatoDeData =
     a &&
     new Intl.DateTimeFormat(tagDoIdioma, {
@@ -150,6 +160,7 @@ export function DetalheDoCompromisso({
             id={a.id}
             revision={a.google_sync?.revision ?? String(a.revision)}
             meeting={a.meeting}
+            nomesDosContatos={Object.fromEntries((a.group?.contacts ?? []).map((c) => [c.id, c.name]))}
             onSaved={() => void query.refetch()}
           />
         )}
@@ -169,6 +180,27 @@ export function DetalheDoCompromisso({
               <p data-testid="compromisso-local">
                 {rotuloDoLocal(a.location_kind, a.location_details)}
               </p>
+            ) : null}
+            {a.group ? (
+              <div data-testid="compromisso-participantes">
+                <p className="text-sm text-text-muted">{t("Participantes")}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {a.group.contacts.map((c) => (
+                    <li key={c.id}>
+                      {c.name}
+                      {c.principal ? (
+                        <span className="ml-1 text-xs text-text-muted">({t("principal")})</span>
+                      ) : null}
+                    </li>
+                  ))}
+                  {a.group.team_user_ids.map((uid) => (
+                    <li key={uid}>
+                      {nomeDaPessoa(uid)}{" "}
+                      <span className="text-xs text-text-muted">({t("equipe")})</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {a.description?.trim() ? (
               <p data-testid="compromisso-observacao" className="whitespace-pre-wrap">

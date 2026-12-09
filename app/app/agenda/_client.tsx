@@ -14,6 +14,10 @@ import * as React from "react";
 
 import { AvisoDaConexaoGoogle } from "./_components/AvisoDaConexaoGoogle";
 import { CartaoDaConexaoGoogle } from "./_components/CartaoDaConexaoGoogle";
+import {
+  ParticipantesDoGrupo,
+  type ParticipantesDoGrupoValor,
+} from "./_components/ParticipantesDoGrupo";
 
 import { AgendaInterativa } from "@/components/agenda/AgendaInterativa";
 import { ReservasColetivas } from "@/components/agenda/ReservasColetivas";
@@ -224,6 +228,10 @@ export function AgendaClient({
    * na primeira vez que alguém mudar uma delas.
    */
   const [tituloLivre, setTituloLivre] = React.useState("");
+  const [participantes, setParticipantes] = React.useState<ParticipantesDoGrupoValor>({
+    contatos: [],
+    usuarios: [],
+  });
   const marcar = useMarcarAgendamento();
   const remarcar = useRemarcarAgendamento();
   const cancelar = useCancelarAgendamento();
@@ -955,6 +963,19 @@ export function AgendaClient({
                     )}
               </p>
             </div>
+            {!remarcandoId && !tipo?.servico ? (
+              <ParticipantesDoGrupo
+                value={participantes}
+                onChange={setParticipantes}
+                principalId={contactId}
+                equipe={pessoas.map((p) => ({ id: p.id, nome: p.nome }))}
+              />
+            ) : null}
+            {!remarcandoId && tipo?.servico ? (
+              <p className="text-xs text-text-muted lg:col-span-2" data-testid="participantes-indisponivel">
+                {t("Reunião em grupo não está disponível para serviços com agenda publicada.")}
+              </p>
+            ) : null}
             {!remarcandoId ? (
               <>
                 <EnderecoDaMarcacao value={endereco} onChange={setEnderecoEditado} />
@@ -1109,12 +1130,24 @@ export function AgendaClient({
                       // a rota exige `min(1)` e string vazia seria 422 — a
                       // tela estaria recusando o caminho de sempre.
                       title: tituloLivre.trim() || undefined,
+                      // REUNIÃO EM GRUPO: vazio fica FORA do corpo (a rota trata
+                      // lista vazia como agendamento comum), e serviço nunca
+                      // leva — a rota recusa grupo ali.
+                      extra_contact_ids:
+                        !tipo.servico && participantes.contatos.length
+                          ? participantes.contatos.map((c) => c.id)
+                          : undefined,
+                      team_user_ids:
+                        !tipo.servico && participantes.usuarios.length
+                          ? participantes.usuarios.map((u) => u.id)
+                          : undefined,
                     })
                     .then((r) => {
                       setEmailConvidado("");
                       setEnderecoEditado(null);
                       setObservacao("");
                       setTituloLivre("");
+                      setParticipantes({ contatos: [], usuarios: [] });
                       // Guardado para o fechamento saber para onde levar a grade.
                       setMarcadoEm(instante);
                       return r;

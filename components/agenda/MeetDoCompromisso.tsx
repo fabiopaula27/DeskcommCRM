@@ -32,13 +32,18 @@ export function MeetDoCompromisso({
   revision,
   meeting,
   onSaved,
+  nomesDosContatos = {},
 }: {
   id: string;
   revision: string;
   meeting: MeetingDetail;
   onSaved: () => void;
+  /** Reunião em grupo: id do contato -> nome, para citar quem ficou sem o link. */
+  nomesDosContatos?: Record<string, string>;
 }) {
   const t = useT();
+  const [semConversa, setSemConversa] = useState<string[]>([]);
+  const [falhouNoGrupo, setFalhouNoGrupo] = useState<string[]>([]);
   const [destination, setDestination] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -63,7 +68,13 @@ export function MeetDoCompromisso({
         request_id: meeting.request_id,
         ...(kind === "retry" ? {} : { conversation_id: sendTo }),
       }),
-    onSuccess: onSaved,
+    onSuccess: (r) => {
+      const d = (r as { data?: { meet_delivery_skipped?: string[]; meet_delivery_failed?: string[] } } | undefined)?.data;
+      const nome = (cid: string) => nomesDosContatos[cid] ?? t("Participante");
+      setSemConversa((d?.meet_delivery_skipped ?? []).map(nome));
+      setFalhouNoGrupo((d?.meet_delivery_failed ?? []).map(nome));
+      onSaved();
+    },
     onError: (e) => {
       showApiError(e);
       onSaved();
@@ -139,6 +150,16 @@ export function MeetDoCompromisso({
             </p>
           )}
         </div>
+      )}
+      {semConversa.length > 0 && (
+        <p role="status" className="text-sm" data-testid="meet-grupo-sem-conversa">
+          {t("Sem conversa aberta para enviar o link a:")} {semConversa.join(", ")}
+        </p>
+      )}
+      {falhouNoGrupo.length > 0 && (
+        <p role="alert" className="text-sm" data-testid="meet-grupo-falhou">
+          {t("Não foi possível autorizar o envio a:")} {falhouNoGrupo.join(", ")}
+        </p>
       )}
       {meeting.error && (
         <p role="alert" className="text-sm">

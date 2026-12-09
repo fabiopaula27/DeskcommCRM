@@ -34,6 +34,10 @@ export interface NovoAgendamento {
    * Google quando existe. Vazio ou ausente não convida outra pessoa.
    */
   guest_email?: string;
+  /** Reunião em grupo: contatos extras (máx. 20; nunca o principal). */
+  extra_contact_ids?: string[];
+  /** Reunião em grupo: usuários da equipe convidados (máx. 20). */
+  team_user_ids?: string[];
 }
 
 /**

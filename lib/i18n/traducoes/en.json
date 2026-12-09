@@ -9669,5 +9669,16 @@
   "Aguardando leitura do QR": "Waiting for QR scan",
   "Iniciando": "Starting",
   "Este número já está conectado em outra conexão.": "This number is already connected in another connection.",
-  "Não foi possível desconectar.": "Could not disconnect."
+  "Não foi possível desconectar.": "Could not disconnect.",
+  "Participantes": "Participants",
+  "Cada participante recebe o convite e fica na reunião. Só o contato principal tem o horário reservado na agenda do atendente.": "Each participant gets the invitation and joins the meeting. Only the main contact has the slot reserved on the attendant's calendar.",
+  "Usuário da equipe": "Team member",
+  "equipe": "team",
+  "sem e-mail — não receberá convite": "no email — will not receive the invitation",
+  "Nenhum membro da equipe disponível.": "No team members available.",
+  "Reunião em grupo não está disponível para serviços com agenda publicada.": "Group meetings are not available for services with a published schedule.",
+  "principal": "main",
+  "Participante": "Participant",
+  "Sem conversa aberta para enviar o link a:": "No open conversation to send the link to:",
+  "Não foi possível autorizar o envio a:": "Could not authorize delivery to:"
 }
