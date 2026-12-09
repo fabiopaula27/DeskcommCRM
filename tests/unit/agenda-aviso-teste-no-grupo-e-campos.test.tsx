@@ -37,6 +37,8 @@ vi.mock("@/hooks/agenda/useAvisoDeAgendamento", () => ({
   }),
   useSalvarAvisoDeAgendamento: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useTestarAvisoDeAgendamento: () => ({ mutateAsync: testar, isPending: false, data: resultado.atual }),
+  useSalvarAvisoAoAtendente: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTestarAvisoAoAtendente: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { AvisoDeAgendamento } from "@/app/app/agenda/avisos/_components/AvisoDeAgendamento";
@@ -62,6 +64,7 @@ function estado(config: Partial<NonNullable<EstadoDaTelaDoAvisoDeAgendamento["co
     conexoes: [{ id: CONEXAO, nome: "Agenda", status: "WORKING", aceitaMensagemLivre: true }],
     entregas: [],
     fuso: "America/Sao_Paulo",
+    atendente: { enabled: false, template: null },
   } as EstadoDaTelaDoAvisoDeAgendamento;
 }
 
@@ -87,7 +90,7 @@ describe("'Enviar teste' diz para onde foi", () => {
     resultado.atual = r;
     montar();
 
-    fireEvent.click(screen.getByRole("button", { name: /Enviar teste/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Enviar teste/ })[0]!);
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Aviso de teste enviado ao número e ao grupo. Confira o WhatsApp."),
     );
@@ -104,7 +107,7 @@ describe("'Enviar teste' diz para onde foi", () => {
     } satisfies ResultadoDoTesteDeAgendamento);
     montar();
 
-    fireEvent.click(screen.getByRole("button", { name: /Enviar teste/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Enviar teste/ })[0]!);
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Aviso de teste enviado. Confira o WhatsApp desse número."),
     );
@@ -124,7 +127,7 @@ describe("'Enviar teste' diz para onde foi", () => {
     resultado.atual = r;
     montar();
 
-    fireEvent.click(screen.getByRole("button", { name: /Enviar teste/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Enviar teste/ })[0]!);
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Aviso de teste enviado ao grupo. Confira o WhatsApp."),
     );
@@ -144,7 +147,7 @@ describe("o número sem +55 ganha um aviso que não bloqueia", () => {
   it("número de outro país mostra a pergunta e o Salvar continua livre", () => {
     montar(estado({ telefone: "+15551234567" }));
     expect(screen.getByTestId("telefone-fora-do-brasil").textContent).toContain("Ele é de fora do Brasil?");
-    expect(screen.getByRole("button", { name: "Salvar" })).not.toHaveProperty("disabled", true);
+    expect(screen.getAllByRole("button", { name: "Salvar" })[0]!).not.toHaveProperty("disabled", true);
   });
 
   it("controle: número com +55 não mostra a pergunta", () => {
@@ -186,5 +189,16 @@ describe("o botão 'Receber avisos' travado diz o que falta", () => {
   it("controle: com conexão e número, nada aparece", () => {
     montar();
     expect(screen.queryByTestId("o-que-falta-para-ligar")).toBeNull();
+  });
+});
+
+describe("bloco 'Aviso de mensagem atendente'", () => {
+  it("aparece com o título, o interruptor e os marcadores", () => {
+    montar();
+    expect(screen.getByText("Aviso de mensagem atendente")).toBeTruthy();
+    expect(screen.getByLabelText("Avisar os atendentes da reunião no WhatsApp")).toBeTruthy();
+    expect(screen.getByTestId("marcadores-do-atendente").textContent).toContain(
+      "{atendente} {cliente} {participantes} {servico} {data} {hora} {acao}",
+    );
   });
 });

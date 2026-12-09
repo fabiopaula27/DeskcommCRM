@@ -733,6 +733,11 @@ export const AUDIT_ACTIONS = [
   "agenda.aviso_whatsapp_falhou",
   "agenda.aviso_whatsapp_configurado",
   "agenda.aviso_whatsapp_teste",
+  // Aviso de mensagem atendente (reunião em grupo): envio, falha, configuração e teste.
+  "agenda.aviso_atendente_enviado",
+  "agenda.aviso_atendente_falhou",
+  "agenda.aviso_atendente_configurado",
+  "agenda.aviso_atendente_teste",
   // A rodada que AVISOU alguém do próprio compromisso. Mensagem que saiu para o
   // telefone de um cliente é efeito, e efeito audita — mas só a rodada que
   // enviou: a que varreu e não achou ninguém a avisar não é mutação.

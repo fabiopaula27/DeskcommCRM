@@ -72,20 +72,43 @@ export interface EstadoDaTelaDoAvisoDeAgendamento {
   entregas: EntregaDeAgendamentoNaTela[];
   /** `organizations.timezone` — o relógio do resumo das 7h. */
   fuso: string;
+  /** O bloco "Aviso de mensagem atendente" (migration 9120). Sem linha, desligado. */
+  atendente: AvisoAoAtendenteNaTela;
+}
+
+export interface AvisoAoAtendenteNaTela {
+  enabled: boolean;
+  /** `null` = o texto padrão. */
+  template: string | null;
 }
 
 export async function lerEstadoDaTelaDoAvisoDeAgendamento(
   db: SupabaseClient,
   organizationId: string,
 ): Promise<EstadoDaTelaDoAvisoDeAgendamento> {
-  const [config, avisoDeCaso, conexoes, entregas, fuso] = await Promise.all([
+  const [config, avisoDeCaso, conexoes, entregas, fuso, atendente] = await Promise.all([
     lerConfig(db, organizationId),
     lerAvisoDeCaso(db, organizationId),
     lerConexoes(db, organizationId),
     lerEntregas(db, organizationId),
     lerFuso(db, organizationId),
+    lerAtendente(db, organizationId),
   ]);
-  return { config, aviso_de_caso: avisoDeCaso, conexoes, entregas, fuso };
+  return { config, aviso_de_caso: avisoDeCaso, conexoes, entregas, fuso, atendente };
+}
+
+async function lerAtendente(db: SupabaseClient, orgId: string): Promise<AvisoAoAtendenteNaTela> {
+  const { data, error } = await db
+    .from("config_aviso_de_agendamento")
+    .select("atendente_enabled, atendente_template")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (error) {
+    logger.warn("[aviso-de-agendamento] aviso ao atendente não lido", { organizationId: orgId, causa: error.message });
+    return { enabled: false, template: null };
+  }
+  const linha = data as { atendente_enabled?: boolean | null; atendente_template?: string | null } | null;
+  return { enabled: Boolean(linha?.atendente_enabled), template: linha?.atendente_template ?? null };
 }
 
 async function lerConfig(db: SupabaseClient, orgId: string): Promise<ConfigDoAvisoDeAgendamentoNaTela | null> {

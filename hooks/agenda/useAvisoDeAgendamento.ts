@@ -97,3 +97,31 @@ export function useTestarAvisoDeAgendamento() {
     },
   });
 }
+
+/** O bloco "Aviso de mensagem atendente": só as duas colunas, pelo MESMO PUT. */
+export function useSalvarAvisoAoAtendente() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (entrada: { atendente_enabled: boolean; atendente_template: string | null }) =>
+      apiClient
+        .put<{ data: EstadoDaTelaDoAvisoDeAgendamento }>("/api/v1/agenda/aviso", entrada)
+        .then((r) => r.data),
+    onSuccess: (estado) => {
+      qc.setQueryData(CHAVE_DO_AVISO_DE_AGENDAMENTO, estado);
+    },
+  });
+}
+
+/** "Enviar teste" do aviso ao atendente — vai ao WhatsApp de quem clicou. */
+export function useTestarAvisoAoAtendente() {
+  return useMutation({
+    mutationFn: () =>
+      apiClient
+        .post<{ data: Omit<ResultadoDoTesteDeAgendamento, "grupo"> }>(
+          "/api/v1/agenda/aviso/atendente/teste",
+          {},
+          { timeoutMs: 45_000 },
+        )
+        .then((r) => r.data),
+  });
+}

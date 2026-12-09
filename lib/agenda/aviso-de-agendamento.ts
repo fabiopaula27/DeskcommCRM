@@ -221,12 +221,29 @@ export interface AvisoDeAgendamentoDeps {
   origemDoDreno: () => "worker" | "request";
   /** Fire-and-forget: auditar nunca pode segurar o aviso. */
   audita: (entrada: {
-    action: "agenda.aviso_whatsapp_enviado" | "agenda.aviso_whatsapp_falhou";
+    action: AcaoDeAuditoriaDoAviso;
     organizationId: string;
     resourceId: string;
     metadata: Record<string, unknown>;
   }) => void;
 }
+
+/** As ações de auditoria do envio: as do aviso ao dono e as do aviso ao atendente. */
+export type AcaoDeAuditoriaDoAviso =
+  | "agenda.aviso_whatsapp_enviado"
+  | "agenda.aviso_whatsapp_falhou"
+  | "agenda.aviso_atendente_enviado"
+  | "agenda.aviso_atendente_falhou";
+
+/** O que `entregaDoAviso` precisa: o envio e o registro da entrega, nada do agendamento. */
+export type DepsDaEntregaDoAviso = Pick<AvisoDeAgendamentoDeps, "transporte" | "pacing" | "audita"> & {
+  db: Pick<AvisoDeAgendamentoDb, "carregaCanal" | "atualizaEntrega" | "destinoEhDaPropriaOrganizacao">;
+};
+
+const ACOES_DO_AVISO_AO_DONO = {
+  enviado: "agenda.aviso_whatsapp_enviado",
+  falhou: "agenda.aviso_whatsapp_falhou",
+} as const satisfies { enviado: AcaoDeAuditoriaDoAviso; falhou: AcaoDeAuditoriaDoAviso };
 
 export interface DesfechoDoAvisoDeAgendamento {
   /** NUNCA `error` — ver o cabeçalho. */
@@ -593,7 +610,7 @@ function criaCacheDeNomes(db: AvisoDeAgendamentoDb, orgId: string) {
  * uma instalação sem domínio ainda consegue avisar o dono.
  */
 async function entrega_(
-  deps: Omit<AvisoDeAgendamentoDeps, "origemDoDreno">,
+  deps: DepsDaEntregaDoAviso,
   ctx: {
     orgId: string;
     channelSessionId: string;
@@ -601,9 +618,18 @@ async function entrega_(
     entrega: EntregaDeAgendamento;
     agora: Date;
     body: string;
+    acoes?: { enviado: AcaoDeAuditoriaDoAviso; falhou: AcaoDeAuditoriaDoAviso };
   },
 ): Promise<DesfechoDoAvisoDeAgendamento> {
   const { orgId, channelSessionId, destino, entrega, agora, body } = ctx;
+  const acoes = ctx.acoes ?? ACOES_DO_AVISO_AO_DONO;
+  const condena = (
+    d: Pick<AvisoDeAgendamentoDeps, "db" | "audita"> | DepsDaEntregaDoAviso,
+    o: string,
+    e: EntregaDeAgendamento,
+    codigo: ErroDaEntregaDeAviso,
+    quando: Date,
+  ) => condenaCom(d, o, e, codigo, quando, "falhou", acoes.falhou);
   const tentativas = entrega.tentativas + 1;
 
   const canal: CanalDoAviso | null = await deps.db.carregaCanal(orgId, channelSessionId);
@@ -678,7 +704,7 @@ async function entrega_(
     });
   }
   deps.audita({
-    action: "agenda.aviso_whatsapp_enviado",
+    action: acoes.enviado,
     organizationId: orgId,
     resourceId: entrega.appointment_id ?? entrega.id,
     metadata: { entrega_id: entrega.id, evento: entrega.evento, alvo: entrega.alvo, canal: channelSessionId, tentativas },
@@ -686,14 +712,29 @@ async function entrega_(
   return { status: "ok", detail: `enviado canal=${channelSessionId} tentativas=${tentativas}` };
 }
 
+/** O envio de UMA entrega já reivindicada — exportado para o aviso ao atendente (`./aviso-ao-atendente.ts`). */
+export const entregaDoAviso = entrega_;
+
 /** A falha DEFINITIVA: grava o desfecho e audita. `skipped`, nunca `error`. */
-async function condena(
-  deps: Pick<AvisoDeAgendamentoDeps, "db" | "audita">,
+function condena(
+  deps: Pick<AvisoDeAgendamentoDeps, "audita"> & { db: Pick<AvisoDeAgendamentoDb, "atualizaEntrega"> },
   orgId: string,
   entrega: EntregaDeAgendamento,
   codigo: ErroDaEntregaDeAviso,
   agora: Date,
   status: "falhou" | "cancelado" = "falhou",
+): Promise<DesfechoDoAvisoDeAgendamento> {
+  return condenaCom(deps, orgId, entrega, codigo, agora, status, ACOES_DO_AVISO_AO_DONO.falhou);
+}
+
+export async function condenaCom(
+  deps: Pick<AvisoDeAgendamentoDeps, "audita"> & { db: Pick<AvisoDeAgendamentoDb, "atualizaEntrega"> },
+  orgId: string,
+  entrega: EntregaDeAgendamento,
+  codigo: ErroDaEntregaDeAviso,
+  agora: Date,
+  status: "falhou" | "cancelado",
+  acao: AcaoDeAuditoriaDoAviso,
 ): Promise<DesfechoDoAvisoDeAgendamento> {
   await deps.db.atualizaEntrega(orgId, entrega.id, {
     status,
@@ -701,7 +742,7 @@ async function condena(
     erro_codigo: codigo,
   });
   deps.audita({
-    action: "agenda.aviso_whatsapp_falhou",
+    action: acao,
     organizationId: orgId,
     resourceId: entrega.appointment_id ?? entrega.id,
     // NUNCA o número inteiro, NUNCA o corpo: `api_audit_log` é append-only.
@@ -908,6 +949,9 @@ export function createSupabaseAvisoDeAgendamentoDb(
         .select("id")
         .eq("organization_id", orgId)
         .eq("appointment_id", appointmentId)
+        // O aviso ao atendente (`tipo = 'atendente'`) também sai para um
+        // `numero`: sem este filtro, ele contaria como "o dono já soube".
+        .eq("tipo", "aviso")
         .eq("alvo", alvo)
         .in("status", ["enviado", "no_resumo"])
         .limit(1);

@@ -14,6 +14,11 @@
  * - **`numero_de_cliente` é uma pergunta.** A tela mostra a consequência e
  *   reenvia com `confirma_contato: true`.
  *
+ * O PUT tem DUAS formas. A segunda é o bloco "Aviso de mensagem atendente"
+ * (`{ atendente_enabled, atendente_template }`, só isso): salva só as duas
+ * colunas, sem passar pelo RPC — elas não mudam destino, conexão nem número,
+ * que são o que o RPC guarda. Papel (`admin`) e MFA vêm de `requireRole`.
+ *
  * O PUT limpa o memo do corte de número interno
  * (`lib/escalacao/numero-interno-de-aviso.ts`): o número novo passa a ser
  * interno nesta mesma instância na hora, não depois de 30 s.
@@ -22,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { TAMANHO_MAXIMO_DO_TEMPLATE } from "@/lib/agenda/texto-do-aviso-ao-atendente";
 import { confereGrupoDaConexao } from "@/lib/agenda/grupo-do-aviso-de-agendamento";
 import { lerEstadoDaTelaDoAvisoDeAgendamento } from "@/lib/agenda/tela-do-aviso-de-agendamento";
 import { ok, fail } from "@/lib/api/wrappers";
@@ -69,6 +75,14 @@ const corpo = z
   .refine((d) => d.usa_numero_do_aviso_de_caso || (!!d.channel_session_id && !!d.telefone), {
     message: "channel_session_id e telefone são obrigatórios sem o número do aviso de caso",
   });
+
+/** O bloco "Aviso de mensagem atendente": as duas colunas e nada mais. */
+const corpoDoAtendente = z
+  .object({
+    atendente_enabled: z.boolean(),
+    atendente_template: z.string().max(TAMANHO_MAXIMO_DO_TEMPLATE).nullable(),
+  })
+  .strict();
 
 /** O que cada exceção do RPC vira no wire. Os nomes são contrato da 0753. */
 const RECUSAS_DO_RPC = {
@@ -141,6 +155,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
     bruto = await req.json();
   } catch {
     return fail("invalid_request", t("Body inválido."), 400, { requestId });
+  }
+  const doAtendente = corpoDoAtendente.safeParse(bruto);
+  if (doAtendente.success) {
+    return await salvarAvisoAoAtendente(authz.org.orgId, authz.user.id, doAtendente.data, requestId, t);
   }
   const parsed = corpo.safeParse(bruto);
   if (!parsed.success) {
@@ -230,4 +248,46 @@ export async function PUT(req: NextRequest): Promise<Response> {
   });
 
   return ok(await lerEstadoDaTelaDoAvisoDeAgendamento(db, authz.org.orgId), { requestId });
+}
+
+/**
+ * Salva o bloco do atendente. ⚠️ Service role: a organização vem da SESSÃO
+ * (`requireRole`) e toda escrita filtra `organization_id`. Sem linha de
+ * configuração ainda, ela nasce com os padrões da tabela (aviso ao dono
+ * desligado, "usar o número do aviso de caso").
+ */
+async function salvarAvisoAoAtendente(
+  orgId: string,
+  userId: string,
+  dados: z.infer<typeof corpoDoAtendente>,
+  requestId: string,
+  t: (texto: string) => string,
+): Promise<Response> {
+  const template = dados.atendente_template && dados.atendente_template.trim() ? dados.atendente_template : null;
+  const admin = createAdminClient();
+  const valores = { atendente_enabled: dados.atendente_enabled, atendente_template: template, atualizado_por: userId };
+  const atualiza = () =>
+    admin.from("config_aviso_de_agendamento").update(valores).eq("organization_id", orgId).select("organization_id");
+  let { data, error } = await atualiza();
+  if (!error && (data ?? []).length === 0) {
+    const ins = await admin
+      .from("config_aviso_de_agendamento")
+      .insert({ organization_id: orgId, ...valores, criado_por: userId });
+    error = ins.error;
+    // Outra aba criou a linha no meio: o UPDATE agora acha.
+    if (error?.code === "23505") ({ data, error } = await atualiza());
+  }
+  if (error) return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
+
+  void audit({
+    action: "agenda.aviso_atendente_configurado",
+    organizationId: orgId,
+    actorUserId: userId,
+    resourceType: RECURSO,
+    resourceId: orgId,
+    // O texto não entra: pode trazer nome de cliente digitado à mão.
+    metadata: { ligado: dados.atendente_enabled, texto_personalizado: template !== null },
+  });
+
+  return ok(await lerEstadoDaTelaDoAvisoDeAgendamento(await createClient(), orgId), { requestId });
 }

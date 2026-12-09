@@ -29,8 +29,11 @@ export const STATUS_DA_ENTREGA_DE_AGENDAMENTO = [
 ] as const;
 export type StatusDaEntregaDeAgendamento = (typeof STATUS_DA_ENTREGA_DE_AGENDAMENTO)[number];
 
-/** O que a linha de entrega representa: um aviso de evento ou o resumo do dia. */
-export const TIPOS_DA_ENTREGA_DE_AGENDAMENTO = ["aviso", "resumo"] as const;
+/**
+ * O que a linha de entrega representa: um aviso de evento, o resumo do dia, ou
+ * o aviso ao atendente de uma reunião em grupo (migration 9120).
+ */
+export const TIPOS_DA_ENTREGA_DE_AGENDAMENTO = ["aviso", "resumo", "atendente"] as const;
 export type TipoDaEntregaDeAgendamento = (typeof TIPOS_DA_ENTREGA_DE_AGENDAMENTO)[number];
 
 /** Para onde a entrega foi: o número do dono ou o grupo da equipe (migration 9060). */

@@ -32,6 +32,8 @@ vi.mock("@/hooks/agenda/useAvisoDeAgendamento", () => ({
   useGruposDaConexao: (id: string | null) => grupos(id),
   useSalvarAvisoDeAgendamento: () => ({ mutateAsync: salvar, isPending: false }),
   useTestarAvisoDeAgendamento: () => ({ mutateAsync: vi.fn(), isPending: false, data: undefined }),
+  useSalvarAvisoAoAtendente: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTestarAvisoAoAtendente: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { AvisoDeAgendamento } from "@/app/app/agenda/avisos/_components/AvisoDeAgendamento";
@@ -57,6 +59,7 @@ function estado(): EstadoDaTelaDoAvisoDeAgendamento {
     ],
     entregas: [],
     fuso: "America/Sao_Paulo",
+    atendente: { enabled: false, template: null },
   } as EstadoDaTelaDoAvisoDeAgendamento;
 }
 
@@ -86,7 +89,7 @@ afterEach(cleanup);
 describe("o grupo do aviso acompanha a conexão que envia", () => {
   it("controle: sem trocar a conexão, salvar manda o grupo salvo", async () => {
     montar();
-    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Salvar" })[0]!);
     await waitFor(() => expect(salvar).toHaveBeenCalledTimes(1));
     expect(salvar.mock.calls[0]?.[0]).toMatchObject({
       usa_numero_do_aviso_de_caso: false,
@@ -101,7 +104,7 @@ describe("o grupo do aviso acompanha a conexão que envia", () => {
     // A lista de grupos passa a ser pedida para a conexão do caso.
     expect(grupos).toHaveBeenLastCalledWith(CONEXAO_DO_CASO);
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Salvar" })[0]!);
     await waitFor(() => expect(salvar).toHaveBeenCalledTimes(1));
     expect(salvar.mock.calls[0]?.[0]).toMatchObject({
       usa_numero_do_aviso_de_caso: true,

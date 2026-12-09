@@ -29,10 +29,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   useAvisoDeAgendamento,
   useGruposDaConexao,
+  useSalvarAvisoAoAtendente,
   useSalvarAvisoDeAgendamento,
+  useTestarAvisoAoAtendente,
   useTestarAvisoDeAgendamento,
 } from "@/hooks/agenda/useAvisoDeAgendamento";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
@@ -46,6 +49,11 @@ import {
   type RascunhoDoAvisoDeAgendamento,
 } from "@/lib/agenda/rascunho-do-aviso-de-agendamento";
 import type { EstadoDaTelaDoAvisoDeAgendamento } from "@/lib/agenda/tela-do-aviso-de-agendamento";
+import {
+  MARCADORES_DO_AVISO_AO_ATENDENTE,
+  TAMANHO_MAXIMO_DO_TEMPLATE,
+  TEMPLATE_PADRAO_DO_AVISO_AO_ATENDENTE,
+} from "@/lib/agenda/texto-do-aviso-ao-atendente";
 import {
   FRASE_DO_STATUS_DE_AGENDAMENTO,
   type StatusDaEntregaDeAgendamento,
@@ -113,6 +121,10 @@ export function AvisoDeAgendamento() {
           "Das 22h às 7h não sai aviso, para não acordar ninguém: o que for marcado nesse horário aparece no resumo das 7h. O horário é o da empresa.",
         )}
       </p>
+      <AvisoAoAtendente
+        key={`${estado.atendente.enabled}:${estado.atendente.template ?? ""}`}
+        estado={estado}
+      />
       <EntregasDoAviso estado={estado} />
     </div>
   );
@@ -386,6 +398,99 @@ function FormularioDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendament
   );
 }
 
+/**
+ * O bloco "Aviso de mensagem atendente": avisa no WhatsApp as pessoas da equipe
+ * adicionadas a uma reunião em grupo. Sai pela MESMA conexão do aviso acima e
+ * respeita a mesma madrugada; o número de cada pessoa é o de Equipe › Atendimento.
+ */
+function AvisoAoAtendente({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendamento }) {
+  const t = useT();
+  const salvar = useSalvarAvisoAoAtendente();
+  const testar = useTestarAvisoAoAtendente();
+  const [ligado, setLigado] = useState(estado.atendente.enabled);
+  const [texto, setTexto] = useState(estado.atendente.template ?? "");
+
+  async function gravar() {
+    try {
+      await salvar.mutateAsync({ atendente_enabled: ligado, atendente_template: texto.trim() ? texto : null });
+      toast.success(t("Aviso salvo."));
+    } catch (erro) {
+      toast.error(erro instanceof ApiError ? erro.message : t("Não foi possível salvar o aviso. Tente de novo."));
+    }
+  }
+
+  async function mandarTeste() {
+    try {
+      const r = await testar.mutateAsync();
+      if (r.enviado) toast.success(t("Aviso de teste enviado. Confira o seu WhatsApp."));
+      else
+        toast.error(
+          r.codigo === "espacamento"
+            ? t(FRASE_DO_ESPACAMENTO)
+            : r.codigo && r.codigo in FRASE_DO_ERRO_DO_AVISO
+              ? t(FRASE_DO_ERRO_DO_AVISO[r.codigo as keyof typeof FRASE_DO_ERRO_DO_AVISO])
+              : t("O aviso de teste não saiu."),
+        );
+    } catch (erro) {
+      toast.error(erro instanceof ApiError ? erro.message : t("Não foi possível mandar o teste agora."));
+    }
+  }
+
+  return (
+    <Card className="flex flex-col gap-4 p-4" data-testid="aviso-ao-atendente">
+      <h2 className="text-sm font-semibold">{t("Aviso de mensagem atendente")}</h2>
+      <div className="flex items-start gap-3 rounded-lg border p-3">
+        <Switch
+          id="atendente-ligado"
+          checked={ligado}
+          disabled={salvar.isPending}
+          onCheckedChange={setLigado}
+          aria-label={t("Avisar os atendentes da reunião no WhatsApp")}
+        />
+        <div className="space-y-1">
+          <Label htmlFor="atendente-ligado" className="text-sm font-medium">
+            {t("Avisar os atendentes da reunião no WhatsApp")}
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Quando uma reunião em grupo é marcada, remarcada ou cancelada, cada pessoa da equipe adicionada a ela recebe uma mensagem no WhatsApp cadastrado em Equipe › Atendimento. Sai pela mesma conexão do aviso acima.",
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="atendente-texto">{t("Mensagem")}</Label>
+        <Textarea
+          id="atendente-texto"
+          rows={3}
+          maxLength={TAMANHO_MAXIMO_DO_TEMPLATE}
+          placeholder={TEMPLATE_PADRAO_DO_AVISO_AO_ATENDENTE}
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground" data-testid="marcadores-do-atendente">
+          {t("Marcadores:")} {MARCADORES_DO_AVISO_AO_ATENDENTE.join(" ")}.{" "}
+          {t("Em branco, usa a mensagem padrão.")}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => void gravar()} disabled={salvar.isPending}>
+          {salvar.isPending ? t("Salvando…") : t("Salvar")}
+        </Button>
+        <Button variant="outline" onClick={() => void mandarTeste()} disabled={testar.isPending}>
+          <PaperPlaneTilt className="mr-2 h-4 w-4" />
+          {testar.isPending ? t("Enviando…") : t("Enviar teste")}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t("O teste vai para o seu próprio WhatsApp, com a mensagem salva e dados de exemplo.")}
+      </p>
+    </Card>
+  );
+}
+
 /** No relógio da empresa; fuso inválido cai no do navegador em vez de quebrar a lista. */
 function dataEHora(instante: Date, fuso: string): string {
   try {
@@ -409,7 +514,11 @@ function EntregasDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendamento 
           {estado.entregas.map((e) => {
             const quando = new Date(e.enviado_em ?? e.created_at);
             const titulo =
-              e.tipo === "resumo" ? t("Resumo do dia") : t(TITULO_DO_EVENTO[e.evento ?? ""] ?? "Aviso");
+              e.tipo === "resumo"
+                ? t("Resumo do dia")
+                : e.tipo === "atendente"
+                  ? `${t("Atendente")} · ${t(TITULO_DO_EVENTO[e.evento ?? ""] ?? "Aviso")}`
+                  : t(TITULO_DO_EVENTO[e.evento ?? ""] ?? "Aviso");
             const status = t(FRASE_DO_STATUS_DE_AGENDAMENTO[e.status as StatusDaEntregaDeAgendamento] ?? "Aviso");
             const erro =
               e.erro_codigo && e.erro_codigo in FRASE_DO_ERRO_DO_AVISO
