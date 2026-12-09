@@ -2,7 +2,7 @@
 
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FUSOS_OFERECIDOS, fusoOferecidoOuPadrao } from "@/lib/tempo/fusos";
 
 import {
@@ -68,7 +68,7 @@ import {
   resumoDaJornada,
   ROTULOS_DOS_DIAS,
 } from "@/lib/agenda/editor-de-jornada";
-import { normalizarTelefoneDeAviso } from "@/lib/escalacao/estado-do-aviso";
+import { whatsappDoMembroParaE164 } from "@/lib/team/whatsapp-do-membro";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 /**
@@ -641,6 +641,39 @@ function RoutingCard({ canManage }: { canManage: boolean }) {
   );
 }
 
+/** Input controlado: volta ao valor salvo quando o PATCH falha ou o servidor muda. */
+function WhatsappInput({
+  nome,
+  salvo,
+  onSalvar,
+}: {
+  nome: string;
+  salvo: string;
+  onSalvar: (valor: string, reverter: () => void) => void;
+}) {
+  const [texto, setTexto] = useState(salvo);
+  useEffect(() => setTexto(salvo), [salvo]);
+  return (
+    <Input
+      type="tel"
+      value={texto}
+      onChange={(e) => setTexto(e.target.value)}
+      placeholder="+55 16 99999-0000"
+      className="h-8 w-44"
+      aria-label={`WhatsApp de ${nome}`}
+      onBlur={() => {
+        const proximo = whatsappDoMembroParaE164(texto);
+        if (proximo === salvo) {
+          setTexto(salvo);
+          return;
+        }
+        setTexto(proximo);
+        onSalvar(proximo, () => setTexto(salvo));
+      }}
+    />
+  );
+}
+
 interface Props {
   canManage: boolean;
   /** Só o admin edita o WhatsApp do atendente (a API recusa os demais). */
@@ -826,18 +859,15 @@ export function AttendantsClient({ canManage, isAdmin = false, organizationTimez
                       className={`max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
                     >
                       {souAdmin ? (
-                        <Input
-                          type="tel"
-                          defaultValue={a.availability?.whatsapp_e164 ?? ""}
-                          placeholder="+55 16 99999-0000"
-                          className="h-8 w-44"
-                          aria-label={`WhatsApp de ${a.name}`}
-                          onBlur={(e) => {
-                            const atual = a.availability?.whatsapp_e164 ?? "";
-                            const next = normalizarTelefoneDeAviso(e.target.value);
-                            if (next === atual) return;
-                            patch.mutate({ userId: a.userId, patch: { whatsapp_e164: next === "" ? null : next } });
-                          }}
+                        <WhatsappInput
+                          nome={a.name}
+                          salvo={a.availability?.whatsapp_e164 ?? ""}
+                          onSalvar={(valor, reverter) =>
+                            patch.mutate(
+                              { userId: a.userId, patch: { whatsapp_e164: valor === "" ? null : valor } },
+                              { onError: reverter },
+                            )
+                          }
                         />
                       ) : (
                         <span className="text-sm text-muted-foreground">
