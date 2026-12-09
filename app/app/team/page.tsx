@@ -106,6 +106,7 @@ export default async function TeamPage({
           {isManager ? (
             <AttendantsClient
               canManage={isManager}
+              isAdmin={isAdmin}
               organizationTimezone={fusoUtilizavel(activeOrg?.timezone)}
               setoresLigado={setoresLigado}
             />

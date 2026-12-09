@@ -40,6 +40,8 @@ export interface AttendantAvailability {
    * ser o conjunto — e quem só quer saber "tem fila?" olha o tamanho.
    */
   sector_ids: string[];
+  /** WhatsApp do vínculo em E.164. Só o admin o recebe; os demais veem `null`. */
+  whatsapp_e164?: string | null;
 }
 
 export const ATTENDANTS_KEY = ["team", "attendants"] as const;
@@ -66,6 +68,8 @@ export interface AvailabilityUpdate {
   is_available?: boolean;
   capacity?: number;
   schedule?: AvailabilitySchedule;
+  /** Só admin grava; `null` limpa. */
+  whatsapp_e164?: string | null;
 }
 
 /** PATCH disponibilidade de um atendente (próprio OU manager+; a API enforça). */

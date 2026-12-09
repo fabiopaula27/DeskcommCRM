@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -89,5 +90,64 @@ describe("PATCH /api/v1/attendants/availability/[user_id] — quem grava a jorna
     const res = await PATCH(patch({ schedule: JORNADA_24H }), ctxOutro);
     expect(res.status).toBe(403);
     expect(gravado).toBeNull();
+  });
+});
+
+describe("PATCH /api/v1/attendants/availability/[user_id] — WhatsApp do atendente", () => {
+  let atualizado: Record<string, unknown> | null = null;
+  beforeEach(async () => {
+    atualizado = null;
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    vi.mocked(createAdminClient).mockReturnValue({
+      from: () => {
+        const q: Record<string, unknown> = {
+          select: () => q,
+          eq: () => q,
+          is: () => q,
+          maybeSingle: async () => ({ data: { whatsapp_e164: null }, error: null }),
+          update: (v: Record<string, unknown>) => ((atualizado = v), q),
+          then: (r: (v: unknown) => unknown) => r({ error: null }),
+        };
+        return q;
+      },
+    } as never);
+  });
+
+  it("admin grava e audita team.whatsapp_e164_changed", async () => {
+    como(GERENTE, "admin" as never);
+    const { audit } = await import("@/lib/audit");
+    const { PATCH } = await import("./route");
+    const res = await PATCH(patch({ whatsapp_e164: "+5516999990000" }), ctx);
+    expect(res.status).toBe(200);
+    expect(atualizado).toEqual({ whatsapp_e164: "+5516999990000" });
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "team.whatsapp_e164_changed", organizationId: ORG }),
+    );
+  });
+
+  it("agent e manager recebem 403", async () => {
+    const { PATCH } = await import("./route");
+    for (const papel of ["agent", "manager"] as const) {
+      como(papel === "agent" ? ATENDENTE : GERENTE, papel);
+      const res = await PATCH(patch({ whatsapp_e164: "+5516999990000" }), ctx);
+      expect(res.status).toBe(403);
+    }
+    expect(atualizado).toBeNull();
+  });
+
+  it("número fora do E.164 é 422", async () => {
+    como(GERENTE, "admin" as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(patch({ whatsapp_e164: "16999" }), ctx);
+    expect(res.status).toBe(422);
+    expect(atualizado).toBeNull();
+  });
+
+  it("null limpa o campo", async () => {
+    como(GERENTE, "admin" as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(patch({ whatsapp_e164: null }), ctx);
+    expect(res.status).toBe(200);
+    expect(atualizado).toEqual({ whatsapp_e164: null });
   });
 });

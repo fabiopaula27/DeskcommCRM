@@ -26,6 +26,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
 import { availabilityPatchSchema, validateRequest } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -73,11 +74,19 @@ export async function PATCH(
     throw err;
   }
 
+  // O WhatsApp é dado do VÍNCULO (`user_organizations.whatsapp_e164`) e vira
+  // destino de aviso: só admin muda, nem o próprio atendente.
+  const mudaWhatsapp = input.whatsapp_e164 !== undefined;
+  if (mudaWhatsapp && !roleAtLeast(activeOrg.role, "admin")) {
+    return fail("forbidden_role", t("Só um administrador pode alterar o WhatsApp do atendente."), 403, { requestId });
+  }
+  const { whatsapp_e164: novoWhatsapp, ...disponibilidade } = input;
+
   const supabase = await createClient();
 
   // Manager alterando outro: alvo tem que ser membro da org (evita linha órfã;
   // a RLS permite manager inserir qualquer user_id da própria org).
-  if (!isSelf) {
+  if (!isSelf || mudaWhatsapp) {
     const { data: member, error: memberErr } = await supabase
       .from("user_organizations")
       .select("user_id")
@@ -95,6 +104,39 @@ export async function PATCH(
     user_id: targetUserId,
     updated_at: now,
   };
+  let anterior: string | null = null;
+  if (mudaWhatsapp) {
+    // Admin client ignora RLS: org da sessão + user_id do path, filtrados à mão.
+    const admin = createAdminClient();
+    const { data: atual } = await admin
+      .from("user_organizations")
+      .select("whatsapp_e164")
+      .eq("organization_id", activeOrg.orgId)
+      .eq("user_id", targetUserId)
+      .is("revoked_at", null)
+      .maybeSingle();
+    anterior = (atual as { whatsapp_e164: string | null } | null)?.whatsapp_e164 ?? null;
+    const { error: wErr } = await admin
+      .from("user_organizations")
+      .update({ whatsapp_e164: novoWhatsapp ?? null })
+      .eq("organization_id", activeOrg.orgId)
+      .eq("user_id", targetUserId)
+      .is("revoked_at", null);
+    if (wErr) return fail("internal_error", wErr.message, 500, { requestId });
+    void audit({
+      action: "team.whatsapp_e164_changed",
+      actorUserId: authUser.id,
+      organizationId: activeOrg.orgId,
+      resourceType: "user_organizations",
+      resourceId: targetUserId,
+      requestId,
+      metadata: { target_user_id: targetUserId, had_value: anterior !== null, has_value: (novoWhatsapp ?? null) !== null },
+    });
+    if (Object.keys(disponibilidade).length === 0) {
+      return ok({ user_id: targetUserId, whatsapp_e164: novoWhatsapp ?? null }, { requestId });
+    }
+  }
+
   if (input.is_available !== undefined) patch.is_available = input.is_available;
   if (input.capacity !== undefined) patch.capacity = input.capacity;
   if (input.schedule !== undefined) patch.schedule = input.schedule;
@@ -128,7 +170,7 @@ export async function PATCH(
     metadata: {
       target_user_id: targetUserId,
       changed_by_self: isSelf,
-      fields_changed: Object.keys(input),
+      fields_changed: Object.keys(disponibilidade),
       is_available: input.is_available ?? null,
     },
   });

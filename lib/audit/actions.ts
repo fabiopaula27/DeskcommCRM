@@ -371,6 +371,7 @@ export const AUDIT_ACTIONS = [
   "voice.call_media_attached",
   "authz.denied",
   "team.role_changed",
+  "team.whatsapp_e164_changed",
   "leads.bulk_assigned",
   "attendant.availability_changed",
   "routing.config_changed",

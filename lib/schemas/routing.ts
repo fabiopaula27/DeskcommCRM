@@ -281,10 +281,18 @@ export const availabilityPatchSchema = z
     is_available: z.boolean(),
     capacity: z.number().int().min(1).max(1000),
     schedule: availabilityScheduleSchema,
+    /**
+     * WhatsApp do membro (`user_organizations.whatsapp_e164`, o mesmo CHECK
+     * E.164 do banco). `null` limpa. Só admin grava; a rota cobra.
+     */
+    whatsapp_e164: z
+      .string()
+      .regex(/^\+[1-9][0-9]{7,14}$/, "WhatsApp inválido: use o formato internacional, ex.: +5516999990000.")
+      .nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
-    message: "Informe ao menos um campo (is_available, capacity ou schedule).",
+    message: "Informe ao menos um campo (is_available, capacity, schedule ou whatsapp_e164).",
   });
 export type AvailabilityPatch = z.infer<typeof availabilityPatchSchema>;
 

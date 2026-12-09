@@ -68,6 +68,7 @@ import {
   resumoDaJornada,
   ROTULOS_DOS_DIAS,
 } from "@/lib/agenda/editor-de-jornada";
+import { normalizarTelefoneDeAviso } from "@/lib/escalacao/estado-do-aviso";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 /**
@@ -642,6 +643,8 @@ function RoutingCard({ canManage }: { canManage: boolean }) {
 
 interface Props {
   canManage: boolean;
+  /** Só o admin edita o WhatsApp do atendente (a API recusa os demais). */
+  isAdmin?: boolean;
   organizationTimezone?: string;
   /** Módulo opcional `setores` (doc 213). Desligado: sem coluna, sem filtro, sem leitura. */
   setoresLigado: boolean;
@@ -651,7 +654,8 @@ interface Props {
 const ROTULO_NO_CELULAR =
   "max-md:before:mr-1.5 max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]";
 
-export function AttendantsClient({ canManage, organizationTimezone, setoresLigado }: Props) {
+export function AttendantsClient({ canManage, isAdmin = false, organizationTimezone, setoresLigado }: Props) {
+  const souAdmin = isAdmin;
   const t = useT();
   const avail = useAttendants();
   const patch = useUpdateAvailability();
@@ -747,6 +751,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                 <TableHead>Status</TableHead>
                 <TableHead>{t("Carga")}</TableHead>
                 <TableHead>{t("Capacidade")}</TableHead>
+                <TableHead>WhatsApp</TableHead>
                 <TableHead>{t("Horário")}</TableHead>
                 {canManage ? <TableHead className="w-[120px]">{t("Disponível")}</TableHead> : null}
               </TableRow>
@@ -754,7 +759,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
             <TableBody className="max-md:block">
               {visiveis.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={(canManage ? 6 : 5) + (setoresLigado ? 1 : 0)} className="text-sm text-muted-foreground">
+                  <TableCell colSpan={(canManage ? 7 : 6) + (setoresLigado ? 1 : 0)} className="text-sm text-muted-foreground">
                     {t("Nenhum atendente neste setor.")}
                   </TableCell>
                 </TableRow>
@@ -814,6 +819,30 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                         />
                       ) : (
                         capacity
+                      )}
+                    </TableCell>
+                    <TableCell
+                      data-rotulo="WhatsApp"
+                      className={`max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
+                    >
+                      {souAdmin ? (
+                        <Input
+                          type="tel"
+                          defaultValue={a.availability?.whatsapp_e164 ?? ""}
+                          placeholder="+55 16 99999-0000"
+                          className="h-8 w-44"
+                          aria-label={`WhatsApp de ${a.name}`}
+                          onBlur={(e) => {
+                            const atual = a.availability?.whatsapp_e164 ?? "";
+                            const next = normalizarTelefoneDeAviso(e.target.value);
+                            if (next === atual) return;
+                            patch.mutate({ userId: a.userId, patch: { whatsapp_e164: next === "" ? null : next } });
+                          }}
+                        />
+                      ) : (
+                        <span className="text-sm text-muted-foreground">
+                          {a.availability?.whatsapp_e164 ?? "—"}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell

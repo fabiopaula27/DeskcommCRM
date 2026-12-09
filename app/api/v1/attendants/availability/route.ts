@@ -31,6 +31,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { estaPresente } from "@/lib/atendimento/presenca";
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { roleAtLeast } from "@/lib/auth/types";
 import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -152,6 +153,21 @@ export async function GET(_req: NextRequest): Promise<Response> {
     }),
   );
 
+  // WhatsApp do vínculo (`user_organizations.whatsapp_e164`): telefone é PII e
+  // só o admin edita, então só o admin o recebe (os demais veem `null`).
+  const whatsapps = new Map<string, string | null>();
+  if (roleAtLeast(activeOrg.role, "admin")) {
+    const { data: vinculos, error: vErr } = await admin
+      .from("user_organizations")
+      .select("user_id, whatsapp_e164")
+      .eq("organization_id", activeOrg.orgId)
+      .is("revoked_at", null);
+    if (vErr) return fail("internal_error", vErr.message, 500, { requestId });
+    for (const v of (vinculos ?? []) as Array<{ user_id: string; whatsapp_e164: string | null }>) {
+      whatsapps.set(v.user_id, v.whatsapp_e164);
+    }
+  }
+
   const rows = roster.map((m) => ({
     user_id: m.userId,
     role: m.papel,
@@ -164,6 +180,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     current_load: m.cargaAtual,
     sector_ids: setores.get(m.userId) ?? [],
     sector_id: (setores.get(m.userId) ?? [])[0] ?? null,
+    whatsapp_e164: whatsapps.get(m.userId) ?? null,
     // Presença: "tem sinal recente" — nunca "está de plantão". Os dois campos
     // andam juntos de propósito, para a tela poder dizer as duas coisas sem
     // confundi-las (o selo de Status lê o plantão; a linha de presença lê isto).
