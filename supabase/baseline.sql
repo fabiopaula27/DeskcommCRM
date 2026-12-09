@@ -61581,9 +61581,12 @@ alter table public.entregas_de_aviso_de_agendamento
 
 -- As chaves novas nascem ANTES de as antigas saírem: o update.sh roda sem
 -- ON_ERROR_STOP, e a ordem inversa deixaria uma janela sem unique.
-create unique index if not exists entregas_de_aviso_de_agendamento_evento_alvo_unico
+-- Desde a 9123 esta chave nasce JÁ ESTREITA (`tipo <> 'atendente'`): recriar
+-- aqui a forma larga faria cada reaplicação do update.sh alternar o índice (e
+-- falhar sobre entregas ao atendente existentes) até o bloco da 9123 rodar.
+create unique index if not exists entregas_de_aviso_de_agendamento_evento_alvo_aviso_unico
   on public.entregas_de_aviso_de_agendamento (organization_id, event_id, alvo)
-  where event_id is not null;
+  where event_id is not null and tipo <> 'atendente';
 create unique index if not exists entregas_de_aviso_de_agendamento_resumo_alvo_unico
   on public.entregas_de_aviso_de_agendamento (organization_id, dia, alvo)
   where tipo = 'resumo';

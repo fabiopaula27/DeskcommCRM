@@ -42,7 +42,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { instanteDe, partesNoFuso } from "@/lib/agenda/fuso";
-import { ADIAMENTO_DO_DRENO_EM_REQUEST_MS, JANELA_DE_REIVINDICACAO_MS, TETO_ABSOLUTO_DE_TENTATIVAS } from "@/lib/escalacao/aviso-ao-suporte";
+import { ADIAMENTO_DO_CANAL_MS, ADIAMENTO_DO_DRENO_EM_REQUEST_MS, JANELA_DE_REIVINDICACAO_MS, TETO_ABSOLUTO_DE_TENTATIVAS } from "@/lib/escalacao/aviso-ao-suporte";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 
 import {
@@ -218,14 +218,16 @@ export async function aplicaAvisoAoAtendente(
   if (!cfg.channel_session_id) return fim("skipped", "sem_conexao");
   const channelSessionId = cfg.channel_session_id;
 
+  // Sem `created_at` não há como limitar as esperas abaixo (grupo, madrugada,
+  // anti-ban): o evento é tratado como velho. Com ele, toda espera termina no teto.
   const idade = idadeDoEvento(row, agora);
-  if (idade !== null && idade > IDADE_MAXIMA_DO_EVENTO_DO_ATENDENTE_MS) return fim("skipped", "evento_velho");
+  if (idade === null || idade > IDADE_MAXIMA_DO_EVENTO_DO_ATENDENTE_MS) return fim("skipped", "evento_velho");
 
   // ── 2. Só a linha PRINCIPAL de um grupo ──────────────────────────────────
   const grupo = await deps.db.grupoDaPrincipal(orgId, appointmentId);
   if (!grupo) {
     // `created` chega antes do grupo existir (ver o cabeçalho): espera um pouco.
-    if (evento === "appointment.created" && (idade === null || idade < ESPERA_PELO_GRUPO_MS)) {
+    if (evento === "appointment.created" && idade < ESPERA_PELO_GRUPO_MS) {
       return fim("retry", "esperando o grupo", {
         retry_at: new Date(agora.getTime() + INTERVALO_DE_ESPERA_PELO_GRUPO_MS).toISOString(),
       });
@@ -286,7 +288,13 @@ export async function aplicaAvisoAoAtendente(
       channelSessionId,
     });
     if (!entrega) {
-      desfechos.push({ status: "skipped", detail: "reivindicacao_sem_linha" });
+      // 23505 sem linha própria: colidiu com outra chave (estado transitório do
+      // índice durante uma atualização). Outra rodada, nunca perder o aviso.
+      desfechos.push({
+        status: "retry",
+        detail: "reivindicacao_sem_linha",
+        retry_at: new Date(agora.getTime() + ADIAMENTO_DO_CANAL_MS).toISOString(),
+      });
       continue;
     }
     if (!criada) {

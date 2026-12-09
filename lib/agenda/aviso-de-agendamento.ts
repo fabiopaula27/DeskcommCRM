@@ -902,7 +902,8 @@ export function createSupabaseAvisoDeAgendamentoDb(
           channel_session_id: channelSessionId,
           status,
         },
-        { organization_id: organizationId, event_id: eventId, alvo },
+        // `tipo`: o aviso ao atendente do MESMO evento também é `alvo = numero`.
+        { organization_id: organizationId, tipo: "aviso", event_id: eventId, alvo },
       );
     },
 

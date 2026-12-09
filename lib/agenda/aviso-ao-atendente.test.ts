@@ -265,4 +265,79 @@ describe("aplicaAvisoAoAtendente", () => {
     expect(r.enviados).toBe(2);
     expect(mundo.enviadas[0]?.body).toContain("cancelado");
   });
+
+  it("evento sem created_at é tratado como velho (nenhuma espera sem fim)", async () => {
+    mundo.grupoDe = {};
+    const row = { ...evento("appointment.created", "ev1", TARDE), created_at: undefined } as unknown as EventRow;
+    const r = await aplicaAvisoAoAtendente(deps(TARDE), row);
+    expect(r).toMatchObject({ status: "skipped", detail: "evento_velho" });
+  });
+
+  it("a espera pelo grupo termina: depois do teto o created é pulado", async () => {
+    mundo.grupoDe = {};
+    let agora = TARDE;
+    let r = await aplicaAvisoAoAtendente(deps(agora), evento("appointment.created", "ev1", TARDE));
+    let rodadas = 0;
+    while (r.status === "retry" && rodadas < 50) {
+      agora = new Date(r.retry_at as string);
+      r = await aplicaAvisoAoAtendente(deps(agora), evento("appointment.created", "ev1", TARDE));
+      rodadas += 1;
+    }
+    expect(r.status).toBe("skipped");
+    expect(rodadas).toBeLessThan(10);
+  });
+
+  it("reivindicação sem linha (23505 de outra chave) pede outra rodada, não pula", async () => {
+    const base = deps(TARDE);
+    const r = await aplicaAvisoAoAtendente(
+      { ...base, db: { ...base.db, reivindica: async () => ({ criada: false, entrega: null }) } },
+      evento("appointment.created", "ev1", TARDE),
+    );
+    expect(r.status).toBe("retry");
+    expect(mundo.enviadas).toHaveLength(0);
+  });
+});
+
+describe("adapter: a releitura do 23505 é por chave própria", () => {
+  function adminFalso(filtros: Array<Record<string, unknown>>) {
+    const consulta = () => {
+      const f: Record<string, unknown> = {};
+      filtros.push(f);
+      const q = {
+        select: () => q,
+        eq: (c: string, v: unknown) => {
+          f[c] = v;
+          return q;
+        },
+        maybeSingle: async () => ({ data: { id: "dono", status: "enviado" }, error: null }),
+      };
+      return q;
+    };
+    return {
+      from: () => ({
+        insert: () => ({ select: () => ({ maybeSingle: async () => ({ data: null, error: { code: "23505", message: "dup" } }) }) }),
+        select: () => consulta(),
+      }),
+    } as never;
+  }
+
+  it("aviso ao dono relê com tipo 'aviso'; atendente relê com tipo 'atendente' e destino", async () => {
+    const { createSupabaseAvisoDeAgendamentoDb } = await import("./aviso-de-agendamento");
+    const { createSupabaseAvisoAoAtendenteDb } = await import("./aviso-ao-atendente");
+    const filtros: Array<Record<string, unknown>> = [];
+    const doDono = createSupabaseAvisoDeAgendamentoDb(adminFalso(filtros), {} as never);
+    const r = await doDono.reivindicaAviso({
+      organizationId: ORG, eventId: "ev1", appointmentId: PRINCIPAL, evento: "appointment.created",
+      alvo: "numero", destino: "+5531999990000", channelSessionId: CANAL, status: "pendente",
+    });
+    expect(r).toMatchObject({ criada: false, entrega: { id: "dono" } });
+    expect(filtros[0]).toEqual({ organization_id: ORG, tipo: "aviso", event_id: "ev1", alvo: "numero" });
+
+    const doAtendente = createSupabaseAvisoAoAtendenteDb(adminFalso(filtros), doDono);
+    await doAtendente.reivindica({
+      organizationId: ORG, eventId: "ev1", appointmentId: PRINCIPAL, evento: "appointment.created",
+      destino: "+5531999990001", channelSessionId: CANAL,
+    });
+    expect(filtros[1]).toEqual({ organization_id: ORG, tipo: "atendente", event_id: "ev1", destino: "+5531999990001" });
+  });
 });
