@@ -39,7 +39,10 @@ export async function GET() {
       error: error instanceof Error ? error.message : String(error),
       requestId,
     });
-    return fail("internal_error", "Não foi possível listar as buscas.", 500, { requestId, headers });
+    return fail("internal_error", "Não foi possível listar as buscas.", 500, {
+      requestId,
+      headers,
+    });
   }
 }
 
@@ -53,22 +56,38 @@ export async function POST(req: NextRequest) {
 
   const chave = req.headers.get("Idempotency-Key");
   if (chave !== null && !z.string().uuid().safeParse(chave).success)
-    return fail("validation_failed", "Idempotency-Key precisa ser um UUID.", 422, { requestId, headers });
+    return fail("validation_failed", "Idempotency-Key precisa ser um UUID.", 422, {
+      requestId,
+      headers,
+    });
 
   const parsed = buscaReceitaInputSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
-    return fail("validation_failed", "Confira os filtros, o agendamento e o enriquecimento da busca.", 422, {
-      requestId,
-      headers,
-      details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
-    });
+    return fail(
+      "validation_failed",
+      "Confira os filtros, o agendamento e o enriquecimento da busca.",
+      422,
+      {
+        requestId,
+        headers,
+        details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      },
+    );
 
   const cred = await credencialOuFalha(org, requestId);
   if (!cred.ok) return cred.falha;
 
   try {
-    const campanha = await criarBuscaReceita(getRequestPool(), org, chave ?? randomUUID(), authz.user.id, parsed.data);
-    await audit({
+    const { campaign: campanha, repetida } = await criarBuscaReceita(
+      getRequestPool(),
+      org,
+      chave ?? randomUUID(),
+      authz.user.id,
+      parsed.data,
+    );
+    // Repetição idempotente (mesma Idempotency-Key) não audita de novo.
+    if (!repetida)
+      await audit({
       action: "prospecting.changed",
       organizationId: org,
       actorUserId: authz.user.id,
@@ -83,7 +102,12 @@ export async function POST(req: NextRequest) {
       },
     });
     return ok(
-      { campaign_id: campanha.id, name: campanha.name, status: campanha.status, search: campanha.search },
+      {
+        campaign_id: campanha.id,
+        name: campanha.name,
+        status: campanha.status,
+        search: campanha.search,
+      },
       { requestId, headers, status: 201 },
     );
   } catch (error) {
@@ -91,9 +115,14 @@ export async function POST(req: NextRequest) {
       error: error instanceof Error ? error.message : String(error),
       requestId,
     });
-    return fail("prospecting_unavailable", "Não foi possível criar a busca. Tente novamente.", 500, {
-      requestId,
-      headers,
-    });
+    return fail(
+      "prospecting_unavailable",
+      "Não foi possível criar a busca. Tente novamente.",
+      500,
+      {
+        requestId,
+        headers,
+      },
+    );
   }
 }

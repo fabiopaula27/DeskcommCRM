@@ -182,4 +182,47 @@ describe("rodadaReceita", () => {
     await rodadaReceita(db as never, {} as never, campanha(), QUARTA_10H, "req", deps());
     expect(queries.some((q) => /insert into (contacts|crm_leads)/i.test(q.sql))).toBe(false);
   });
+
+  it("termina_em inválido conta como vencido: completed, sem importar", async () => {
+    const { db, queries } = fakeDb();
+    const r = await rodadaReceita(db as never, {} as never, campanha({ termina_em: "não-é-data" }), QUARTA_10H, "req", deps());
+    expect(r.estado).toBe("completed");
+    expect(h.importar).not.toHaveBeenCalled();
+    expect(queries.some((q) => q.sql.includes("status='completed'"))).toBe(true);
+  });
+
+  const COM_WHATS = { dados_socios: false, apenas_socio_admin: false, verificar_whatsapp: true, permitir_duplicados: false };
+
+  it("fora da janela não confere WhatsApp", async () => {
+    const { db } = fakeDb();
+    await rodadaReceita(db as never, {} as never, campanha({ enriquecimento: COM_WHATS }), new Date("2026-12-13T13:00:00Z"), "req",
+      deps({ consulta: vi.fn(async () => vi.fn()) }));
+    expect(h.verificar).not.toHaveBeenCalled();
+  });
+
+  it("dentro da janela mas antes do intervalo, confere WhatsApp e enfileira mesmo sem importar", async () => {
+    const { db, queries } = fakeDb();
+    await rodadaReceita(db as never, {} as never, campanha({ enriquecimento: COM_WHATS, ultima_importacao_em: "2026-12-09T12:59:00Z" } as never), QUARTA_10H, "req",
+      deps({ consulta: vi.fn(async () => vi.fn()) }));
+    expect(h.importar).not.toHaveBeenCalled();
+    expect(h.verificar).toHaveBeenCalled();
+    expect(queries.some((q) => q.sql.includes("status='new'"))).toBe(true);
+  });
+
+  it("importação adiada (rate_limit) ainda confere WhatsApp e enfileira na mesma rodada", async () => {
+    h.importar.mockRejectedValue(new ReceitaApiError("x", "unavailable", 503));
+    const { db, queries } = fakeDb();
+    const r = await rodadaReceita(db as never, {} as never, campanha({ enriquecimento: COM_WHATS }), QUARTA_10H, "req",
+      deps({ consulta: vi.fn(async () => vi.fn()) }));
+    expect(r.estado).toBe("adiada");
+    expect(h.verificar).toHaveBeenCalled();
+    expect(queries.some((q) => q.sql.includes("status='new'"))).toBe(true);
+  });
+
+  it("a seleção dos novos tem limite", async () => {
+    const { db, queries } = fakeDb();
+    await rodadaReceita(db as never, {} as never, campanha(), QUARTA_10H, "req", deps());
+    const sel = queries.find((q) => q.sql.startsWith("select * from prospecting_candidates"));
+    expect(sel?.sql).toMatch(/limit 200/);
+  });
 });

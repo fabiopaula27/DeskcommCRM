@@ -50,11 +50,15 @@ function relogioNoFuso(agora: Date, fuso: string): { dia: number; hora: string }
   return { dia: DIAS[p("weekday")] ?? -1, hora: `${p("hour").padStart(2, "0")}:${p("minute")}` };
 }
 
-/** Dia marcado, dentro de [hora_inicio, hora_fim) no fuso, e passado o intervalo da última rodada. */
-export function deveImportarAgora(ag: AgendamentoReceita, ultimaRodada: string | null, agora: Date): boolean {
+/** Dia marcado e dentro de [hora_inicio, hora_fim) no fuso (sem olhar o intervalo). */
+export function janelaAberta(ag: AgendamentoReceita, agora: Date): boolean {
   const { dia, hora } = relogioNoFuso(agora, ag.fuso);
-  if (!ag.dias.includes(dia)) return false;
-  if (hora < ag.hora_inicio || hora >= ag.hora_fim) return false;
+  return ag.dias.includes(dia) && hora >= ag.hora_inicio && hora < ag.hora_fim;
+}
+
+/** Janela aberta e passado o intervalo da última rodada. */
+export function deveImportarAgora(ag: AgendamentoReceita, ultimaRodada: string | null, agora: Date): boolean {
+  if (!janelaAberta(ag, agora)) return false;
   if (ultimaRodada) {
     const ultima = new Date(ultimaRodada).getTime();
     if (Number.isFinite(ultima) && agora.getTime() - ultima < ag.intervalo_segundos * 1000) return false;
@@ -96,9 +100,15 @@ export function ehBuscaReceita(search: unknown): search is BuscaDaReceita {
   return typeof search === "object" && search !== null && (search as { origem?: unknown }).origem === "receita";
 }
 
+/** Passou a duração. `termina_em` ilegível conta como vencido: a campanha nunca roda para sempre. */
+export function buscaReceitaVencida(termina_em: unknown, agora: Date): boolean {
+  const fim = typeof termina_em === "string" ? new Date(termina_em).getTime() : NaN;
+  return !Number.isFinite(fim) || agora.getTime() > fim;
+}
+
 /** A busca acabou: passou a duração, ou a base esgotou (a fila decide o resto). */
 export function buscaReceitaTerminou(s: Pick<BuscaDaReceita, "termina_em" | "esgotada">, agora: Date): boolean {
-  return s.esgotada || agora.getTime() > new Date(s.termina_em).getTime();
+  return s.esgotada || buscaReceitaVencida(s.termina_em, agora);
 }
 
 export async function rodadaReceita(
@@ -111,12 +121,13 @@ export async function rodadaReceita(
 ): Promise<{ estado: EstadoDaRodada; inseridos: number }> {
   const org = c.organization_id;
   const s = c.search as BuscaDaReceitaComRelogio;
-  if (agora.getTime() > new Date(s.termina_em).getTime()) {
+  if (buscaReceitaVencida(s.termina_em, agora)) {
     await concluir(db, org, c.id);
     return { estado: "completed", inseridos: 0 };
   }
 
   let inseridos = 0;
+  let estado: EstadoDaRodada = "running";
   const adiada = s.adiada_ate ? new Date(s.adiada_ate).getTime() > agora.getTime() : false;
   if (!s.esgotada && !adiada && deveImportarAgora(s.agendamento, s.ultima_importacao_em ?? null, agora)) {
     const cfg = await deps.lerConfig(admin, org);
@@ -164,14 +175,16 @@ export async function rodadaReceita(
         kind: error instanceof ReceitaApiError ? error.kind : "inesperado",
         espera_ms: espera,
       });
-      return { estado: "adiada", inseridos: 0 };
+      // Sem `return`: o que já foi importado ainda é conferido e enfileirado nesta rodada.
+      estado = "adiada";
     }
   }
 
   // WhatsApp antes de enfileirar: quem não tem sai da seleção (`verificarWhatsappPendentes`).
+  // Só com a janela do agendamento aberta: fora dela a consulta não roda a cada minuto.
   const config = campaignConfigSchema.safeParse(c.config);
   let consultar: ConsultaWhatsapp | null = null;
-  if (s.enriquecimento.verificar_whatsapp) {
+  if (s.enriquecimento.verificar_whatsapp && janelaAberta(s.agendamento, agora)) {
     consultar = await deps.consulta(db, org, config.success ? config.data.channel_session_id : null);
     if (consultar)
       await verificarWhatsappPendentes(
@@ -192,7 +205,7 @@ export async function rodadaReceita(
     const novos = (
       await db.query<Candidate>(
         "select * from prospecting_candidates where organization_id=$1 and campaign_id=$2 and status='new' " +
-          "and ($3::boolean = false or data->'whatsapp' is not null or nullif(trim(data->>'phone'),'') is null) order by created_at,id",
+          "and ($3::boolean = false or data->'whatsapp' is not null or nullif(trim(data->>'phone'),'') is null) order by created_at,id limit 200",
         [org, c.id, exigeVeredito],
       )
     ).rows;
@@ -220,5 +233,5 @@ export async function rodadaReceita(
       return { estado: "completed", inseridos };
     }
   }
-  return { estado: "running", inseridos };
+  return { estado, inseridos };
 }

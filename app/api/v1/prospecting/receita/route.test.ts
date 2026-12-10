@@ -62,7 +62,10 @@ beforeEach(() => {
   h.role.mockReset().mockResolvedValue({ ok: true, user: { id: "u-1" }, org: { orgId: ORG } });
   h.audit.mockReset();
   h.estado.mockReset().mockResolvedValue({ estado: "ok", baseUrl: "https://r.exemplo.com", apiKey: "chave-1234567" });
-  h.criar.mockReset().mockResolvedValue({ id: "camp-1", name: "Padarias SP", status: "draft", search: {}, created_at: "2026-12-10T00:00:00Z" });
+  h.criar.mockReset().mockResolvedValue({
+    campaign: { id: "camp-1", name: "Padarias SP", status: "draft", search: {}, created_at: "2026-12-10T00:00:00Z" },
+    repetida: false,
+  });
   h.listar.mockReset().mockResolvedValue({ empresas: [], proximo: null });
   h.query.mockReset().mockResolvedValue({ rows: [] });
 });
@@ -103,6 +106,13 @@ describe("POST /api/v1/prospecting/receita", () => {
     expect((await res.json()).data.campaign_id).toBe("camp-1");
     expect(h.criar).toHaveBeenCalledWith(expect.anything(), ORG, KEY, "u-1", expect.objectContaining({ name: "Padarias SP" }));
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ organizationId: ORG, resourceId: "camp-1" }));
+  });
+
+  it("repetição idempotente não audita de novo", async () => {
+    h.criar.mockResolvedValue({ campaign: { id: "camp-1", name: "x", status: "draft", search: {} }, repetida: true });
+    const res = await POST(req("/api/v1/prospecting/receita", ENTRADA, { "Idempotency-Key": KEY }));
+    expect(res.status).toBe(201);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it("Idempotency-Key que não é uuid → 422", async () => {

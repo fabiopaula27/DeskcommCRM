@@ -912,11 +912,12 @@ export async function enfileirarCandidatos(
   db: pg.PoolClient,
   admin: SupabaseClient,
   org: string,
-  c: Pick<Campaign, "id" | "name">,
-  config: CampaignConfig,
+  c: Pick<Campaign, "id" | "name"> & { search?: unknown },
+  configRecebida: CampaignConfig,
   candidates: Candidate[],
 ) {
   const id = c.id;
+  const config = comEntradaDaOrigem(c.search, configRecebida);
   for (const p of candidates) {
     // Quem saiu da seleção por NÃO TER WHATSAPP leva esse motivo, e não "não
     // selecionada pelo operador": quem tirou foi o produto, e a tela não a devolve.
@@ -949,6 +950,18 @@ export async function enfileirarCandidatos(
     await criarPegadaDoCandidato(db, admin, org, c, config, p, triagem.contatoDaCampanha);
   }
 }
+/**
+ * BUSCA NA RECEITA ENTRA NO CRM SÓ NO ENVIO. Requisito do dono: contato e negócio nascem
+ * na primeira mensagem, nunca na importação — os lotes chegam aos milhares ao longo de
+ * semanas, e `on_start` encheria o funil de quem ninguém abordou. Qualquer config de
+ * campanha `search.origem = 'receita'` é forçada a `on_send`, venha de onde vier.
+ */
+export function comEntradaDaOrigem(search: unknown, config: CampaignConfig): CampaignConfig {
+  const receita =
+    typeof search === "object" && search !== null && (search as { origem?: unknown }).origem === "receita";
+  return receita ? { ...config, funnel_entry: "on_send" } : config;
+}
+
 export async function activateCampaign(
   pool: pg.Pool,
   admin: SupabaseClient,
@@ -957,7 +970,7 @@ export async function activateCampaign(
   input: CampaignConfig,
 ) {
   return withProspectingLock(pool, org, async (db) => {
-    const config = await validateConfig(db, org, input);
+    const validada = await validateConfig(db, org, input);
     const c = (
       await db.query<Campaign>(
         "select * from prospecting_campaigns where organization_id=$1 and id=$2",
@@ -965,6 +978,7 @@ export async function activateCampaign(
       )
     ).rows[0];
     if (!c) throw new ProspectingError("Campanha não encontrada.", 404);
+    const config = comEntradaDaOrigem(c.search, validada);
     if (c.status !== "draft" || c.search_status !== "succeeded")
       throw new ProspectingError(
         "Aguarde a busca terminar; uma campanha já iniciada deve ser retomada.",

@@ -316,7 +316,8 @@ describe("criarBuscaReceita", () => {
 
   it("cria a campanha em rascunho com o search da Receita", async () => {
     const { pool: p, sqls } = pool();
-    const c = await criarBuscaReceita(p, ORG, "rid", "actor", INPUT, AGORA);
+    const { campaign: c, repetida } = await criarBuscaReceita(p, ORG, "rid", "actor", INPUT, AGORA);
+    expect(repetida).toBe(false);
     const s = c.search as BuscaDaReceita;
     expect(s).toMatchObject({
       origem: "receita",
@@ -328,6 +329,14 @@ describe("criarBuscaReceita", () => {
     });
     const ins = sqls.find((q) => q.sql.startsWith("insert into prospecting_campaigns"))!;
     expect(ins.sql).toContain("search_status");
+    // Contato/negócio só no envio: a campanha já nasce com funnel_entry on_send.
+    expect(JSON.parse(String(ins.params![4]))).toEqual({ funnel_entry: "on_send" });
+  });
+
+  it("recusa termina_em inválido (relógio inválido) sem tocar o banco", async () => {
+    const { pool: p, sqls } = pool();
+    await expect(criarBuscaReceita(p, ORG, "rid", "actor", INPUT, new Date(NaN))).rejects.toThrow();
+    expect(sqls.some((q) => q.sql.startsWith("insert"))).toBe(false);
   });
 
   it("recusa agendamento inválido antes de tocar o banco", async () => {
@@ -340,8 +349,9 @@ describe("criarBuscaReceita", () => {
 
   it("é idempotente pelo request_id", async () => {
     const { pool: p, sqls } = pool({ id: CAMPANHA, search: { origem: "receita" } });
-    const c = await criarBuscaReceita(p, ORG, "rid", "actor", INPUT, AGORA);
+    const { campaign: c, repetida } = await criarBuscaReceita(p, ORG, "rid", "actor", INPUT, AGORA);
     expect(c.id).toBe(CAMPANHA);
+    expect(repetida).toBe(true);
     expect(sqls.some((q) => q.sql.startsWith("insert into prospecting_campaigns"))).toBe(false);
   });
 });

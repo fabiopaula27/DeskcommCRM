@@ -92,16 +92,17 @@ export async function criarBuscaReceita(
   _actor: string,
   input: EntradaDaBuscaReceita,
   agora: Date = new Date(),
-): Promise<Campaign> {
+): Promise<{ campaign: Campaign; repetida: boolean }> {
   // Valida ANTES do lock: entrada inválida nunca chega ao banco (ZodError sobe para a rota).
   const v = buscaReceitaInputSchema.parse(input);
+  const termina = new Date(agora.getTime() + v.agendamento.semanas * 7 * 86_400_000);
+  if (!Number.isFinite(termina.getTime())) throw new RangeError("Data de término da busca inválida.");
   return withProspectingLock(pool, org, async (db) => {
     const prior = await db.query<Campaign>(
       "select * from prospecting_campaigns where organization_id=$1 and request_id=$2",
       [org, requestId],
     );
-    if (prior.rows[0]) return prior.rows[0];
-    const termina = new Date(agora.getTime() + v.agendamento.semanas * 7 * 86_400_000);
+    if (prior.rows[0]) return { campaign: prior.rows[0], repetida: true };
     const search: BuscaDaReceita = {
       origem: "receita",
       name: v.name,
@@ -117,10 +118,11 @@ export async function criarBuscaReceita(
       esgotada: false,
     };
     const { rows } = await db.query<Campaign>(
-      "insert into prospecting_campaigns(organization_id,request_id,name,search,search_status) values($1,$2,$3,$4,'succeeded') returning *",
-      [org, requestId, v.name, search],
+      "insert into prospecting_campaigns(organization_id,request_id,name,search,search_status,config) values($1,$2,$3,$4,'succeeded',$5::jsonb) returning *",
+      // Contato e negócio só na primeira mensagem (`comEntradaDaOrigem` força o mesmo ao iniciar).
+      [org, requestId, v.name, search, JSON.stringify({ funnel_entry: "on_send" })],
     );
-    return rows[0]!;
+    return { campaign: rows[0]!, repetida: false };
   });
 }
 
