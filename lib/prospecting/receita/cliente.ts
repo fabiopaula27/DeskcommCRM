@@ -61,6 +61,16 @@ function validarBaseUrl(bruta: string): string {
   } catch {
     throw new ReceitaApiError("O endereço da API da Receita é inválido.", "invalid");
   }
+  // Metadados de nuvem e link-local nunca são a API da Receita. Outros hosts
+  // privados seguem permitidos: quem se hospeda sozinho pode rodá-la no mesmo servidor.
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (
+    host === "metadata.google.internal" ||
+    /^169\.254\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^fe[89ab][0-9a-f]:/.test(host)
+  ) {
+    throw new ReceitaApiError("O endereço da API da Receita não é permitido.", "invalid");
+  }
   const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
   const ok =
     u.protocol === "https:" ||

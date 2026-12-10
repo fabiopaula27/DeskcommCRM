@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   upsert: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  removidas: 1,
   linha: null as Record<string, unknown> | null,
 }));
 
@@ -21,7 +22,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: h.linha, error: null }) }) }),
       upsert: h.upsert,
       update: (v: unknown) => ({ eq: async () => h.update(v) }),
-      delete: () => ({ eq: async () => h.remove() }),
+      delete: () => ({
+        eq: () => ({
+          select: async () => ({ data: Array.from({ length: h.removidas }, () => ({})), error: h.remove().error }),
+        }),
+      }),
     }),
   }),
 }));
@@ -51,6 +56,7 @@ beforeEach(() => {
   h.update.mockReset().mockReturnValue({ error: null });
   h.remove.mockReset().mockReturnValue({ error: null });
   h.linha = null;
+  h.removidas = 1;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -123,7 +129,7 @@ describe("config da Receita", () => {
       api_key_tag: bufToBytea(c.tag),
     };
     fetchMock.mockResolvedValue(pagina());
-    const res = await PUT(put({ base_url: "https://novo.exemplo.com" }));
+    const res = await PUT(put({ base_url: "https://r.exemplo.com/v2" }));
     expect(res.status).toBe(200);
     expect(JSON.stringify(fetchMock.mock.calls[0])).toContain(CHAVE);
     expect(h.upsert.mock.calls[0]![0].api_key_last4).toBe("1234");
@@ -157,5 +163,81 @@ describe("config da Receita", () => {
     expect((await DELETE()).status).toBe(200);
     expect(h.remove).toHaveBeenCalled();
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "prospecting.receita_config_removed" }));
+  });
+
+  const linhaCifrada = (base_url: string) => {
+    const c = encryptKey(CHAVE);
+    return {
+      base_url,
+      api_key_ciphertext: bufToBytea(c.ciphertext),
+      api_key_iv: bufToBytea(c.iv),
+      api_key_tag: bufToBytea(c.tag),
+    };
+  };
+
+  it("trocar o endereço sem api_key -> 422 receita_chave_obrigatoria e a chave guardada não sai", async () => {
+    h.linha = linhaCifrada("https://r.exemplo.com");
+    const res = await PUT(put({ base_url: "https://outro.exemplo.net" }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("receita_chave_obrigatoria");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.upsert).not.toHaveBeenCalled();
+  });
+
+  it("mesmo endereço (origem) sem api_key segue válido, mesmo com caminho diferente", async () => {
+    h.linha = linhaCifrada("https://r.exemplo.com/api");
+    fetchMock.mockResolvedValue(pagina());
+    expect((await PUT(put({ base_url: "https://r.exemplo.com/v2" }))).status).toBe(200);
+  });
+
+  it.each(["http://169.254.169.254/x", "https://metadata.google.internal", "https://[fe80::1]"])(
+    "endereço de metadados/link-local %s -> 422 receita_invalida sem chamar a rede",
+    async (url) => {
+      const res = await PUT(put({ base_url: url, api_key: CHAVE }));
+      expect(res.status).toBe(422);
+      expect((await res.json()).error.code).toBe("receita_invalida");
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("http://localhost é aceito fora de produção", async () => {
+    fetchMock.mockResolvedValue(pagina());
+    expect((await PUT(put({ base_url: "http://localhost:8000", api_key: CHAVE }))).status).toBe(200);
+  });
+
+  it("host privado comum (mesmo servidor) continua permitido", async () => {
+    fetchMock.mockResolvedValue(pagina());
+    expect((await PUT(put({ base_url: "https://10.0.0.5", api_key: CHAVE }))).status).toBe(200);
+  });
+
+  it("sem cifra disponível, a rede nem é chamada", async () => {
+    const env = await import("@/lib/env");
+    const antes = env.env.AI_CRED_AES_KEY;
+    (env.env as { AI_CRED_AES_KEY?: string }).AI_CRED_AES_KEY = undefined;
+    vi.resetModules();
+    try {
+      const { PUT: PUT2 } = await import("./route");
+      const res = await PUT2(put({ base_url: "https://r.exemplo.com", api_key: CHAVE }));
+      expect(res.status).toBe(503);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      (env.env as { AI_CRED_AES_KEY?: string }).AI_CRED_AES_KEY = antes;
+    }
+  });
+
+  it("DELETE sem linha existente não audita", async () => {
+    h.removidas = 0;
+    expect((await DELETE()).status).toBe(200);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("linha existe mas não decifra -> 409 receita_chave_ilegivel (PUT sem chave e testar)", async () => {
+    h.linha = { base_url: "https://r.exemplo.com", api_key_ciphertext: "\\x00", api_key_iv: "\\x00", api_key_tag: "\\x00" };
+    const r1 = await PUT(put({ base_url: "https://r.exemplo.com" }));
+    expect(r1.status).toBe(409);
+    expect((await r1.json()).error.code).toBe("receita_chave_ilegivel");
+    const r2 = await TESTAR();
+    expect(r2.status).toBe(409);
+    expect((await r2.json()).error.code).toBe("receita_chave_ilegivel");
   });
 });

@@ -21,25 +21,42 @@ export function mensagemDoErroDaReceita(e: unknown): string {
   }
 }
 
-/** Credencial da organização, decifrada. Só server-side; `null` se não configurada ou ilegível. */
-export async function lerConfigReceita(
+export type EstadoConfigReceita =
+  | { estado: "ausente" }
+  | { estado: "ilegivel" }
+  | { estado: "ok"; baseUrl: string; apiKey: string };
+
+/** Distingue "não configurada" de "há linha, mas a chave não decifra" (cifra trocada, dado corrompido). */
+export async function lerEstadoConfigReceita(
   admin: SupabaseClient,
   organizationId: string,
-): Promise<{ baseUrl: string; apiKey: string } | null> {
+): Promise<EstadoConfigReceita> {
   const { data, error } = await admin
     .from("prospecting_receita_settings")
     .select("base_url, api_key_ciphertext, api_key_iv, api_key_tag")
     .eq("organization_id", organizationId)
     .maybeSingle();
-  if (error || !data) return null;
+  if (error) return { estado: "ilegivel" };
+  if (!data) return { estado: "ausente" };
   try {
     const apiKey = decryptKey({
       ciphertext: byteaToBuffer(data.api_key_ciphertext),
       iv: byteaToBuffer(data.api_key_iv),
       tag: byteaToBuffer(data.api_key_tag),
     });
-    return { baseUrl: data.base_url as string, apiKey };
+    return { estado: "ok", baseUrl: data.base_url as string, apiKey };
   } catch {
-    return null;
+    return { estado: "ilegivel" };
   }
 }
+
+/** Credencial da organização, decifrada. Só server-side; `null` se não configurada ou ilegível. */
+export async function lerConfigReceita(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<{ baseUrl: string; apiKey: string } | null> {
+  const e = await lerEstadoConfigReceita(admin, organizationId);
+  return e.estado === "ok" ? { baseUrl: e.baseUrl, apiKey: e.apiKey } : null;
+}
+
+export const MENSAGEM_CHAVE_ILEGIVEL = "Não foi possível ler a chave salva. Informe a chave de novo.";

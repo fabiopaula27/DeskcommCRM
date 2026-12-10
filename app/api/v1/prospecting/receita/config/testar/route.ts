@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { criarClienteReceita } from "@/lib/prospecting/receita/cliente";
-import { lerConfigReceita, mensagemDoErroDaReceita } from "@/lib/prospecting/receita/config";
+import { lerEstadoConfigReceita, MENSAGEM_CHAVE_ILEGIVEL, mensagemDoErroDaReceita } from "@/lib/prospecting/receita/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +25,10 @@ export async function POST() {
   if (!authz.ok) return authz.response;
   const org = authz.org.orgId;
   const admin = createAdminClient();
-  const cfg = await lerConfigReceita(admin, org);
-  if (!cfg)
+  const cfg = await lerEstadoConfigReceita(admin, org);
+  if (cfg.estado === "ilegivel")
+    return fail("receita_chave_ilegivel", MENSAGEM_CHAVE_ILEGIVEL, 409, { requestId, headers });
+  if (cfg.estado === "ausente")
     return fail("not_found", "A integração com o Sistema Receita ainda não foi configurada.", 404, {
       requestId,
       headers,
@@ -34,7 +36,7 @@ export async function POST() {
 
   let erro: string | null = null;
   try {
-    await criarClienteReceita(cfg).testar();
+    await criarClienteReceita({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey }).testar();
   } catch (e) {
     erro = mensagemDoErroDaReceita(e);
   }

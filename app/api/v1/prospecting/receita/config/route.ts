@@ -20,7 +20,7 @@ import { bufToBytea, encryptKey } from "@/lib/crypto/aes_gcm";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { criarClienteReceita, ReceitaApiError } from "@/lib/prospecting/receita/cliente";
-import { lerConfigReceita, mensagemDoErroDaReceita } from "@/lib/prospecting/receita/config";
+import { lerEstadoConfigReceita, MENSAGEM_CHAVE_ILEGIVEL, mensagemDoErroDaReceita } from "@/lib/prospecting/receita/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,14 @@ const corpoSchema = z.strictObject({
   base_url: z.string().trim().min(1).max(300),
   api_key: z.string().trim().min(8).max(500).optional(),
 });
+
+function origemDe(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
 
 function falhaDoTeste(e: unknown, requestId: string) {
   const kind = e instanceof ReceitaApiError ? e.kind : "invalid";
@@ -76,20 +84,23 @@ export async function PUT(req: NextRequest) {
       headers,
     });
   const admin = createAdminClient();
-  const atual = parsed.data.api_key ? null : await lerConfigReceita(admin, org);
-  const apiKey = parsed.data.api_key ?? atual?.apiKey;
-  if (!apiKey)
-    return fail("validation_failed", "Informe a chave de API do Sistema Receita.", 422, { requestId, headers });
-
-  let baseUrl = parsed.data.base_url;
-  try {
-    const cliente = criarClienteReceita({ baseUrl, apiKey });
-    await cliente.testar();
-  } catch (e) {
-    return falhaDoTeste(e, requestId);
+  let apiKey = parsed.data.api_key;
+  if (!apiKey) {
+    const atual = await lerEstadoConfigReceita(admin, org);
+    if (atual.estado === "ilegivel")
+      return fail("receita_chave_ilegivel", MENSAGEM_CHAVE_ILEGIVEL, 409, { requestId, headers });
+    if (atual.estado === "ausente")
+      return fail("validation_failed", "Informe a chave de API do Sistema Receita.", 422, { requestId, headers });
+    // A chave guardada só viaja para o endereço a que foi dada: outro destino pede a chave de novo.
+    if (origemDe(parsed.data.base_url) !== origemDe(atual.baseUrl))
+      return fail("receita_chave_obrigatoria", "Informe a chave de novo ao trocar o endereço.", 422, {
+        requestId,
+        headers,
+      });
+    apiKey = atual.apiKey;
   }
-  baseUrl = baseUrl.replace(/\/+$/, "");
 
+  // A cifra precisa estar disponível ANTES de tocar o serviço remoto.
   let cifra: ReturnType<typeof encryptKey>;
   try {
     cifra = encryptKey(apiKey);
@@ -101,6 +112,15 @@ export async function PUT(req: NextRequest) {
       { requestId, headers },
     );
   }
+
+  let baseUrl = parsed.data.base_url;
+  try {
+    await criarClienteReceita({ baseUrl, apiKey }).testar();
+  } catch (e) {
+    return falhaDoTeste(e, requestId);
+  }
+  baseUrl = baseUrl.replace(/\/+$/, "");
+
   const { error } = await admin.from("prospecting_receita_settings").upsert(
     {
       organization_id: org,
@@ -142,15 +162,21 @@ export async function DELETE() {
   if (!authz.ok) return authz.response;
   const org = authz.org.orgId;
   const admin = createAdminClient();
-  const { error } = await admin.from("prospecting_receita_settings").delete().eq("organization_id", org);
+  const { data, error } = await admin
+    .from("prospecting_receita_settings")
+    .delete()
+    .eq("organization_id", org)
+    .select("organization_id");
   if (error) return fail("internal_error", "Não foi possível remover a configuração.", 500, { requestId, headers });
-  void audit({
-    action: "prospecting.receita_config_removed",
-    organizationId: org,
-    actorUserId: authz.user.id,
-    resourceType: "prospecting_receita",
-    metadata: {},
-    requestId,
-  });
+  // Só há mutação (e auditoria) se havia linha para remover.
+  if (data && data.length > 0)
+    void audit({
+      action: "prospecting.receita_config_removed",
+      organizationId: org,
+      actorUserId: authz.user.id,
+      resourceType: "prospecting_receita",
+      metadata: {},
+      requestId,
+    });
   return ok({ configurado: false }, { requestId, headers });
 }
