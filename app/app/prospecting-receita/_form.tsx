@@ -11,6 +11,7 @@ import { randomId } from "@/lib/random-id";
 import { FILTROS_RECEITA_OCULTOS, type FiltrosReceita } from "@/lib/prospecting/receita/filtros";
 import { agendamentoReceitaSchema } from "@/lib/prospecting/receita/busca-schema";
 import { mensagemDoErro } from "./_erro";
+import { ComboboxMulti } from "./_combobox-multi";
 
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 
@@ -69,47 +70,6 @@ const MAX_SUGESTOES = 50;
 /** Minúsculas sem acento: "São" casa com "SAO". */
 const semAcento = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Chips removíveis, com o mesmo visual da lista de valores. */
-function Chips({ itens, onRemover }: { itens: { chave: number; rotulo: string }[]; onRemover: (c: number) => void }) {
-  const t = useT();
-  if (itens.length === 0) return null;
-  return (
-    <ul className="mt-2 flex flex-wrap gap-1">
-      {itens.map((i) => (
-        <li key={i.chave}>
-          <button
-            type="button"
-            className="rounded-md border bg-muted/30 px-2 py-0.5 text-xs"
-            onClick={() => onRemover(i.chave)}
-            aria-label={`${t("Remover")} ${i.rotulo}`}
-          >
-            {i.rotulo} ×
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Sugestoes({ itens, onEscolher }: { itens: { chave: number; rotulo: string }[]; onEscolher: (c: number) => void }) {
-  if (itens.length === 0) return null;
-  return (
-    <ul className="mt-1 max-h-48 overflow-y-auto rounded-md border">
-      {itens.map((i) => (
-        <li key={i.chave}>
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left text-sm hover:bg-muted/50"
-            onClick={() => onEscolher(i.chave)}
-          >
-            {i.rotulo}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** Cidades das UFs marcadas, escolhidas pelo nome. Guarda o código da Receita (não IBGE). */
 function CampoCidades({
   ufs,
@@ -128,7 +88,9 @@ function CampoCidades({
   const [lista, setLista] = useState<Municipio[]>([]);
   const [texto, setTexto] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [carregadoPara, setCarregadoPara] = useState("");
   const chave = [...ufs].sort().join(",");
+  const carregando = !!chave && carregadoPara !== chave;
   useEffect(() => {
     if (!chave) return;
     let vivo = true;
@@ -142,6 +104,9 @@ function CampoCidades({
       })
       .catch((e) => {
         if (vivo) setErro(mensagemDoErro(e, t("Não foi possível carregar as cidades. Confira a conexão e tente de novo.")));
+      })
+      .finally(() => {
+        if (vivo) setCarregadoPara(chave);
       });
     return () => {
       vivo = false;
@@ -149,43 +114,31 @@ function CampoCidades({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando as UFs mudam
   }, [chave]);
   const busca = semAcento(texto.trim());
-  const sugestoes = busca && chave
-    ? lista
-        .filter((m) => !valores.includes(m.codigo) && semAcento(m.nome).includes(busca))
-        .slice(0, MAX_SUGESTOES)
+  const opcoes = chave
+    ? lista.filter((m) => semAcento(m.nome).includes(busca)).slice(0, MAX_SUGESTOES)
     : [];
-  const rotulo = (c: number) => (conhecidos[c] ? `${conhecidos[c].nome} — ${conhecidos[c].uf}` : String(c));
   return (
-    <div>
-      <Label htmlFor="receita-municipio">{t("Cidades")}</Label>
-      <Input
-        id="receita-municipio"
-        className="mt-1"
-        value={texto}
-        disabled={!chave}
-        placeholder={chave ? t("Digite o nome da cidade") : undefined}
-        onChange={(e) => setTexto(e.target.value)}
-      />
-      <p className="mt-1 text-xs text-muted-foreground">
-        {t("Opcional. Escolha um ou mais estados acima para listar as cidades.")}
-      </p>
-      {erro && <p className="mt-1 text-xs text-destructive">{erro}</p>}
-      <Sugestoes
-        itens={sugestoes.map((m) => ({ chave: m.codigo, rotulo: `${m.nome} — ${m.uf}` }))}
-        onEscolher={(c) => {
-          onChange([...valores, c]);
-          setTexto("");
-        }}
-      />
-      <Chips
-        itens={valores.map((c) => ({ chave: c, rotulo: rotulo(c) }))}
-        onRemover={(c) => onChange(valores.filter((x) => x !== c))}
-      />
-    </div>
+    <ComboboxMulti
+      id="receita-municipio"
+      rotulo={t("Cidades (múltiplas)")}
+      placeholder={t("Digite para buscar cidade...")}
+      rotuloBusca={t("Buscar cidade")}
+      ajuda={chave ? undefined : t("Escolha um ou mais estados acima para listar as cidades.")}
+      desabilitado={!chave}
+      opcoes={opcoes.map((m) => ({ chave: m.codigo, rotulo: `${m.nome} — ${m.uf}` }))}
+      carregando={carregando}
+      erro={chave ? erro : null}
+      vazio={t("Nenhuma cidade encontrada.")}
+      busca={texto}
+      onBusca={setTexto}
+      valores={valores}
+      rotuloDoValor={(c) => (conhecidos[c] ? `${conhecidos[c].nome} — ${conhecidos[c].uf}` : String(c))}
+      onChange={onChange}
+    />
   );
 }
 
-/** CNAE pela descrição: busca na API (debounce de 300 ms), clique adiciona. */
+/** CNAE pela descrição: busca na API (debounce de 300 ms); vazio traz os primeiros. */
 function CampoCnae({
   valores,
   conhecidos,
@@ -201,11 +154,12 @@ function CampoCnae({
   const [texto, setTexto] = useState("");
   const [resultados, setResultados] = useState<Cnae[]>([]);
   const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
   useEffect(() => {
     const q = texto.trim();
-    if (!q) return;
     let vivo = true;
     const id = setTimeout(() => {
+      setCarregando(true);
       apiClient
         .get<{ data: Cnae[] }>(`/api/v1/prospecting/receita/cnaes?q=${encodeURIComponent(q)}`)
         .then((r) => {
@@ -216,6 +170,9 @@ function CampoCnae({
         })
         .catch((e) => {
           if (vivo) setErro(mensagemDoErro(e, t("Não foi possível buscar CNAEs. Confira a conexão e tente de novo.")));
+        })
+        .finally(() => {
+          if (vivo) setCarregando(false);
         });
     }, 300);
     return () => {
@@ -224,33 +181,22 @@ function CampoCnae({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- busca só quando o texto muda
   }, [texto]);
-  const rotulo = (c: number) => (conhecidos[c] ? `${c} — ${conhecidos[c].descricao}` : String(c));
   return (
-    <div>
-      <Label htmlFor="receita-cnae">{t("CNAEs")}</Label>
-      <Input
-        id="receita-cnae"
-        className="mt-1"
-        value={texto}
-        placeholder={t("Busque pela atividade, ex.: padaria")}
-        onChange={(e) => setTexto(e.target.value)}
-      />
-      <p className="mt-1 text-xs text-muted-foreground">{t("Escolha uma ou mais atividades na lista.")}</p>
-      {erro && <p className="mt-1 text-xs text-destructive">{erro}</p>}
-      <Sugestoes
-        itens={(texto.trim() ? resultados : [])
-          .filter((c) => !valores.includes(c.codigo))
-          .map((c) => ({ chave: c.codigo, rotulo: `${c.codigo} — ${c.descricao}` }))}
-        onEscolher={(c) => {
-          onChange([...valores, c]);
-          setTexto("");
-        }}
-      />
-      <Chips
-        itens={valores.map((c) => ({ chave: c, rotulo: rotulo(c) }))}
-        onRemover={(c) => onChange(valores.filter((x) => x !== c))}
-      />
-    </div>
+    <ComboboxMulti
+      id="receita-cnae"
+      rotulo={t("CNAEs (múltiplos)")}
+      placeholder={t("Digite para buscar CNAE...")}
+      rotuloBusca={t("Buscar CNAE")}
+      opcoes={resultados.map((c) => ({ chave: c.codigo, rotulo: `${c.codigo} — ${c.descricao}` }))}
+      carregando={carregando}
+      erro={erro}
+      vazio={t("Nenhum CNAE encontrado.")}
+      busca={texto}
+      onBusca={setTexto}
+      valores={valores}
+      rotuloDoValor={(c) => (conhecidos[c] ? `${c} — ${conhecidos[c].descricao}` : String(c))}
+      onChange={onChange}
+    />
   );
 }
 

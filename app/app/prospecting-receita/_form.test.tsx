@@ -41,8 +41,14 @@ function mockListas() {
 
 async function adicionarCnae() {
   mockListas();
-  fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "panific" } });
-  fireEvent.click(await screen.findByRole("button", { name: /1091102 — Fabricação/ }));
+  fireEvent.click(screen.getByRole("combobox", { name: "CNAEs (múltiplos)" }));
+  fireEvent.change(screen.getByLabelText("Buscar CNAE"), { target: { value: "panific" } });
+  fireEvent.click(await screen.findByRole("option", { name: /1091102 — Fabricação/ }));
+  fireEvent.keyDown(screen.getByLabelText("Buscar CNAE"), { key: "Escape" });
+}
+
+function abrirCidades() {
+  fireEvent.click(screen.getByRole("combobox", { name: "Cidades (múltiplas)" }));
 }
 
 function renderizar() {
@@ -111,17 +117,47 @@ describe("Nova busca na Receita", () => {
 });
 
 describe("Cidades e CNAE por nome", () => {
-  it("cidades listam só as das UFs marcadas e filtram pelo nome", async () => {
+  it("sem UF o campo de cidades fica desabilitado com ajuda", () => {
+    renderizar();
+    abrirAba("Filtros");
+    expect(screen.getByRole("combobox", { name: "Cidades (múltiplas)" })).toBeDisabled();
+    expect(screen.getByText("Escolha um ou mais estados acima para listar as cidades.")).toBeInTheDocument();
+  });
+
+  it("abrir mostra a busca; filtra sem acento; clicar marca e mantém aberto; clicar de novo desmarca", async () => {
     mockListas();
     renderizar();
     abrirAba("Filtros");
-    expect(screen.getByText("Opcional. Escolha um ou mais estados acima para listar as cidades.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
-    fireEvent.change(await screen.findByLabelText("Cidades"), { target: { value: "camp" } });
-    expect(await screen.findByRole("button", { name: "CAMPINAS — SP" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "SAO PAULO — SP" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Cidades"), { target: { value: "rio" } });
-    expect(screen.queryByRole("button", { name: /RIO DE JANEIRO/ })).toBeNull();
+    await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Cidades (múltiplas)" })).toBeEnabled());
+    abrirCidades();
+    const busca = screen.getByLabelText("Buscar cidade");
+    fireEvent.change(busca, { target: { value: "são" } });
+    const op = await screen.findByRole("option", { name: "SAO PAULO — SP" });
+    expect(screen.queryByRole("option", { name: "CAMPINAS — SP" })).toBeNull();
+    fireEvent.click(op);
+    expect(screen.getByRole("option", { name: "SAO PAULO — SP" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Remover SAO PAULO — SP" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Buscar cidade")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "SAO PAULO — SP" }));
+    expect(screen.queryByRole("button", { name: "Remover SAO PAULO — SP" })).toBeNull();
+  });
+
+  it("teclado: seta e Enter escolhem; Escape fecha", async () => {
+    mockListas();
+    renderizar();
+    abrirAba("Filtros");
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Cidades (múltiplas)" })).toBeEnabled());
+    abrirCidades();
+    await screen.findByRole("option", { name: "CAMPINAS — SP" });
+    const busca = screen.getByLabelText("Buscar cidade");
+    fireEvent.keyDown(busca, { key: "ArrowDown" });
+    fireEvent.keyDown(busca, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Remover CAMPINAS — SP" })).toBeInTheDocument();
+    fireEvent.keyDown(busca, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByLabelText("Buscar cidade")).toBeNull());
+    expect(screen.getByRole("combobox", { name: "Cidades (múltiplas)" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("desmarcar a UF tira as cidades dela", async () => {
@@ -130,17 +166,17 @@ describe("Cidades e CNAE por nome", () => {
     abrirAba("Filtros");
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "RJ" }));
-    fireEvent.change(await screen.findByLabelText("Cidades"), { target: { value: "sao" } });
-    fireEvent.click(await screen.findByRole("button", { name: "SAO PAULO — SP" }));
-    fireEvent.change(screen.getByLabelText("Cidades"), { target: { value: "rio" } });
-    fireEvent.click(await screen.findByRole("button", { name: "RIO DE JANEIRO — RJ" }));
+    abrirCidades();
+    fireEvent.click(await screen.findByRole("option", { name: "SAO PAULO — SP" }));
+    fireEvent.click(screen.getByRole("option", { name: "RIO DE JANEIRO — RJ" }));
+    fireEvent.keyDown(screen.getByLabelText("Buscar cidade"), { key: "Escape" });
     expect(screen.getByRole("button", { name: "Remover SAO PAULO — SP" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     expect(screen.queryByRole("button", { name: "Remover SAO PAULO — SP" })).toBeNull();
     expect(screen.getByRole("button", { name: "Remover RIO DE JANEIRO — RJ" })).toBeInTheDocument();
   });
 
-  it("busca de CNAE adiciona chip com código e descrição", async () => {
+  it("busca de CNAE chama a API e adiciona chip com código e descrição", async () => {
     renderizar();
     abrirAba("Filtros");
     await adicionarCnae();
