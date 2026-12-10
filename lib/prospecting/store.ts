@@ -21,6 +21,7 @@ import {
   type CampaignPace,
   type SearchInput,
   type BuscaDaPlanilha,
+  type BuscaDaReceita,
   type Prospect,
 } from "./schema";
 import { CanalReconectandoError, ProspectingError } from "./provider";
@@ -49,7 +50,7 @@ export interface Campaign {
   id: string;
   organization_id: string;
   name: string;
-  search: SearchInput | BuscaDaPlanilha;
+  search: SearchInput | BuscaDaPlanilha | BuscaDaReceita;
   config: CampaignConfig | null;
   status: string;
   search_status: string;

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { SiteEnrichment } from "@/lib/prospecting/site-classify";
 import type { PreviaSalva } from "@/lib/prospecting/previa";
+import type { FiltrosReceita } from "@/lib/prospecting/receita/filtros";
 
 /**
  * Os dois números do RITMO da campanha, com os mesmos limites no início e no
@@ -161,6 +162,41 @@ export interface BuscaDaPlanilha {
   origem_da_lista: string;
   avaliar_site: boolean;
   gerar_previa: boolean;
+}
+/** Quando e quanto a busca na Receita importa por dia (`lib/prospecting/receita/busca.ts`). */
+export interface AgendamentoReceita {
+  limite_diario: number;
+  intervalo_segundos: number;
+  hora_inicio: string;
+  hora_fim: string;
+  fuso: string;
+  dias: number[];
+  semanas: number;
+}
+/**
+ * O `search` (jsonb) da campanha que nasce de uma busca na API do Sistema Receita. Como a
+ * planilha, não tem `run_id` nem provedor de Maps: os candidatos entram aos lotes pelo cron
+ * (`importarLoteReceita`), e `cursor`/`importados_hoje`/`dia_da_contagem`/`esgotada` são o
+ * estado dessa importação. `name`/`niche` são os que o resto da esteira lê.
+ */
+export interface BuscaDaReceita {
+  origem: "receita";
+  name: string;
+  niche: string;
+  blacklist_cnpjs: string[];
+  filtros: FiltrosReceita;
+  agendamento: AgendamentoReceita;
+  enriquecimento: {
+    dados_socios: boolean;
+    apenas_socio_admin: boolean;
+    verificar_whatsapp: boolean;
+    permitir_duplicados: boolean;
+  };
+  cursor: string | null;
+  importados_hoje: number;
+  dia_da_contagem: string | null;
+  termina_em: string;
+  esgotada: boolean;
 }
 const CAIXA_DO_FORMULARIO = z
   .enum(["true", "false"])
