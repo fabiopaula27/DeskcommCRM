@@ -4,6 +4,7 @@ import { normalizeProspectPhone, type AgendamentoReceita, type BuscaDaReceita, t
 import { gravarCandidatos, withProspectingLock, type Campaign } from "../store";
 import { ReceitaApiError, type EmpresaReceita, type SocioReceita } from "./cliente";
 import type { FiltrosReceita } from "./filtros";
+import { buscaReceitaInputSchema } from "./busca-schema";
 
 /**
  * BUSCA NA RECEITA → CANDIDATOS. Só cria a campanha (rascunho) e grava em
@@ -14,8 +15,8 @@ import type { FiltrosReceita } from "./filtros";
 /** Qualificações de sócio que administram (tabela da Receita): 5, 10, 16 e 49. */
 export const QUALIFICACOES_ADMIN = new Set([5, 10, 16, 49]);
 
-/** Página máxima da API e teto de páginas por lote (evita um lote varrer a base inteira). */
-const PAGINA_MAXIMA = 500;
+/** Página da API (até 100 por chamada) e teto de páginas por lote (evita um lote varrer a base inteira). */
+const PAGINA_PADRAO = 100;
 const PAGINAS_POR_LOTE = 10;
 
 export type ClienteReceitaDaBusca = {
@@ -92,21 +93,23 @@ export async function criarBuscaReceita(
   input: EntradaDaBuscaReceita,
   agora: Date = new Date(),
 ): Promise<Campaign> {
+  // Valida ANTES do lock: entrada inválida nunca chega ao banco (ZodError sobe para a rota).
+  const v = buscaReceitaInputSchema.parse(input);
   return withProspectingLock(pool, org, async (db) => {
     const prior = await db.query<Campaign>(
       "select * from prospecting_campaigns where organization_id=$1 and request_id=$2",
       [org, requestId],
     );
     if (prior.rows[0]) return prior.rows[0];
-    const termina = new Date(agora.getTime() + input.agendamento.semanas * 7 * 86_400_000);
+    const termina = new Date(agora.getTime() + v.agendamento.semanas * 7 * 86_400_000);
     const search: BuscaDaReceita = {
       origem: "receita",
-      name: input.name,
-      niche: input.niche,
-      blacklist_cnpjs: [...new Set(input.blacklist_cnpjs.map(soDigitos).filter((c) => c.length === 14))],
-      filtros: input.filtros,
-      agendamento: input.agendamento,
-      enriquecimento: input.enriquecimento,
+      name: v.name,
+      niche: v.niche,
+      blacklist_cnpjs: v.blacklist_cnpjs,
+      filtros: v.filtros,
+      agendamento: v.agendamento,
+      enriquecimento: v.enriquecimento,
       cursor: null,
       importados_hoje: 0,
       dia_da_contagem: null,
@@ -115,7 +118,7 @@ export async function criarBuscaReceita(
     };
     const { rows } = await db.query<Campaign>(
       "insert into prospecting_campaigns(organization_id,request_id,name,search,search_status) values($1,$2,$3,$4,'succeeded') returning *",
-      [org, requestId, input.name, search],
+      [org, requestId, v.name, search],
     );
     return rows[0]!;
   });
@@ -123,9 +126,22 @@ export async function criarBuscaReceita(
 
 /**
  * Um lote: até `limite_diario - importados_hoje` empresas (contagem por dia no fuso).
- * Pula blacklist; sem `permitir_duplicados`, pula CNPJ que já é candidato na organização.
- * Com duplicados, a chave vira `cnpj:<cnpj>:<campanha>` — mas o `unique` de telefone por
- * organização continua valendo, então o mesmo telefone não entra duas vezes (conta como pulado).
+ *
+ * **Quem chama DEVE segurar `withProspectingLock` da organização** (o cron da busca): esta
+ * função não abre lock nem transação. O estado (`cursor`, `importados_hoje`, `esgotada`) é
+ * gravado ao fim de CADA página — e também quando a API falha no meio —, então um erro
+ * não perde o que já entrou nem depende de transação de quem chama.
+ *
+ * CURSOR: a API devolve as empresas com `cnpj > cursor`, em ordem de CNPJ, e o
+ * `proximo_cursor` dela é o último CNPJ da página. Por isso o cursor gravado é sempre o
+ * ÚLTIMO CNPJ PROCESSADO: quando o limite corta a página no meio, a próxima rodada retoma
+ * exatamente do seguinte (nenhum item da página é perdido; não há offset a guardar).
+ * `esgotada` só vira `true` com `proximo === null` E a última página consumida inteira.
+ *
+ * Pula blacklist; sem `permitir_duplicados`, pula CNPJ que já é candidato na organização
+ * (por `place_id` `cnpj:<cnpj>` ou `cnpj:<cnpj>:<campanha>`). Com duplicados, a chave vira
+ * `cnpj:<cnpj>:<campanha>` — mas o `unique` de telefone por organização continua valendo,
+ * então o mesmo telefone não entra duas vezes (conta como pulado).
  * `not_found` no detalhe pula a empresa; qualquer outro erro da API sobe (é da campanha).
  */
 export async function importarLoteReceita(
@@ -147,63 +163,83 @@ export async function importarLoteReceita(
   let esgotou = false;
   let inseridos = 0;
   let pulados = 0;
+  // O que já foi gravado em `search`/contadores — cada persistência grava só a diferença.
+  let insGravados = 0;
+  let pulGravados = 0;
 
-  for (let pagina = 0; pagina < PAGINAS_POR_LOTE && restante > 0 && !esgotou; pagina++) {
-    const { empresas, proximo } = await cliente.listarEmpresas(
-      s.filtros,
+  const persistir = async () => {
+    const novo: BuscaDaReceita = {
+      ...s,
       cursor,
-      Math.min(restante, PAGINA_MAXIMA),
+      importados_hoje: jaHoje + inseridos,
+      dia_da_contagem: hoje,
+      esgotada: esgotou,
+    };
+    await db.query(
+      "update prospecting_campaigns set search=$3,result_count=coalesce(result_count,0)+$4,skipped_count=coalesce(skipped_count,0)+$5,updated_at=now() where organization_id=$1 and id=$2",
+      [org, campanha.id, novo, inseridos - insGravados, pulados - pulGravados],
     );
-    esgotou = proximo === null;
-    if (proximo !== null) cursor = proximo;
-
-    const naOrg = new Set<string>();
-    if (!permitir_duplicados && empresas.length > 0) {
-      const r = await db.query<{ cnpj: string }>(
-        "select data->'custom_fields'->>'cnpj' as cnpj from prospecting_candidates where organization_id=$1 and data->'custom_fields'->>'cnpj' = any($2::text[])",
-        [org, empresas.map((e) => e.cnpj)],
-      );
-      for (const row of r.rows) naOrg.add(row.cnpj);
-    }
-
-    for (const e of empresas) {
-      if (restante <= 0) break;
-      if (blacklist.has(soDigitos(e.cnpj)) || naOrg.has(e.cnpj)) {
-        pulados++;
-        continue;
-      }
-      let socios: SocioReceita[] | null = null;
-      if (dados_socios) {
-        try {
-          socios = (await cliente.detalharEmpresa(e.cnpj)).socios;
-        } catch (err) {
-          if (err instanceof ReceitaApiError && err.kind === "not_found") {
-            pulados++;
-            continue;
-          }
-          throw err;
-        }
-      }
-      const p = empresaParaProspect(e, socios, apenas_socio_admin);
-      if (permitir_duplicados) p.key = `cnpj:${e.cnpj}:${campanha.id}`;
-      const { inseridos: n } = await gravarCandidatos(db, org, campanha.id, [p]);
-      if (n > 0) {
-        inseridos += n;
-        restante -= n;
-      } else pulados++;
-    }
-  }
-
-  const novo: BuscaDaReceita = {
-    ...s,
-    cursor,
-    importados_hoje: jaHoje + inseridos,
-    dia_da_contagem: hoje,
-    esgotada: esgotou,
+    insGravados = inseridos;
+    pulGravados = pulados;
   };
-  await db.query(
-    "update prospecting_campaigns set search=$3,result_count=coalesce(result_count,0)+$4,skipped_count=coalesce(skipped_count,0)+$5,updated_at=now() where organization_id=$1 and id=$2",
-    [org, campanha.id, novo, inseridos, pulados],
-  );
+
+  try {
+    for (let pagina = 0; pagina < PAGINAS_POR_LOTE && restante > 0 && !esgotou; pagina++) {
+      const { empresas, proximo } = await cliente.listarEmpresas(
+        s.filtros,
+        cursor,
+        Math.min(restante, PAGINA_PADRAO),
+      );
+
+      const naOrg = new Set<string>();
+      if (!permitir_duplicados && empresas.length > 0) {
+        const r = await db.query<{ place_id: string }>(
+          "select place_id from prospecting_candidates where organization_id=$1 and (place_id = any($2::text[]) or place_id like any($3::text[]))",
+          [org, empresas.map((e) => `cnpj:${e.cnpj}`), empresas.map((e) => `cnpj:${e.cnpj}:%`)],
+        );
+        for (const row of r.rows) naOrg.add(row.place_id.split(":")[1] ?? "");
+      }
+
+      let consumidas = 0;
+      for (const e of empresas) {
+        if (restante <= 0) break;
+        if (blacklist.has(soDigitos(e.cnpj)) || naOrg.has(e.cnpj)) {
+          pulados++;
+        } else {
+          let socios: SocioReceita[] | null = null;
+          let pular = false;
+          if (dados_socios) {
+            try {
+              socios = (await cliente.detalharEmpresa(e.cnpj)).socios;
+            } catch (err) {
+              if (!(err instanceof ReceitaApiError && err.kind === "not_found")) throw err;
+              pular = true;
+            }
+          }
+          if (pular) pulados++;
+          else {
+            const p = empresaParaProspect(e, socios, apenas_socio_admin);
+            if (permitir_duplicados) p.key = `cnpj:${e.cnpj}:${campanha.id}`;
+            const { inseridos: n } = await gravarCandidatos(db, org, campanha.id, [p]);
+            if (n > 0) {
+              inseridos += n;
+              restante -= n;
+            } else pulados++;
+          }
+        }
+        consumidas++;
+        cursor = e.cnpj;
+      }
+      if (consumidas === empresas.length) {
+        if (proximo !== null) cursor = proximo;
+        else esgotou = true;
+      }
+      await persistir();
+    }
+  } catch (err) {
+    // `cursor` aponta para a última empresa processada: a próxima rodada retoma dali.
+    await persistir();
+    throw err;
+  }
   return { inseridos, pulados, esgotou };
 }

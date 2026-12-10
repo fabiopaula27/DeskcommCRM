@@ -10,6 +10,7 @@ import type { BuscaDaReceita } from "../schema";
 import { criarBuscaReceita, empresaParaProspect, importarLoteReceita } from "./busca";
 import { ReceitaApiError, type EmpresaReceita, type SocioReceita } from "./cliente";
 import { filtrosReceitaSchema } from "./filtros";
+import { agendamentoReceitaSchema, buscaReceitaInputSchema } from "./busca-schema";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CAMPANHA = "33333333-3333-4333-8333-333333333333";
@@ -68,8 +69,8 @@ function dublê(opcoes: { jaNaOrg?: string[] } = {}) {
   const sqls: { sql: string; params: unknown[] | undefined }[] = [];
   const query = vi.fn(async (sql: string, params?: unknown[]) => {
     sqls.push({ sql, params });
-    if (sql.includes("custom_fields'->>'cnpj'"))
-      return { rows: (opcoes.jaNaOrg ?? []).map((cnpj) => ({ cnpj })), rowCount: 0 };
+    if (sql.includes("place_id like"))
+      return { rows: (opcoes.jaNaOrg ?? []).map((cnpj) => ({ place_id: `cnpj:${cnpj}` })), rowCount: 0 };
     if (sql.startsWith("insert into prospecting_candidates")) return { rows: [], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   });
@@ -87,7 +88,7 @@ function cliente(paginas: { empresas: EmpresaReceita[]; proximo: string | null }
 const AGORA = new Date("2026-12-10T15:00:00.000Z"); // 12:00 em São Paulo
 
 function searchGravado(sqls: { sql: string; params: unknown[] | undefined }[]): BuscaDaReceita {
-  const u = sqls.find((s) => s.sql.includes("update prospecting_campaigns set search"));
+  const u = sqls.filter((s) => s.sql.includes("update prospecting_campaigns set search")).at(-1);
   return u!.params![2] as BuscaDaReceita;
 }
 
@@ -236,6 +237,47 @@ describe("importarLoteReceita", () => {
     expect(r).toEqual({ inseridos: 1, pulados: 1, esgotou: true });
   });
 
+  it("limite no meio da página: a próxima rodada importa o resto, e não marca esgotada", async () => {
+    const a = dublê();
+    const pagina = {
+      empresas: [empresa("00000000000001"), empresa("00000000000002"), empresa("00000000000003")],
+      proximo: null,
+    };
+    const c1 = cliente([pagina]);
+    const r1 = await importarLoteReceita(
+      a.db,
+      ORG,
+      campanha(busca({ agendamento: { ...busca().agendamento, limite_diario: 2 } })),
+      c1,
+      AGORA,
+    );
+    expect((c1.listarEmpresas.mock.calls[0] as unknown[])[2]).toBe(2);
+    expect(r1).toEqual({ inseridos: 2, pulados: 0, esgotou: false });
+    const s1 = searchGravado(a.sqls);
+    expect(s1).toMatchObject({ cursor: "00000000000002", esgotada: false });
+
+    // Dia seguinte: a API devolve o que vem DEPOIS do cursor.
+    const b = dublê();
+    const c2 = cliente([{ empresas: [empresa("00000000000003")], proximo: null }]);
+    const r2 = await importarLoteReceita(b.db, ORG, campanha(s1), c2, new Date("2026-12-11T15:00:00.000Z"));
+    expect((c2.listarEmpresas.mock.calls[0] as unknown[])[1]).toBe("00000000000002");
+    expect(r2).toEqual({ inseridos: 1, pulados: 0, esgotou: true });
+  });
+
+  it("erro da API na 2ª página preserva a contagem e o cursor da 1ª", async () => {
+    const { db, sqls } = dublê();
+    const c = cliente([{ empresas: [empresa("00000000000001")], proximo: "00000000000001" }]);
+    c.listarEmpresas.mockImplementationOnce(async () => ({
+      empresas: [empresa("00000000000001")],
+      proximo: "00000000000001",
+    }));
+    c.listarEmpresas.mockImplementationOnce(async () => {
+      throw new ReceitaApiError("x", "unavailable", 503);
+    });
+    await expect(importarLoteReceita(db, ORG, campanha(busca()), c, AGORA)).rejects.toThrow();
+    expect(searchGravado(sqls)).toMatchObject({ cursor: "00000000000001", importados_hoje: 1, esgotada: false });
+  });
+
   it("nenhuma query toca contacts ou crm_leads", async () => {
     const { db, sqls } = dublê();
     await importarLoteReceita(
@@ -288,10 +330,59 @@ describe("criarBuscaReceita", () => {
     expect(ins.sql).toContain("search_status");
   });
 
+  it("recusa agendamento inválido antes de tocar o banco", async () => {
+    const { pool: p, sqls } = pool();
+    await expect(
+      criarBuscaReceita(p, ORG, "rid", "actor", { ...INPUT, agendamento: { ...INPUT.agendamento, semanas: 0 } }, AGORA),
+    ).rejects.toThrow();
+    expect(sqls.some((q) => q.sql.startsWith("insert"))).toBe(false);
+  });
+
   it("é idempotente pelo request_id", async () => {
     const { pool: p, sqls } = pool({ id: CAMPANHA, search: { origem: "receita" } });
     const c = await criarBuscaReceita(p, ORG, "rid", "actor", INPUT, AGORA);
     expect(c.id).toBe(CAMPANHA);
     expect(sqls.some((q) => q.sql.startsWith("insert into prospecting_campaigns"))).toBe(false);
+  });
+});
+
+describe("buscaReceitaInputSchema", () => {
+  const BASE = {
+    limite_diario: 100,
+    intervalo_segundos: 0,
+    hora_inicio: "08:00",
+    hora_fim: "18:00",
+    fuso: "America/Sao_Paulo",
+    dias: [1, 2, 3],
+    semanas: 4,
+  };
+  it("aceita um agendamento válido", () => {
+    expect(agendamentoReceitaSchema.safeParse(BASE).success).toBe(true);
+  });
+  it.each([
+    ["limite 0", { limite_diario: 0 }],
+    ["limite 1001", { limite_diario: 1001 }],
+    ["intervalo negativo", { intervalo_segundos: -1 }],
+    ["hora inválida", { hora_inicio: "8h" }],
+    ["início depois do fim", { hora_inicio: "19:00" }],
+    ["dias vazios", { dias: [] }],
+    ["dia 7", { dias: [7] }],
+    ["dias repetidos", { dias: [1, 1] }],
+    ["fuso inválido", { fuso: "Marte/Olympus" }],
+    ["semanas 13", { semanas: 13 }],
+  ])("recusa %s", (_n, extra) => {
+    expect(agendamentoReceitaSchema.safeParse({ ...BASE, ...extra }).success).toBe(false);
+  });
+  it("recusa CNPJ da blacklist sem 14 dígitos e aceita com máscara", () => {
+    const base = {
+      name: "Mercados",
+      niche: "Mercados",
+      filtros: {},
+      agendamento: BASE,
+      enriquecimento: { dados_socios: false, apenas_socio_admin: false, verificar_whatsapp: false, permitir_duplicados: false },
+    };
+    expect(buscaReceitaInputSchema.safeParse({ ...base, blacklist_cnpjs: ["123"] }).success).toBe(false);
+    const ok = buscaReceitaInputSchema.safeParse({ ...base, blacklist_cnpjs: ["00.000.000/0000-02"] });
+    expect(ok.success && ok.data.blacklist_cnpjs).toEqual(["00000000000002"]);
   });
 });
