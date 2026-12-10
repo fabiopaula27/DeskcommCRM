@@ -1,0 +1,138 @@
+import { z } from "zod";
+import { ProspectingError } from "../provider";
+import { filtrosParaQuery, type FiltrosReceita } from "./filtros";
+
+export type ReceitaErroTipo = "auth" | "forbidden" | "rate_limit" | "unavailable" | "invalid";
+
+/** Todo erro aqui vale para a campanha inteira (mesma chave, mesma API). */
+export class ReceitaApiError extends ProspectingError {
+  constructor(
+    message: string,
+    public kind: ReceitaErroTipo,
+    status = 422,
+    public retryAfterMs?: number,
+  ) {
+    super(message, status, "campanha");
+    this.name = "ReceitaApiError";
+  }
+}
+
+const TIMEOUT_MS = 15_000;
+
+const empresaSchema = z.object({
+  cnpj: z.string(),
+  razao_social: z.string().nullable().optional(),
+  nome_fantasia: z.string().nullable().optional(),
+  situacao: z.number().nullable().optional(),
+  matriz_filial: z.number().nullable().optional(),
+  porte: z.number().nullable().optional(),
+  mei: z.boolean().nullable().optional(),
+  simples: z.boolean().nullable().optional(),
+  cnae_principal: z.number().nullable().optional(),
+  uf: z.string().nullable().optional(),
+  municipio: z.number().nullable().optional(),
+  email: z.string().nullable().optional(),
+  telefone: z.string().nullable().optional(),
+  data_abertura: z.string().nullable().optional(),
+});
+export type EmpresaReceita = z.infer<typeof empresaSchema>;
+
+const socioApiSchema = z.object({
+  nome: z.string().nullable().optional(),
+  qualificacao: z.number().nullable().optional(),
+  qualificacao_desc: z.string().nullable().optional(),
+});
+export type SocioReceita = { nome: string; qualificacao: number; qualificacao_descricao?: string };
+
+const paginaSchema = z.object({
+  dados: z.array(empresaSchema),
+  proximo_cursor: z.string().nullable().optional(),
+  total: z.number().optional(),
+});
+const detalheSchema = empresaSchema.extend({ socios: z.array(socioApiSchema).default([]) });
+
+function validarBaseUrl(bruta: string): string {
+  let u: URL;
+  try {
+    u = new URL(bruta);
+  } catch {
+    throw new ReceitaApiError("O endereço da API da Receita é inválido.", "invalid");
+  }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  const ok =
+    u.protocol === "https:" ||
+    (u.protocol === "http:" && local && process.env.NODE_ENV !== "production");
+  if (!ok) {
+    throw new ReceitaApiError("O endereço da API da Receita precisa usar https.", "invalid");
+  }
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+}
+
+export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }) {
+  const base = validarBaseUrl(cfg.baseUrl);
+  const doFetch = cfg.fetchImpl ?? fetch;
+
+  async function pedir<T>(caminho: string, schema: z.ZodType<T>): Promise<T> {
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${caminho}`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: "application/json" },
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      throw new ReceitaApiError("A API da Receita não respondeu. Tente de novo em instantes.", "unavailable", 503);
+    }
+    if (res.status === 401) throw new ReceitaApiError("A chave da API da Receita foi recusada.", "auth", 401);
+    if (res.status === 403) throw new ReceitaApiError("Esta chave não tem acesso a essa consulta.", "forbidden", 403);
+    if (res.status === 429) {
+      const seg = Number(res.headers.get("Retry-After"));
+      throw new ReceitaApiError(
+        "Limite de consultas da API da Receita atingido.",
+        "rate_limit",
+        429,
+        Number.isFinite(seg) && seg > 0 ? seg * 1000 : 60_000,
+      );
+    }
+    if (res.status >= 500) throw new ReceitaApiError("A API da Receita está indisponível.", "unavailable", 503);
+    if (!res.ok) throw new ReceitaApiError("A API da Receita recusou a consulta.", "invalid", 422);
+    let corpo: unknown;
+    try {
+      corpo = await res.json();
+    } catch {
+      throw new ReceitaApiError("Resposta inesperada da API da Receita.", "invalid");
+    }
+    const r = schema.safeParse(corpo);
+    if (!r.success) throw new ReceitaApiError("Resposta inesperada da API da Receita.", "invalid");
+    return r.data;
+  }
+
+  return {
+    async listarEmpresas(f: FiltrosReceita, cursor?: string | null, limite = 100) {
+      const q = filtrosParaQuery(f);
+      q.set("limite", String(limite));
+      if (cursor) q.set("cursor", cursor);
+      const p = await pedir(`/v1/empresas?${q.toString()}`, paginaSchema);
+      return { empresas: p.dados, proximo: p.proximo_cursor ?? null, total: p.total };
+    },
+    async detalharEmpresa(cnpj: string) {
+      const limpo = cnpj.replace(/\D/g, "");
+      const d = await pedir(`/v1/empresas/${encodeURIComponent(limpo)}`, detalheSchema);
+      const { socios, ...empresa } = d;
+      return {
+        ...empresa,
+        socios: socios.map((s): SocioReceita => ({
+          nome: s.nome ?? "",
+          qualificacao: s.qualificacao ?? 0,
+          ...(s.qualificacao_desc ? { qualificacao_descricao: s.qualificacao_desc } : {}),
+        })),
+      };
+    },
+    /** Sonda barata: uma página de 1 empresa com os filtros padrão. */
+    async testar(): Promise<void> {
+      await pedir("/v1/empresas?limite=1", paginaSchema);
+    },
+  };
+}
