@@ -48,13 +48,36 @@ describe("prospecting_receita_settings", () => {
     ).toBe(0);
   });
 
-  it("usuário de A NÃO altera nem apaga a linha de B", () => {
-    expect(
-      writeCountAs(
-        USER_A,
-        `update public.prospecting_receita_settings set updated_at = now() where organization_id = '${ORG_B}'`,
-      ),
-    ).toBe(0);
+  it("authenticated NÃO escreve: UPDATE e DELETE são negados por GRANT (permission denied), não por RLS", () => {
+    // Não é prova de RLS: `authenticated` não tem privilégio de escrita na tabela,
+    // então o Postgres recusa antes de avaliar a policy. `writeCountAs` só
+    // converte "row-level security" em 0 e relança o resto, por isso a asserção
+    // é feita direto sobre o erro.
+    for (const dml of [
+      `update public.prospecting_receita_settings set updated_at = now() where organization_id = '${ORG_B}'`,
+      `delete from public.prospecting_receita_settings where organization_id = '${ORG_B}'`,
+    ]) {
+      expect(() => writeCountAs(USER_A, dml), dml).toThrow(/permission denied/);
+    }
+  });
+
+  it("controle positivo: authenticated da própria org lê base_url e api_key_last4", () => {
+    const out = sql(`
+      set role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${USER_A}"}', false);
+      select base_url || '|' || api_key_last4 from public.prospecting_receita_settings
+        where organization_id = '${ORG_A}';
+    `);
+    expect(out.split("\n").pop()).toBe("https://receita.a.test|abcd");
+  });
+
+  it("controle positivo: service_role lê ciphertext, iv e tag", () => {
+    const out = sql(`
+      set role service_role;
+      select encode(api_key_ciphertext,'hex') || '|' || encode(api_key_iv,'hex') || '|' || encode(api_key_tag,'hex')
+        from public.prospecting_receita_settings where organization_id = '${ORG_A}';
+    `);
+    expect(out.split("\n").pop()).toBe("01|02|03");
   });
 
   it("anon não lê nada", () => {
