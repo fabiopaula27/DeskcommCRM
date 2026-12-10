@@ -120,4 +120,36 @@ describe("cliente da Receita", () => {
     expect(urls[0]).toContain("limite=500");
     expect(urls[1]).toContain("limite=1");
   });
+
+  it("lista municípios das UFs pedidas", async () => {
+    const fn = vi.fn(async () => json({ dados: [{ codigo: 7107, nome: "SAO PAULO", uf: "SP" }] }));
+    const r = await cli(fn as unknown as typeof fetch).listarMunicipios(["sp", "RJ", "SP"]);
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.exemplo.com/v1/municipios?uf=SP%2CRJ");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer lcn_segredo");
+    expect(r).toEqual([{ codigo: 7107, nome: "SAO PAULO", uf: "SP" }]);
+  });
+
+  it("municípios sem UF válida não chama a API", async () => {
+    const fn = vi.fn();
+    const e = await cli(fn as unknown as typeof fetch).listarMunicipios(["XX1"]).catch((x) => x);
+    expect(e).toBeInstanceOf(ReceitaApiError);
+    expect(e.kind).toBe("invalid");
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("busca CNAEs por texto", async () => {
+    const fn = vi.fn(async () => json({ dados: [{ codigo: 4711302, descricao: "Comércio varejista" }] }));
+    const r = await cli(fn as unknown as typeof fetch).buscarCnaes("  padaria ");
+    expect((fn.mock.calls[0] as unknown as [string])[0]).toBe("https://api.exemplo.com/v1/cnaes?q=padaria");
+    expect(r).toEqual([{ codigo: 4711302, descricao: "Comércio varejista" }]);
+  });
+
+  it("resposta de CNAE fora do formato vira invalid; 401 vira auth", async () => {
+    const ruim = await cli((async () => json({ dados: [{ codigo: "x" }] })) as unknown as typeof fetch)
+      .buscarCnaes("a").catch((x) => x);
+    expect(ruim.kind).toBe("invalid");
+    const auth = await cli((async () => json({}, 401)) as unknown as typeof fetch).buscarCnaes("a").catch((x) => x);
+    expect(auth.kind).toBe("auth");
+  });
 });

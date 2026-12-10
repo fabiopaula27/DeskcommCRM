@@ -52,6 +52,13 @@ const paginaSchema = z.object({
   proximo_cursor: z.string().nullable().optional(),
   total: z.number().optional(),
 });
+const municipiosSchema = z.object({
+  dados: z.array(z.object({ codigo: z.number(), nome: z.string(), uf: z.string() })),
+});
+export type MunicipioReceita = z.infer<typeof municipiosSchema>["dados"][number];
+const cnaesSchema = z.object({ dados: z.array(z.object({ codigo: z.number(), descricao: z.string() })) });
+export type CnaeReceita = z.infer<typeof cnaesSchema>["dados"][number];
+
 const detalheSchema = empresaSchema.extend({ socios: z.array(socioApiSchema).default([]) });
 
 function validarBaseUrl(bruta: string): string {
@@ -148,6 +155,18 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
           ...(s.qualificacao_desc ? { qualificacao_descricao: s.qualificacao_desc } : {}),
         })),
       };
+    },
+    /** Municípios (códigos da própria Receita, não IBGE) das UFs pedidas. */
+    async listarMunicipios(ufs: string[]): Promise<MunicipioReceita[]> {
+      const limpas = [...new Set(ufs.map((u) => u.trim().toUpperCase()).filter((u) => /^[A-Z]{2}$/.test(u)))];
+      if (limpas.length === 0) throw new ReceitaApiError("Escolha ao menos um estado (UF).", "invalid");
+      const q = new URLSearchParams({ uf: limpas.join(",") });
+      return (await pedir(`/v1/municipios?${q.toString()}`, municipiosSchema)).dados;
+    },
+    /** CNAEs pela descrição (ou código); a API devolve no máximo 50. */
+    async buscarCnaes(texto: string): Promise<CnaeReceita[]> {
+      const q = new URLSearchParams({ q: texto.trim().slice(0, 100) });
+      return (await pedir(`/v1/cnaes?${q.toString()}`, cnaesSchema)).dados;
     },
     /** Sonda barata: uma página de 1 empresa com os filtros padrão. */
     async testar(): Promise<void> {
