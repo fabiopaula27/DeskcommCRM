@@ -80,3 +80,51 @@ describe("campanha da Receita entra no CRM só no envio (on_send)", () => {
     expect(h.criarContato).not.toHaveBeenCalled();
   });
 });
+
+describe("iniciar campanha: recusa nomeia a que bloqueia e o primeiro início funciona", () => {
+  const RASCUNHO = {
+    id: "c-1",
+    organization_id: ORG,
+    name: "Nova",
+    status: "draft",
+    search_status: "succeeded",
+    search: { origem: "receita" },
+    config: { funnel_entry: "on_send" },
+  };
+  function comRodando(rodando: Record<string, unknown>) {
+    const f = fakeDb(RASCUNHO);
+    const base = f.client.query.getMockImplementation()!;
+    f.client.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("status='running'") && sql.startsWith("select")) {
+        f.sqls.push({ sql, params });
+        return { rows: [rodando] };
+      }
+      return base(sql, params);
+    });
+    return f;
+  }
+
+  it("bloqueada por campanha da Receita: nomeia e diz o tipo", async () => {
+    const { pool } = comRodando({ name: "Padarias SP", search: { origem: "receita" } });
+    await expect(activateCampaign(pool, {} as never, ORG, "c-1", CONFIG)).rejects.toThrow(
+      'Pause a campanha "Padarias SP" (Prospecção CNPJ Receita) antes de iniciar outra.',
+    );
+  });
+
+  it("bloqueada por campanha de Prospecção comum: nomeia e diz o tipo", async () => {
+    const { pool } = comRodando({ name: "Clínicas", search: { query: "clinica" } });
+    await expect(activateCampaign(pool, {} as never, ORG, "c-1", CONFIG)).rejects.toThrow(
+      'Pause a campanha "Clínicas" (Prospecção) antes de iniciar outra.',
+    );
+  });
+
+  it("primeiro início de campanha da Receita recém-criada (config stub) com config on_send válida", async () => {
+    const { pool, sqls } = fakeDb(RASCUNHO);
+    const r = await activateCampaign(pool, {} as never, ORG, "c-1", {
+      ...CONFIG,
+      funnel_entry: "on_send",
+    } as CampaignConfig);
+    expect(r).toEqual({ started: true });
+    expect(sqls.some((q) => q.sql.includes("status='running',next_send_at"))).toBe(true);
+  });
+});

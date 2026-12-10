@@ -95,6 +95,20 @@ async function concluir(db: pg.PoolClient, org: string, id: string) {
   );
 }
 
+export const MSG_BUSCA_ENCERRADA_PELO_PRAZO = "Busca encerrada pelo prazo.";
+
+/** Quem ainda espera envio: sem nenhum, a campanha pode concluir. */
+async function pendentesDeEnvio(db: pg.PoolClient, org: string, id: string): Promise<number> {
+  return Number(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::int as n from prospecting_candidates where organization_id=$1 and campaign_id=$2 and status in ('new','queued','sending')",
+        [org, id],
+      )
+    ).rows[0]?.n ?? 0,
+  );
+}
+
 /** A campanha nasceu de uma busca na Receita (`search.origem`). */
 export function ehBuscaReceita(search: unknown): search is BuscaDaReceita {
   return typeof search === "object" && search !== null && (search as { origem?: unknown }).origem === "receita";
@@ -122,8 +136,17 @@ export async function rodadaReceita(
   const org = c.organization_id;
   const s = c.search as BuscaDaReceitaComRelogio;
   if (buscaReceitaVencida(s.termina_em, agora)) {
-    await concluir(db, org, c.id);
-    return { estado: "completed", inseridos: 0 };
+    // Prazo vencido: para de IMPORTAR e de enfileirar, mas quem já está na fila termina
+    // de ser abordado. Os novos que não chegaram à fila saem com o motivo à vista.
+    await db.query(
+      "update prospecting_candidates set status='skipped',error=$3,updated_at=now() where organization_id=$1 and campaign_id=$2 and status='new'",
+      [org, c.id, MSG_BUSCA_ENCERRADA_PELO_PRAZO],
+    );
+    if ((await pendentesDeEnvio(db, org, c.id)) === 0) {
+      await concluir(db, org, c.id);
+      return { estado: "completed", inseridos: 0 };
+    }
+    return { estado: "running", inseridos: 0 };
   }
 
   let inseridos = 0;
@@ -220,15 +243,7 @@ export async function rodadaReceita(
     )
   ).rows[0]?.search;
   if (atual?.esgotada) {
-    const n = Number(
-      (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from prospecting_candidates where organization_id=$1 and campaign_id=$2 and status in ('new','queued','sending')",
-          [org, c.id],
-        )
-      ).rows[0]?.n ?? 0,
-    );
-    if (n === 0) {
+    if ((await pendentesDeEnvio(db, org, c.id)) === 0) {
       await concluir(db, org, c.id);
       return { estado: "completed", inseridos };
     }

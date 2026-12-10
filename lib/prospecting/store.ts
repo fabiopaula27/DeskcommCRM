@@ -984,15 +984,25 @@ export async function activateCampaign(
         "Aguarde a busca terminar; uma campanha já iniciada deve ser retomada.",
         409,
       );
-    if (
-      (
-        await db.query(
-          "select id from prospecting_campaigns where organization_id=$1 and status='running'",
-          [org],
-        )
-      ).rows.length
-    )
-      throw new ProspectingError("Pause a campanha atual antes de iniciar outra.", 409);
+    const rodando = (
+      await db.query<{ name: string; search: unknown }>(
+        "select name,search from prospecting_campaigns where organization_id=$1 and status='running' limit 1",
+        [org],
+      )
+    ).rows[0];
+    if (rodando) {
+      // Nomeia a campanha e a página onde ela mora: a Receita e a Prospecção comum
+      // dividem a regra de "uma por vez", mas vivem em telas diferentes.
+      const s = rodando.search;
+      const tipo =
+        typeof s === "object" && s !== null && (s as { origem?: unknown }).origem === "receita"
+          ? "Prospecção CNPJ Receita"
+          : "Prospecção";
+      throw new ProspectingError(
+        `Pause a campanha "${rodando.name}" (${tipo}) antes de iniciar outra.`,
+        409,
+      );
+    }
     if (c.config) {
       // Config PARCIAL salva pelo meio (sem `agent_id`) não pode ser comparada:
       // o `parse` cru estourava ZodError antes de qualquer comparação e a

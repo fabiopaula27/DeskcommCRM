@@ -155,6 +155,25 @@ describe("rodadaReceita", () => {
     expect(queries.some((q) => q.sql.includes("status='completed'"))).toBe(true);
   });
 
+  it("passou de termina_em com fila: não importa nem enfileira, deixa a fila terminar", async () => {
+    const { db, queries } = fakeDb({ pendentes: 3 });
+    const r = await rodadaReceita(db as never, {} as never, campanha({ termina_em: "2026-12-01T00:00:00Z" }), QUARTA_10H, "req", deps());
+    expect(r.estado).toBe("running");
+    expect(h.importar).not.toHaveBeenCalled();
+    expect(h.enfileirar).not.toHaveBeenCalled();
+    expect(queries.some((q) => q.sql.includes("status='completed'"))).toBe(false);
+  });
+
+  it("passou de termina_em: os novos (não enfileirados) viram não abordados com o motivo do prazo", async () => {
+    const { db, queries } = fakeDb({ pendentes: 0 });
+    await rodadaReceita(db as never, {} as never, campanha({ termina_em: "2026-12-01T00:00:00Z" }), QUARTA_10H, "req", deps());
+    const pulo = queries.find((q) => q.sql.includes("status='skipped'") && q.sql.includes("status='new'"));
+    expect(pulo?.params).toContain("Busca encerrada pelo prazo.");
+    const iPulo = queries.indexOf(pulo!);
+    const iConta = queries.findIndex((q) => q.sql.includes("count(*)"));
+    expect(iPulo).toBeLessThan(iConta);
+  });
+
   it("esgotada e sem fila → completed; com fila, segue", async () => {
     const vazia = fakeDb({ search: { esgotada: true }, pendentes: 0 });
     expect((await rodadaReceita(vazia.db as never, {} as never, campanha({ esgotada: true }), QUARTA_10H, "req", deps())).estado).toBe("completed");
