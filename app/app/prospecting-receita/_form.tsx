@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,78 +62,194 @@ export function estimativaDeEmpresas(a: Pick<Agendamento, "limite_diario" | "dia
 
 const oculto = (campo: FaixaOculta) => (FILTROS_RECEITA_OCULTOS as readonly string[]).includes(campo);
 
-/** Lista de códigos/valores com "Adicionar" e chips removíveis. */
-function ListaDeValores({
-  id,
-  rotulo,
-  botao,
+type Municipio = { codigo: number; nome: string; uf: string };
+type Cnae = { codigo: number; descricao: string };
+const MAX_SUGESTOES = 50;
+
+/** Minúsculas sem acento: "São" casa com "SAO". */
+const semAcento = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Chips removíveis, com o mesmo visual da lista de valores. */
+function Chips({ itens, onRemover }: { itens: { chave: number; rotulo: string }[]; onRemover: (c: number) => void }) {
+  const t = useT();
+  if (itens.length === 0) return null;
+  return (
+    <ul className="mt-2 flex flex-wrap gap-1">
+      {itens.map((i) => (
+        <li key={i.chave}>
+          <button
+            type="button"
+            className="rounded-md border bg-muted/30 px-2 py-0.5 text-xs"
+            onClick={() => onRemover(i.chave)}
+            aria-label={`${t("Remover")} ${i.rotulo}`}
+          >
+            {i.rotulo} ×
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Sugestoes({ itens, onEscolher }: { itens: { chave: number; rotulo: string }[]; onEscolher: (c: number) => void }) {
+  if (itens.length === 0) return null;
+  return (
+    <ul className="mt-1 max-h-48 overflow-y-auto rounded-md border">
+      {itens.map((i) => (
+        <li key={i.chave}>
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left text-sm hover:bg-muted/50"
+            onClick={() => onEscolher(i.chave)}
+          >
+            {i.rotulo}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Cidades das UFs marcadas, escolhidas pelo nome. Guarda o código da Receita (não IBGE). */
+function CampoCidades({
+  ufs,
   valores,
+  conhecidos,
+  onConhecer,
   onChange,
-  normalizar,
-  dica,
 }: {
-  id: string;
-  rotulo: string;
-  botao: string;
-  valores: string[];
-  onChange: (v: string[]) => void;
-  normalizar: (bruto: string) => string | null;
-  dica?: string;
+  ufs: string[];
+  valores: number[];
+  conhecidos: Record<number, Municipio>;
+  onConhecer: (m: Municipio[]) => void;
+  onChange: (v: number[]) => void;
+}) {
+  const t = useT();
+  const [lista, setLista] = useState<Municipio[]>([]);
+  const [texto, setTexto] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const chave = [...ufs].sort().join(",");
+  useEffect(() => {
+    if (!chave) return;
+    let vivo = true;
+    apiClient
+      .get<{ data: Municipio[] }>(`/api/v1/prospecting/receita/municipios?uf=${encodeURIComponent(chave)}`)
+      .then((r) => {
+        if (!vivo) return;
+        setErro(null);
+        setLista(r.data);
+        onConhecer(r.data);
+      })
+      .catch((e) => {
+        if (vivo) setErro(mensagemDoErro(e, t("Não foi possível carregar as cidades. Confira a conexão e tente de novo.")));
+      });
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando as UFs mudam
+  }, [chave]);
+  const busca = semAcento(texto.trim());
+  const sugestoes = busca && chave
+    ? lista
+        .filter((m) => !valores.includes(m.codigo) && semAcento(m.nome).includes(busca))
+        .slice(0, MAX_SUGESTOES)
+    : [];
+  const rotulo = (c: number) => (conhecidos[c] ? `${conhecidos[c].nome} — ${conhecidos[c].uf}` : String(c));
+  return (
+    <div>
+      <Label htmlFor="receita-municipio">{t("Cidades")}</Label>
+      <Input
+        id="receita-municipio"
+        className="mt-1"
+        value={texto}
+        disabled={!chave}
+        placeholder={chave ? t("Digite o nome da cidade") : undefined}
+        onChange={(e) => setTexto(e.target.value)}
+      />
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t("Opcional. Escolha um ou mais estados acima para listar as cidades.")}
+      </p>
+      {erro && <p className="mt-1 text-xs text-destructive">{erro}</p>}
+      <Sugestoes
+        itens={sugestoes.map((m) => ({ chave: m.codigo, rotulo: `${m.nome} — ${m.uf}` }))}
+        onEscolher={(c) => {
+          onChange([...valores, c]);
+          setTexto("");
+        }}
+      />
+      <Chips
+        itens={valores.map((c) => ({ chave: c, rotulo: rotulo(c) }))}
+        onRemover={(c) => onChange(valores.filter((x) => x !== c))}
+      />
+    </div>
+  );
+}
+
+/** CNAE pela descrição: busca na API (debounce de 300 ms), clique adiciona. */
+function CampoCnae({
+  valores,
+  conhecidos,
+  onConhecer,
+  onChange,
+}: {
+  valores: number[];
+  conhecidos: Record<number, Cnae>;
+  onConhecer: (c: Cnae[]) => void;
+  onChange: (v: number[]) => void;
 }) {
   const t = useT();
   const [texto, setTexto] = useState("");
+  const [resultados, setResultados] = useState<Cnae[]>([]);
   const [erro, setErro] = useState<string | null>(null);
-  function adicionar() {
-    const novos: string[] = [];
-    for (const parte of texto.split(/[,;\s]+/).filter(Boolean)) {
-      const v = normalizar(parte);
-      if (v === null) {
-        setErro(`${t("Valor inválido")}: ${parte}`);
-        return;
-      }
-      novos.push(v);
-    }
-    setErro(null);
-    onChange([...new Set([...valores, ...novos])]);
-    setTexto("");
-  }
+  useEffect(() => {
+    const q = texto.trim();
+    if (!q) return;
+    let vivo = true;
+    const id = setTimeout(() => {
+      apiClient
+        .get<{ data: Cnae[] }>(`/api/v1/prospecting/receita/cnaes?q=${encodeURIComponent(q)}`)
+        .then((r) => {
+          if (!vivo) return;
+          setErro(null);
+          setResultados(r.data);
+          onConhecer(r.data);
+        })
+        .catch((e) => {
+          if (vivo) setErro(mensagemDoErro(e, t("Não foi possível buscar CNAEs. Confira a conexão e tente de novo.")));
+        });
+    }, 300);
+    return () => {
+      vivo = false;
+      clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- busca só quando o texto muda
+  }, [texto]);
+  const rotulo = (c: number) => (conhecidos[c] ? `${c} — ${conhecidos[c].descricao}` : String(c));
   return (
     <div>
-      <Label htmlFor={id}>{rotulo}</Label>
-      <div className="mt-1 flex gap-2">
-        <Input
-          id={id}
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              adicionar();
-            }
-          }}
-        />
-        <Button type="button" variant="outline" onClick={adicionar} disabled={!texto.trim()}>
-          {botao}
-        </Button>
-      </div>
-      {dica && <p className="mt-1 text-xs text-muted-foreground">{dica}</p>}
+      <Label htmlFor="receita-cnae">{t("CNAEs")}</Label>
+      <Input
+        id="receita-cnae"
+        className="mt-1"
+        value={texto}
+        placeholder={t("Busque pela atividade, ex.: padaria")}
+        onChange={(e) => setTexto(e.target.value)}
+      />
+      <p className="mt-1 text-xs text-muted-foreground">{t("Escolha uma ou mais atividades na lista.")}</p>
       {erro && <p className="mt-1 text-xs text-destructive">{erro}</p>}
-      {valores.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-1">
-          {valores.map((v) => (
-            <li key={v}>
-              <button
-                type="button"
-                className="rounded-md border bg-muted/30 px-2 py-0.5 text-xs"
-                onClick={() => onChange(valores.filter((x) => x !== v))}
-                aria-label={`${t("Remover")} ${v}`}
-              >
-                {v} ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Sugestoes
+        itens={(texto.trim() ? resultados : [])
+          .filter((c) => !valores.includes(c.codigo))
+          .map((c) => ({ chave: c.codigo, rotulo: `${c.codigo} — ${c.descricao}` }))}
+        onEscolher={(c) => {
+          onChange([...valores, c]);
+          setTexto("");
+        }}
+      />
+      <Chips
+        itens={valores.map((c) => ({ chave: c, rotulo: rotulo(c) }))}
+        onRemover={(c) => onChange(valores.filter((x) => x !== c))}
+      />
     </div>
   );
 }
@@ -237,6 +353,8 @@ export function NovaBuscaReceita({
     verificar_whatsapp: true,
     permitir_duplicados: false,
   });
+  const [cidadesConhecidas, setCidadesConhecidas] = useState<Record<number, Municipio>>({});
+  const [cnaesConhecidos, setCnaesConhecidos] = useState<Record<number, Cnae>>({});
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [previa, setPrevia] = useState<{ amostra: Amostra[]; tem_mais: boolean } | null>(null);
@@ -410,17 +528,11 @@ export function NovaBuscaReceita({
 
         {aba === "filtros" && (
           <div role="tabpanel" className="space-y-4">
-            <ListaDeValores
-              id="receita-cnae"
-              rotulo={t("CNAEs")}
-              botao={t("Adicionar CNAE")}
-              valores={filtros.cnae.map(String)}
-              onChange={(v) => setFiltros((f) => ({ ...f, cnae: v.map(Number) }))}
-              normalizar={(b) => {
-                const d = b.replace(/\D/g, "");
-                return d.length === 7 ? d : null;
-              }}
-              dica={t("Código de 7 dígitos, ex.: 4711302. Vários separados por vírgula.")}
+            <CampoCnae
+              valores={filtros.cnae}
+              conhecidos={cnaesConhecidos}
+              onConhecer={(l) => setCnaesConhecidos((k) => ({ ...k, ...Object.fromEntries(l.map((c) => [c.codigo, c])) }))}
+              onChange={(v) => setFiltros((f) => ({ ...f, cnae: v }))}
             />
             <Caixa
               rotulo={t("Incluir CNAEs secundários")}
@@ -439,6 +551,10 @@ export function NovaBuscaReceita({
                         setFiltros((f) => ({
                           ...f,
                           uf: e.target.checked ? [...f.uf, uf] : f.uf.filter((x) => x !== uf),
+                          // Desmarcar a UF tira as cidades dela.
+                          municipio: e.target.checked
+                            ? f.municipio
+                            : f.municipio.filter((c) => cidadesConhecidas[c]?.uf !== uf),
                         }))
                       }
                     />
@@ -447,14 +563,14 @@ export function NovaBuscaReceita({
                 ))}
               </div>
             </fieldset>
-            <ListaDeValores
-              id="receita-municipio"
-              rotulo={t("Cidades (código IBGE)")}
-              botao={t("Adicionar cidade")}
-              valores={filtros.municipio.map(String)}
-              onChange={(v) => setFiltros((f) => ({ ...f, municipio: v.map(Number) }))}
-              normalizar={(b) => (/^\d{4,7}$/.test(b.trim()) ? b.trim() : null)}
-              dica={t("Opcional. Código do município, ex.: 7107 (São Paulo).")}
+            <CampoCidades
+              ufs={filtros.uf}
+              valores={filtros.municipio}
+              conhecidos={cidadesConhecidas}
+              onConhecer={(l) =>
+                setCidadesConhecidas((k) => ({ ...k, ...Object.fromEntries(l.map((m) => [m.codigo, m])) }))
+              }
+              onChange={(v) => setFiltros((f) => ({ ...f, municipio: v }))}
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <div>

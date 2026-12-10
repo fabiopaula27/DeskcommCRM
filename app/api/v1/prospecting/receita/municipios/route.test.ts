@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import type * as ConfigReceita from "@/lib/prospecting/receita/config";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ role: vi.fn(), estado: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/prospecting/receita/config", async (orig) => ({
-  ...(await orig<typeof import("@/lib/prospecting/receita/config")>()),
+  ...(await orig<typeof ConfigReceita>()),
   lerEstadoConfigReceita: h.estado,
 }));
 

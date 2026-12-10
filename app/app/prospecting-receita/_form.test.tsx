@@ -19,6 +19,32 @@ function abrirAba(nome: string) {
   fireEvent.click(screen.getByRole("tab", { name: nome }));
 }
 
+const MUNICIPIOS: Record<string, { codigo: number; nome: string; uf: string }[]> = {
+  SP: [
+    { codigo: 7107, nome: "SAO PAULO", uf: "SP" },
+    { codigo: 6291, nome: "CAMPINAS", uf: "SP" },
+  ],
+  RJ: [{ codigo: 6001, nome: "RIO DE JANEIRO", uf: "RJ" }],
+};
+
+/** Mock do GET: municípios por UF e CNAEs pela busca. */
+function mockListas() {
+  api.get.mockImplementation(async (path: string) => {
+    const url = new URL(path, "http://x");
+    if (url.pathname.endsWith("/municipios")) {
+      const ufs = (url.searchParams.get("uf") ?? "").split(",");
+      return { data: ufs.flatMap((u) => MUNICIPIOS[u] ?? []) };
+    }
+    return { data: [{ codigo: 1091102, descricao: "Fabricação de produtos de panificação" }] };
+  });
+}
+
+async function adicionarCnae() {
+  mockListas();
+  fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "panific" } });
+  fireEvent.click(await screen.findByRole("button", { name: /1091102 — Fabricação/ }));
+}
+
 function renderizar() {
   return render(<NovaBuscaReceita configurado onConfigurar={vi.fn()} onCriada={vi.fn()} />);
 }
@@ -41,7 +67,7 @@ describe("Nova busca na Receita", () => {
     expect(screen.queryByText(/score/i)).toBeNull();
   });
 
-  it("Salvar fica desabilitado sem nome ou sem CNAE/UF", () => {
+  it("Salvar fica desabilitado sem nome ou sem CNAE/UF", async () => {
     renderizar();
     const salvar = () => screen.getByRole("button", { name: "Salvar busca" });
     expect(salvar()).toBeDisabled();
@@ -50,8 +76,7 @@ describe("Nova busca na Receita", () => {
     expect(salvar()).toBeDisabled();
 
     abrirAba("Filtros");
-    fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "1091102" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
+    await adicionarCnae();
     expect(salvar()).toBeDisabled();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
@@ -85,16 +110,67 @@ describe("Nova busca na Receita", () => {
   });
 });
 
+describe("Cidades e CNAE por nome", () => {
+  it("cidades listam só as das UFs marcadas e filtram pelo nome", async () => {
+    mockListas();
+    renderizar();
+    abrirAba("Filtros");
+    expect(screen.getByText("Opcional. Escolha um ou mais estados acima para listar as cidades.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    fireEvent.change(await screen.findByLabelText("Cidades"), { target: { value: "camp" } });
+    expect(await screen.findByRole("button", { name: "CAMPINAS — SP" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SAO PAULO — SP" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Cidades"), { target: { value: "rio" } });
+    expect(screen.queryByRole("button", { name: /RIO DE JANEIRO/ })).toBeNull();
+  });
+
+  it("desmarcar a UF tira as cidades dela", async () => {
+    mockListas();
+    renderizar();
+    abrirAba("Filtros");
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "RJ" }));
+    fireEvent.change(await screen.findByLabelText("Cidades"), { target: { value: "sao" } });
+    fireEvent.click(await screen.findByRole("button", { name: "SAO PAULO — SP" }));
+    fireEvent.change(screen.getByLabelText("Cidades"), { target: { value: "rio" } });
+    fireEvent.click(await screen.findByRole("button", { name: "RIO DE JANEIRO — RJ" }));
+    expect(screen.getByRole("button", { name: "Remover SAO PAULO — SP" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    expect(screen.queryByRole("button", { name: "Remover SAO PAULO — SP" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remover RIO DE JANEIRO — RJ" })).toBeInTheDocument();
+  });
+
+  it("busca de CNAE adiciona chip com código e descrição", async () => {
+    renderizar();
+    abrirAba("Filtros");
+    await adicionarCnae();
+    expect(
+      screen.getByRole("button", { name: "Remover 1091102 — Fabricação de produtos de panificação" }),
+    ).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/api/v1/prospecting/receita/cnaes?q=panific");
+  });
+
+  it("falha ao listar cidades vira mensagem e o formulário segue usável", async () => {
+    api.get.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderizar();
+    abrirAba("Filtros");
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    expect(
+      await screen.findByText("Não foi possível carregar as cidades. Confira a conexão e tente de novo."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "RJ" })).toBeEnabled();
+  });
+});
+
 describe("Regras e erros", () => {
-  it("prévia exige CNAE e UF, como o salvar", () => {
+  it("prévia exige CNAE e UF, como o salvar", async () => {
     renderizar();
     abrirAba("Filtros");
     const previa = () => screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" });
     expect(previa()).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     expect(previa()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "1091102" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
+    await adicionarCnae();
     expect(previa()).toBeEnabled();
   });
 
@@ -103,8 +179,7 @@ describe("Regras e erros", () => {
     renderizar();
     abrirAba("Filtros");
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
-    fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "1091102" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
+    await adicionarCnae();
     fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível pré-visualizar. Confira a conexão e tente de novo.",

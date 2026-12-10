@@ -119,6 +119,9 @@ Prospecção, sem que as empresas virem contato antes de alguém de fato falar c
   compartilhados versus reaproveitado como está.
 - Lista de CNAEs e municípios: vir da API do Sistema Receita se ela tiver rota de busca;
   senão, lista estática de CNAEs e municípios do IBGE no CRM.
+- Decidido: as listas vêm da API do Sistema Receita — `GET /v1/municipios?uf=` e
+  `GET /v1/cnaes?q=` (via `/api/v1/prospecting/receita/{municipios,cnaes}`). Os códigos de
+  município são os da própria Receita (São Paulo = 7107), não os do IBGE.
 
 ## Ordem de entrega
 
