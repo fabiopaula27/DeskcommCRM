@@ -2,22 +2,25 @@ import { z } from "zod";
 import { ProspectingError } from "../provider";
 import { filtrosParaQuery, type FiltrosReceita } from "./filtros";
 
-export type ReceitaErroTipo = "auth" | "forbidden" | "rate_limit" | "unavailable" | "invalid";
+export type ReceitaErroTipo = "auth" | "forbidden" | "rate_limit" | "unavailable" | "invalid" | "not_found";
 
-/** Todo erro aqui vale para a campanha inteira (mesma chave, mesma API). */
+/** Vale para a campanha inteira (mesma chave, mesma API), exceto `not_found`, que é de UMA empresa. */
 export class ReceitaApiError extends ProspectingError {
   constructor(
     message: string,
     public kind: ReceitaErroTipo,
     status = 422,
     public retryAfterMs?: number,
+    escopo: "campanha" | "candidato" = "campanha",
   ) {
-    super(message, status, "campanha");
+    super(message, status, escopo);
     this.name = "ReceitaApiError";
   }
 }
 
 const TIMEOUT_MS = 15_000;
+const RETRY_PADRAO_MS = 60_000;
+const RETRY_MAXIMO_MS = 15 * 60_000;
 
 const empresaSchema = z.object({
   cnpj: z.string(),
@@ -87,13 +90,17 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
     }
     if (res.status === 401) throw new ReceitaApiError("A chave da API da Receita foi recusada.", "auth", 401);
     if (res.status === 403) throw new ReceitaApiError("Esta chave não tem acesso a essa consulta.", "forbidden", 403);
+    if (res.status === 404) {
+      throw new ReceitaApiError("Empresa não encontrada na base da Receita.", "not_found", 404, undefined, "candidato");
+    }
     if (res.status === 429) {
-      const seg = Number(res.headers.get("Retry-After"));
+      const cru = res.headers.get("Retry-After");
+      const seg = cru ? Number(cru) : NaN;
       throw new ReceitaApiError(
         "Limite de consultas da API da Receita atingido.",
         "rate_limit",
         429,
-        Number.isFinite(seg) && seg > 0 ? seg * 1000 : 60_000,
+        Number.isFinite(seg) && seg > 0 ? Math.min(seg * 1000, RETRY_MAXIMO_MS) : RETRY_PADRAO_MS,
       );
     }
     if (res.status >= 500) throw new ReceitaApiError("A API da Receita está indisponível.", "unavailable", 503);
@@ -112,13 +119,15 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
   return {
     async listarEmpresas(f: FiltrosReceita, cursor?: string | null, limite = 100) {
       const q = filtrosParaQuery(f);
-      q.set("limite", String(limite));
+      const lim = Number.isFinite(limite) ? Math.min(500, Math.max(1, Math.trunc(limite))) : 100;
+      q.set("limite", String(lim));
       if (cursor) q.set("cursor", cursor);
       const p = await pedir(`/v1/empresas?${q.toString()}`, paginaSchema);
       return { empresas: p.dados, proximo: p.proximo_cursor ?? null, total: p.total };
     },
     async detalharEmpresa(cnpj: string) {
       const limpo = cnpj.replace(/\D/g, "");
+      if (limpo.length !== 14) throw new ReceitaApiError("CNPJ inválido: são necessários 14 dígitos.", "invalid");
       const d = await pedir(`/v1/empresas/${encodeURIComponent(limpo)}`, detalheSchema);
       const { socios, ...empresa } = d;
       return {

@@ -82,4 +82,42 @@ describe("cliente da Receita", () => {
     }
     expect(() => criarClienteReceita({ baseUrl: "http://localhost:8000", apiKey: "k" })).not.toThrow();
   });
+
+  it("404 vira not_found com escopo candidato; 400 vira invalid", async () => {
+    const e404 = await cli((async () => json({ erro: "x" }, 404)) as unknown as typeof fetch).testar().catch((x) => x);
+    expect(e404.kind).toBe("not_found");
+    expect(e404.status).toBe(404);
+    expect(e404.escopo).toBe("candidato");
+    const e400 = await cli((async () => json({ erro: "x" }, 400)) as unknown as typeof fetch).testar().catch((x) => x);
+    expect(e400.kind).toBe("invalid");
+    expect(e400.escopo).toBe("campanha");
+  });
+
+  it("Retry-After ausente vale 60s e o excesso é cortado em 15 min", async () => {
+    const sem = await cli((async () => json({}, 429)) as unknown as typeof fetch).testar().catch((x) => x);
+    expect(sem.retryAfterMs).toBe(60000);
+    const lixo = await cli((async () => json({}, 429, { "Retry-After": "abc" })) as unknown as typeof fetch).testar().catch((x) => x);
+    expect(lixo.retryAfterMs).toBe(60000);
+    const alto = await cli((async () => json({}, 429, { "Retry-After": "99999" })) as unknown as typeof fetch).testar().catch((x) => x);
+    expect(alto.retryAfterMs).toBe(900000);
+  });
+
+  it("CNPJ sem 14 dígitos não chama o fetch", async () => {
+    const fn = vi.fn();
+    const e = await cli(fn as unknown as typeof fetch).detalharEmpresa("123").catch((x) => x);
+    expect(e).toBeInstanceOf(ReceitaApiError);
+    expect(e.kind).toBe("invalid");
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("situacao padrão ATIVA vai na URL e limite é limitado a 1..500", async () => {
+    const fn = vi.fn(async () => json({ dados: [], proximo_cursor: null }));
+    const c = cli(fn as unknown as typeof fetch);
+    await c.listarEmpresas(f, null, 9999);
+    await c.listarEmpresas(f, null, 0);
+    const urls = fn.mock.calls.map((x) => (x as unknown as [string])[0]);
+    expect(urls[0]).toContain("situacao=ATIVA");
+    expect(urls[0]).toContain("limite=500");
+    expect(urls[1]).toContain("limite=1");
+  });
 });
