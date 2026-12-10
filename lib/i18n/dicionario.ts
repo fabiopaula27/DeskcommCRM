@@ -1127,6 +1127,10 @@ export const DICIONARIO: Traducoes = {
   "Voltar à campanha": { es: "Volver a la campaña" },
   "Pensando…": { es: "Pensando…" },
   "Prospecção": { es: "Prospección" },
+  "Prospecção CNPJ Receita": { es: "Prospección CNPJ Receita" },
+  "Busque empresas por CNAE e região nos dados da Receita e aborde com IA.": {
+    es: "Busque empresas por CNAE y región en los datos de la Receita y abórdelas con IA.",
+  },
   "Encontre empresas, aborde aos poucos e acompanhe quem avança na conversa.": { es: "Encuentra empresas, contáctalas poco a poco y da seguimiento a quienes avanzan en la conversación." },
   "Configurar busca": { es: "Configurar búsqueda" },
   "Falha ao carregar a prospecção.": { es: "Error al cargar la prospección." },
