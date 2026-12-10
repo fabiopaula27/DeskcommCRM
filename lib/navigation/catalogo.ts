@@ -168,6 +168,15 @@ export const NAV_CATALOG = [
     minRole: "admin",
     section: "O dia a dia da venda",
   },
+  {
+    href: "/app/prospecting-receita",
+    label: "Prospecção CNPJ Receita",
+    description: "Busque empresas por CNAE e região nos dados da Receita e aborde com IA.",
+    icon: "Building2",
+    group: "crm",
+    minRole: "admin",
+    section: "O dia a dia da venda",
+  },
   // ---- Atendimento — onde o operador passa o dia ----
   {
     // A porta de entrada: o resumo comercial (o atendente vê só os dele).

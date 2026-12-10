@@ -61,6 +61,8 @@ export { NAV_GROUPS, GRUPO_NO_RODAPE } from "./catalogo";
 export type { NavGroup, NavGroupId } from "./catalogo";
 const ICONS = {
   Bell,
+  // Nome do catálogo da Prospecção CNPJ Receita; o ícone é o `Buildings` da biblioteca.
+  Building2: Buildings,
   BookOpen,
   Brain,
   Buildings,

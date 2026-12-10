@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
@@ -42,6 +42,10 @@ type RecusadaDaLinha = { linha: number; motivo: string; telefone?: string | null
 
 /** `planilha` é o nome que a 1.95.0 gravou nas campanhas importadas antes do #3724. */
 const ehImportada = (origem: string | undefined) => origem === "importacao" || origem === "planilha";
+/** Busca no Sistema Receita (`/app/prospecting-receita`): só aparece na tela dela. */
+const ehReceita = (origem: string | undefined) => origem === "receita";
+const formatarCnpj = (v: string) =>
+  /^\d{14}$/.test(v) ? v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : v;
 
 type Campaign = {
   id: string;
@@ -242,8 +246,23 @@ function PreviaNaLinha({
   return null;
 }
 
-export function ProspectingClient() {
+/**
+ * `origem: "receita"` reaproveita a tela para as buscas no Sistema Receita
+ * (`/app/prospecting-receita`): mostra só essas campanhas e troca o cabeçalho e o
+ * cartão de criação pelos que a página passa. Sem `origem`, a Prospecção segue
+ * igual e não lista as buscas da Receita (elas têm tela própria).
+ */
+export function ProspectingClient({
+  origem,
+  cabecalho,
+  criacao,
+}: {
+  origem?: "receita";
+  cabecalho?: ReactNode;
+  criacao?: ReactNode;
+} = {}) {
   const t = useT();
+  const modoReceita = origem === "receita";
   // A régua da leitura (contador, score, veredito da linha) usa o MESMO relógio
   // desta renderização: o veredito efetivo é puro, não faz sentido calcular com
   // instantes diferentes na mesma tela.
@@ -329,7 +348,10 @@ export function ProspectingClient() {
     daily_limit: number;
     interval_minutes: number;
   } | null>(null);
-  const campaign = data?.campaigns.find((c) => c.id === selected) ?? data?.campaigns[0];
+  const campanhas = (data?.campaigns ?? []).filter(
+    (c) => ehReceita(c.search?.origem) === modoReceita,
+  );
+  const campaign = campanhas.find((c) => c.id === selected) ?? campanhas[0];
   // A stored config is frozen by activation; unsaved choices belong to one campaign.
   const config = campaign?.config ?? (campaign && campaignDrafts[campaign.id]) ?? emptyConfig;
   // "Configurada" é a campanha que TEM agente escolhido. Config parcial salva
@@ -721,6 +743,7 @@ export function ProspectingClient() {
   }
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-8">
+      {cabecalho ?? (
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">CRM</p>
@@ -733,6 +756,7 @@ export function ProspectingClient() {
           {t("Configurar busca")}
         </Button>
       </header>
+      )}
       {(error || query.error) && (
         <div
           role="alert"
@@ -750,7 +774,7 @@ export function ProspectingClient() {
         </div>
       )}
       {!data && !query.error && <p role="status">{t("Carregando campanhas…")}</p>}
-      {(settings || data?.configured === false) && (
+      {!modoReceita && (settings || data?.configured === false) && (
         <>
         <Card className="p-5">
           <form
@@ -881,6 +905,7 @@ export function ProspectingClient() {
       )}
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <aside className="flex flex-col gap-5">
+          {criacao ?? (
           <Card className="p-5">
             <h2 className="text-lg font-semibold">{t("1. Encontrar empresas")}</h2>
             <div
@@ -1250,10 +1275,11 @@ export function ProspectingClient() {
             </form>
             )}
           </Card>
+          )}
           <section>
-            <h2 className="mb-3 text-sm font-semibold">{t("Suas campanhas")}</h2>
+            <h2 className="mb-3 text-sm font-semibold">{modoReceita ? t("Suas buscas") : t("Suas campanhas")}</h2>
             <div className="space-y-2">
-              {data?.campaigns.map((c) => (
+              {campanhas.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -1272,6 +1298,7 @@ export function ProspectingClient() {
                   <span className="block text-sm font-medium">{c.name}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
                     {ehImportada(c.search?.origem) && <>{t("Planilha")} · </>}
+                    {ehReceita(c.search?.origem) && <>{t("Receita")} · </>}
                     {t(labels[c.status] ?? c.status)} · {c.result_count} {t("empresas")}
                   </span>
                 </button>
@@ -1299,6 +1326,8 @@ export function ProspectingClient() {
                     <p className="mt-1 text-sm text-muted-foreground">
                       {ehImportada(campaign.search?.origem)
                         ? t("Planilha")
+                        : ehReceita(campaign.search?.origem)
+                          ? t("Receita Federal")
                         : t(labels[campaign.search_status] ?? campaign.search_status)}
                       {campaign.cost_usd !== null
                         ? ` · US$ ${Number(campaign.cost_usd).toFixed(2)}`
@@ -2164,6 +2193,26 @@ export function ProspectingClient() {
                             )}
                             <td className="p-4 align-top">
                               <p className="font-medium">{c.data.name}</p>
+                              {ehReceita(campaign.search?.origem) && (
+                                <>
+                                  {c.data.custom_fields?.cnpj && (
+                                    <p className="mt-1 text-xs">
+                                      {t("CNPJ")} {formatarCnpj(c.data.custom_fields.cnpj)}
+                                    </p>
+                                  )}
+                                  {c.data.custom_fields?.razao_social && (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {c.data.custom_fields.razao_social}
+                                    </p>
+                                  )}
+                                  {c.data.custom_fields?.socio_administrador && (
+                                    <p className="mt-1 text-xs">
+                                      {t("Sócio administrador")}:{" "}
+                                      {c.data.custom_fields.socio_administrador}
+                                    </p>
+                                  )}
+                                </>
+                              )}
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {c.data.category}
                               </p>
