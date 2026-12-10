@@ -40,6 +40,10 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 import { CanalReconectandoError, ProspectingError } from "./provider";
 // O carimbo do pedido da prospecção: `prospecting:` — nunca `rule:` (#3072).
 import { pedidoDaProspeccao } from "./pedido-da-prospeccao";
+import { buscaReceitaTerminou, ehBuscaReceita, rodadaReceita } from "./receita/agendamento";
+import { criarClienteReceita } from "./receita/cliente";
+import { lerConfigReceita } from "./receita/config";
+import { consultaPelaConexao } from "./whatsapp";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import {
   withProspectingLock,
@@ -224,6 +228,8 @@ export async function sendNextCandidate(
     )
   ).rows[0];
   if (!queued) {
+    // Busca na Receita ainda importando: fila vazia não é o fim — quem encerra é `rodadaReceita`.
+    if (ehBuscaReceita(c.search) && !buscaReceitaTerminou(c.search, now)) return;
     await db.query(
       "update prospecting_campaigns set status='completed',updated_at=now() where organization_id=$1 and id=$2 and status='running'",
       [c.organization_id, c.id],
@@ -741,12 +747,22 @@ export async function tickProspecting(pool: pg.Pool, admin: SupabaseClient, requ
         }
         // (Nada de fetch de site aqui dentro: a verificação e a prévia são do
         // `prepararCandidatos`, depois deste bloco e fora do bloqueio.)
-        const c = (
+        let c = (
           await db.query<Campaign>(
             "select * from prospecting_campaigns where organization_id=$1 and status='running'",
             [org],
           )
         ).rows[0];
+        // Busca na Receita: o lote do agendamento entra ANTES do envio, no mesmo lock.
+        // Pausar (chave recusada) ou concluir (duração/base esgotada) tira a campanha do envio.
+        if (c && ehBuscaReceita(c.search)) {
+          const r = await rodadaReceita(db, admin, c, new Date(), requestId ?? randomUUID(), {
+            lerConfig: lerConfigReceita,
+            criarCliente: (cfg) => criarClienteReceita(cfg),
+            consulta: consultaPelaConexao,
+          });
+          if (r.estado === "paused" || r.estado === "completed") c = undefined;
+        }
         if (c) {
           try {
             await sendNextCandidate(pool, db, admin, c);
