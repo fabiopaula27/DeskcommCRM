@@ -81,6 +81,18 @@ export async function GET(req: NextRequest) {
       requestId,
       headers,
     });
+  const origem = req.nextUrl.searchParams.get("origem");
+  if (origem !== null && origem !== "receita")
+    return fail("validation_failed", "Origem inválida: use 'receita' ou omita.", 422, {
+      requestId,
+      headers,
+    });
+  // As buscas da Receita têm tela própria (`?origem=receita`); sem o parâmetro elas
+  // ficam de fora, e a Prospecção mantém as 50 campanhas / 5000 candidatos dela.
+  const filtroDeOrigem =
+    origem === "receita"
+      ? "coalesce(c.search->>'origem','')='receita'"
+      : "coalesce(c.search->>'origem','')<>'receita'";
   try {
     const db = getRequestPool();
     const org = auth.organizationId;
@@ -89,11 +101,11 @@ export async function GET(req: NextRequest) {
     const [settings, campaigns, candidates, agents, channels, stages, organizacao] = await Promise.all([
       db.query("select organization_id from prospecting_settings where organization_id=$1", [org]),
       db.query(
-        "select id,name,search,config,status,search_status,run_id,cost_usd,result_count,skipped_count,error,next_send_at,created_at from prospecting_campaigns where organization_id=$1 order by created_at desc limit 50",
+        `select id,name,search,config,status,search_status,run_id,cost_usd,result_count,skipped_count,error,next_send_at,created_at from prospecting_campaigns c where organization_id=$1 and ${filtroDeOrigem} order by created_at desc limit 50`,
         [org],
       ),
       db.query(
-        `select p.id,p.campaign_id,p.data,p.status,p.selected,p.error,p.lead_id,p.conversation_id,p.attempted_at,p.automatic_sends,p.exit_offered_at,m.status as message_status,ct.is_blocked,case when l.stage_id::text=c.config->>'qualified_stage_id' then 'qualified' when v.last_inbound_at is not null then 'replied' else p.status end as progress from prospecting_candidates p join prospecting_campaigns c on c.organization_id=p.organization_id and c.id=p.campaign_id left join crm_leads l on l.organization_id=p.organization_id and l.id=p.lead_id left join conversations v on v.organization_id=p.organization_id and v.id=p.conversation_id left join messages m on m.organization_id=p.organization_id and m.id=p.message_id left join contacts ct on ct.organization_id=p.organization_id and ct.id=p.contact_id where p.organization_id=$1 order by ${ordemCandidatos} limit 5000`,
+        `select p.id,p.campaign_id,p.data,p.status,p.selected,p.error,p.lead_id,p.conversation_id,p.attempted_at,p.automatic_sends,p.exit_offered_at,m.status as message_status,ct.is_blocked,case when l.stage_id::text=c.config->>'qualified_stage_id' then 'qualified' when v.last_inbound_at is not null then 'replied' else p.status end as progress from prospecting_candidates p join prospecting_campaigns c on c.organization_id=p.organization_id and c.id=p.campaign_id left join crm_leads l on l.organization_id=p.organization_id and l.id=p.lead_id left join conversations v on v.organization_id=p.organization_id and v.id=p.conversation_id left join messages m on m.organization_id=p.organization_id and m.id=p.message_id left join contacts ct on ct.organization_id=p.organization_id and ct.id=p.contact_id where p.organization_id=$1 and ${filtroDeOrigem} order by ${ordemCandidatos} limit 5000`,
         [org],
       ),
       db.query(

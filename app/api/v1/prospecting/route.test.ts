@@ -397,6 +397,49 @@ describe("GET /api/v1/prospecting: configured segue o provedor (#2942)", () => {
   });
 });
 
+describe("GET /api/v1/prospecting: filtro de origem", () => {
+  function poolQueGrava() {
+    const sqls: string[] = [];
+    const pool = {
+      query: vi.fn(async (sql: string) => {
+        sqls.push(sql);
+        if (sql.includes("from organizations")) return { rows: [{ settings: {}, locale: null }] };
+        return { rows: [] };
+      }),
+    };
+    deps.pool.mockReturnValue(pool);
+    return sqls;
+  }
+  const get = (qs: string) =>
+    GET(
+      new NextRequest(`http://localhost/api/v1/prospecting${qs}`, {
+        headers: { authorization: "Bearer dsk_abc" },
+      }),
+    );
+  const campanhas = (sqls: string[]) => sqls.find((s) => s.includes("from prospecting_campaigns c where"))!;
+  const candidatos = (sqls: string[]) => sqls.find((s) => s.includes("from prospecting_candidates p"))!;
+
+  it("sem origem: exclui as buscas da Receita (campanhas e candidatos)", async () => {
+    const sqls = poolQueGrava();
+    expect((await get("")).status).toBe(200);
+    expect(campanhas(sqls)).toContain("coalesce(c.search->>'origem','')<>'receita'");
+    expect(candidatos(sqls)).toContain("coalesce(c.search->>'origem','')<>'receita'");
+  });
+
+  it("origem=receita: só as buscas da Receita", async () => {
+    const sqls = poolQueGrava();
+    expect((await get("?origem=receita")).status).toBe(200);
+    expect(campanhas(sqls)).toContain("coalesce(c.search->>'origem','')='receita'");
+    expect(candidatos(sqls)).toContain("coalesce(c.search->>'origem','')='receita'");
+    expect(campanhas(sqls)).toContain("limit 50");
+  });
+
+  it("origem desconhecida: 422", async () => {
+    poolQueGrava();
+    expect((await get("?origem=maps")).status).toBe(422);
+  });
+});
+
 describe("POST /api/v1/prospecting completar_fichas (sessão de admin)", () => {
   const ORG = "99999999-9999-4999-8999-999999999999";
   const CAMPANHA = "22222222-2222-4222-8222-222222222222";

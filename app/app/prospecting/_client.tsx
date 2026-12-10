@@ -271,13 +271,16 @@ export function ProspectingClient({
   // o `queryKey` lê o valor no render.
   const [ordenar, setOrdenar] = useState<"" | "score">("");
   const query = useQuery({
-    queryKey: ["prospecting", ordenar],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: State }>(
-          `/api/v1/prospecting${ordenar === "score" ? "?ordenar=score" : ""}`,
-        )
-      ).data,
+    queryKey: modoReceita ? ["prospecting", ordenar, "receita"] : ["prospecting", ordenar],
+    queryFn: async () => {
+      const qs = new URLSearchParams();
+      if (ordenar === "score") qs.set("ordenar", "score");
+      if (modoReceita) qs.set("origem", "receita");
+      const sufixo = qs.toString();
+      return (
+        await apiClient.get<{ data: State }>(`/api/v1/prospecting${sufixo ? `?${sufixo}` : ""}`)
+      ).data;
+    },
     // A fila se completa sozinha enquanto o preparo automático tiver o que fazer
     // (site por verificar OU prévia por gerar); com os dois zerados, o polling
     // para — recarregar a cada 10s para sempre seria tráfego sem leitor.
@@ -351,6 +354,9 @@ export function ProspectingClient({
   const campanhas = (data?.campaigns ?? []).filter(
     (c) => ehReceita(c.search?.origem) === modoReceita,
   );
+  // Campanha escolhida que saiu da lista (excluída, fora das 50): volta para a
+  // primeira e esquece o id velho, em vez de guardá-lo em silêncio.
+  if (selected !== null && data && !campanhas.some((c) => c.id === selected)) setSelected(null);
   const campaign = campanhas.find((c) => c.id === selected) ?? campanhas[0];
   // A stored config is frozen by activation; unsaved choices belong to one campaign.
   const config = campaign?.config ?? (campaign && campaignDrafts[campaign.id]) ?? emptyConfig;

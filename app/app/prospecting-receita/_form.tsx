@@ -10,6 +10,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { randomId } from "@/lib/random-id";
 import { FILTROS_RECEITA_OCULTOS, type FiltrosReceita } from "@/lib/prospecting/receita/filtros";
 import { agendamentoReceitaSchema } from "@/lib/prospecting/receita/busca-schema";
+import { mensagemDoErro } from "./_erro";
 
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 
@@ -39,9 +40,7 @@ const FUSOS = [
   "America/Rio_Branco",
   "America/Noronha",
 ];
-const UFS = new Set(
-  "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "),
-);
+const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 
 type Agendamento = {
   limite_diario: number;
@@ -267,10 +266,12 @@ export function NovaBuscaReceita({
   }
   const cnpjsDaBlacklist = blacklist.split(/[\s,;]+/).filter(Boolean);
   const blacklistInvalida = cnpjsDaBlacklist.filter((c) => c.replace(/\D/g, "").length !== 14);
+  // Pelo menos um CNAE E um estado, na prévia e no salvar: sem isso a busca puxaria
+  // o país inteiro, sem foco.
+  const filtrosFocados = filtros.cnae.length > 0 && filtros.uf.length > 0;
   const podeSalvar =
     nome.trim().length >= 2 &&
-    filtros.cnae.length > 0 &&
-    filtros.uf.length > 0 &&
+    filtrosFocados &&
     validacao.success &&
     blacklistInvalida.length === 0 &&
     !busy;
@@ -286,7 +287,7 @@ export function NovaBuscaReceita({
       );
       setPrevia(r.data);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : t("Não foi possível pré-visualizar."));
+      setErro(mensagemDoErro(e, t("Não foi possível pré-visualizar. Confira a conexão e tente de novo.")));
     } finally {
       setBusy(false);
     }
@@ -318,7 +319,7 @@ export function NovaBuscaReceita({
       tentativa.current = null;
       onCriada(r.data.campaign_id);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : t("Não foi possível salvar a busca."));
+      setErro(mensagemDoErro(e, t("Não foi possível salvar a busca. Confira a conexão e tente de novo.")));
     } finally {
       setBusy(false);
     }
@@ -426,17 +427,26 @@ export function NovaBuscaReceita({
               checked={filtros.incluir_secundarios}
               onChange={(v) => setFiltros((f) => ({ ...f, incluir_secundarios: v }))}
             />
-            <ListaDeValores
-              id="receita-uf"
-              rotulo={t("Estados (UF)")}
-              botao={t("Adicionar UF")}
-              valores={filtros.uf}
-              onChange={(v) => setFiltros((f) => ({ ...f, uf: v }))}
-              normalizar={(b) => {
-                const u = b.trim().toUpperCase();
-                return UFS.has(u) ? u : null;
-              }}
-            />
+            <fieldset>
+              <legend className="text-sm font-medium">{t("Estados (UF)")}</legend>
+              <div className="mt-2 grid grid-cols-6 gap-1 sm:grid-cols-9">
+                {UFS.map((uf) => (
+                  <label key={uf} className="flex items-center gap-1 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={filtros.uf.includes(uf)}
+                      onChange={(e) =>
+                        setFiltros((f) => ({
+                          ...f,
+                          uf: e.target.checked ? [...f.uf, uf] : f.uf.filter((x) => x !== uf),
+                        }))
+                      }
+                    />
+                    {uf}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <ListaDeValores
               id="receita-municipio"
               rotulo={t("Cidades (código IBGE)")}
@@ -533,7 +543,7 @@ export function NovaBuscaReceita({
               type="button"
               variant="outline"
               className="w-full"
-              disabled={busy || (filtros.cnae.length === 0 && filtros.uf.length === 0)}
+              disabled={busy || !filtrosFocados}
               onClick={() => void preVisualizar()}
             >
               {t("Pré-visualizar (amostra + contagem)")}

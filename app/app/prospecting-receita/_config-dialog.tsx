@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
+import { mensagemDoErro } from "./_erro";
 
 export type ConfigReceita = {
   configurado: boolean;
@@ -72,6 +73,7 @@ function FormularioDaIntegracao({
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
   const configurado = !!config?.configurado;
 
   async function executar(acao: () => Promise<string | null>) {
@@ -83,7 +85,7 @@ function FormularioDaIntegracao({
       await onMudou();
       if (msg) setAviso(msg);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : t("Não foi possível concluir a operação."));
+      setErro(mensagemDoErro(e, t("Não foi possível concluir a operação. Confira a conexão e tente de novo.")));
     } finally {
       setBusy(false);
     }
@@ -157,20 +159,44 @@ function FormularioDaIntegracao({
       <DialogFooter className="flex-wrap gap-2">
         {configurado && (
           <>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={busy}
-              onClick={() =>
-                void executar(async () => {
-                  await apiClient.delete("/api/v1/prospecting/receita/config");
-                  onFechar();
-                  return null;
-                })
-              }
-            >
-              {t("Remover")}
-            </Button>
+            {confirmandoRemocao ? (
+              <>
+                <span className="basis-full text-xs text-muted-foreground">
+                  {t("Remover a integração? As buscas em andamento pausam até ela voltar.")}
+                </span>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={() =>
+                    void executar(async () => {
+                      await apiClient.delete("/api/v1/prospecting/receita/config");
+                      onFechar();
+                      return null;
+                    })
+                  }
+                >
+                  {t("Confirmar remoção")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setConfirmandoRemocao(false)}
+                >
+                  {t("Cancelar")}
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => setConfirmandoRemocao(true)}
+              >
+                {t("Remover")}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

@@ -713,3 +713,40 @@ describe("WhatsApp conferido antes da abordagem (lib/prospecting/whatsapp.ts)", 
     expect(within(screen.getByRole("row", { name: /Desmarcada/ })).getByRole("checkbox")).toBeVisible();
   });
 });
+
+describe("Origem e seleção", () => {
+  it("modo receita pede ?origem=receita; a Prospecção segue sem o parâmetro", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ProspectingClient origem="receita" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith("/api/v1/prospecting?origem=receita"),
+    );
+    cleanup();
+    api.get.mockClear();
+    openPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/prospecting"));
+  });
+
+  it("campanha escolhida que some da lista: volta para a primeira e esquece a escolha", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ProspectingClient />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Imobiliária parcial/ }));
+    expect(await screen.findByRole("heading", { name: "Imobiliária parcial" })).toBeVisible();
+    const semParcial = fixture();
+    semParcial.campaigns = semParcial.campaigns.filter((c) => c.id !== PARCIAL);
+    act(() => client.setQueryData(["prospecting", ""], semParcial));
+    expect(await screen.findByRole("heading", { name: "Clínicas de estética" })).toBeVisible();
+    // Ela volta à lista: a escolha velha não pode ressuscitar.
+    act(() => client.setQueryData(["prospecting", ""], fixture()));
+    expect(await screen.findByRole("heading", { name: "Clínicas de estética" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Imobiliária parcial" })).toBeNull();
+  });
+});

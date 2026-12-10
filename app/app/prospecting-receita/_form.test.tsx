@@ -7,6 +7,8 @@ vi.mock("@/lib/api/client", () => ({ apiClient: api }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (text: string) => text }));
 
 import { NovaBuscaReceita } from "./_form";
+import { ConfigReceitaDialog } from "./_config-dialog";
+import { agendamentoReceitaSchema, buscaReceitaInputSchema } from "@/lib/prospecting/receita/busca-schema";
 
 afterEach(() => {
   cleanup();
@@ -32,7 +34,8 @@ describe("Nova busca na Receita", () => {
   it("os filtros capital social, idade e score não aparecem", () => {
     renderizar();
     abrirAba("Filtros");
-    expect(screen.getByLabelText("Estados (UF)")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Estados (UF)" })).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox", { name: /^[A-Z]{2}$/ })).toHaveLength(27);
     expect(screen.queryByText(/capital social/i)).toBeNull();
     expect(screen.queryByText(/\bidade/i)).toBeNull();
     expect(screen.queryByText(/score/i)).toBeNull();
@@ -51,8 +54,7 @@ describe("Nova busca na Receita", () => {
     fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
     expect(salvar()).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("Estados (UF)"), { target: { value: "SP" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar UF" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     expect(salvar()).toBeEnabled();
 
     abrirAba("Informações");
@@ -80,5 +82,81 @@ describe("Nova busca na Receita", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Configurar integração" }));
     expect(onConfigurar).toHaveBeenCalled();
+  });
+});
+
+describe("Regras e erros", () => {
+  it("prévia exige CNAE e UF, como o salvar", () => {
+    renderizar();
+    abrirAba("Filtros");
+    const previa = () => screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" });
+    expect(previa()).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    expect(previa()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "1091102" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
+    expect(previa()).toBeEnabled();
+  });
+
+  it("falha de rede vira mensagem em português", async () => {
+    api.post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderizar();
+    abrirAba("Filtros");
+    fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
+    fireEvent.change(screen.getByLabelText("CNAEs"), { target: { value: "1091102" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar CNAE" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível pré-visualizar. Confira a conexão e tente de novo.",
+    );
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
+  it("Remover pede confirmação antes do DELETE", async () => {
+    api.delete.mockResolvedValue({ data: { configurado: false } });
+    render(
+      <ConfigReceitaDialog
+        aberto
+        onAbertoChange={vi.fn()}
+        config={{ configurado: true, base_url: "https://r.test", api_key_last4: "abcd" }}
+        onMudou={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Chave da API")).toHaveAttribute("placeholder", "••••abcd");
+    fireEvent.click(screen.getByRole("button", { name: "Remover" }));
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar remoção" }));
+    await vi.waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/v1/prospecting/receita/config"));
+  });
+
+  it("mensagens dos schemas estão em português", () => {
+    const ag = agendamentoReceitaSchema.safeParse({
+      limite_diario: 0,
+      intervalo_segundos: -1,
+      hora_inicio: "9h",
+      hora_fim: "x",
+      fuso: "",
+      dias: [],
+      semanas: 13,
+    });
+    const busca = buscaReceitaInputSchema.safeParse({
+      name: "x",
+      niche: "",
+      blacklist_cnpjs: ["1"],
+      filtros: {},
+      agendamento: {
+        limite_diario: "a",
+        intervalo_segundos: 1,
+        hora_inicio: "08:00",
+        hora_fim: "09:00",
+        fuso: "America/Sao_Paulo",
+        dias: [1],
+        semanas: 1,
+      },
+      enriquecimento: { dados_socios: true, apenas_socio_admin: true, verificar_whatsapp: true, permitir_duplicados: false },
+    });
+    const msgs = [...(ag.error?.issues ?? []), ...(busca.error?.issues ?? [])].map((i) => i.message);
+    expect(msgs.length).toBeGreaterThan(5);
+    for (const m of msgs) expect(m).not.toMatch(/\b(Too|Invalid|Expected|must|String)\b/);
   });
 });
