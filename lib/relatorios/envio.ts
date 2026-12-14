@@ -4,6 +4,9 @@
  * tela de Envio agendado mostrar. As dependências entram por parâmetro (o cron
  * monta as reais; o teste, falsas).
  */
+import type { MarcaDeSaida } from "@/lib/branding/saida";
+import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
+
 import type { PeriodoDoEnvio } from "./agendamento";
 
 export type DepsDoEnvio = {
@@ -35,9 +38,16 @@ const dataBr = (ymd: string) => ymd.split("-").reverse().join("/");
 
 export async function enviarRelatorio(
   deps: DepsDoEnvio,
-  args: { emails: string[]; telefones: string[]; periodo: PeriodoDoEnvio; empresa: string },
+  args: {
+    emails: string[];
+    telefones: string[];
+    periodo: PeriodoDoEnvio;
+    empresa: string;
+    /** A marca da organização (`marcaDaSaida(orgId)`): desenha o logo da moldura do e-mail. */
+    marca: MarcaDeSaida;
+  },
 ): Promise<{ enviado: boolean; falhas: string[]; telefonesComFalha: string[] }> {
-  const { emails, telefones, periodo, empresa } = args;
+  const { emails, telefones, periodo, empresa, marca } = args;
   if (emails.length === 0 && telefones.length === 0) {
     return { enviado: false, falhas: ["Nenhum e-mail ou telefone cadastrado."], telefonesComFalha: [] };
   }
@@ -57,7 +67,10 @@ export async function enviarRelatorio(
       const r = await deps.enviarEmail({
         to: [email],
         subject: legenda,
-        html: `<p>Olá,</p><p>Segue em anexo o relatório de <strong>${empresa.replace(/[<>&]/g, "")}</strong> do período ${quando}.</p>`,
+        html: estruturaDeEmail(
+          marca,
+          `<p>Olá,</p><p>Segue em anexo o relatório de <strong>${empresa.replace(/[<>&]/g, "")}</strong> do período ${quando}.</p>`,
+        ),
         attachments: [{ filename: arquivo, content: pdf, contentType: "application/pdf" }],
       });
       if (r.ok) algumOk = true;

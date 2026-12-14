@@ -28,6 +28,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/roteador";
+import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
@@ -253,9 +254,9 @@ export async function triggerSlaAlarm(
       // vence em" — duas frases que sempre foram diferentes.
       const notaDePrazoTexto = daysOverdue > 0 ? notaDeAtraso : t("Prazo: {data}.").replace("{data}", dueFmt);
 
-      const html = `<!doctype html>
-<html lang="${idioma}">
-<body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:${NEUTROS_DE_SAIDA.texto};line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+      const html = estruturaDeEmail(
+        marca,
+        `  <div style="line-height:1.5">
   <h2 style="margin:0 0 12px;font-size:18px;">${etiqueta} ${t("Alerta de SLA — Solicitação {id}").replace("{id}", `#${shortId}`)}</h2>
   <p>${t("Olá,")}</p>
   <p>${fraseHtml}</p>
@@ -265,8 +266,9 @@ export async function triggerSlaAlarm(
     <a href="${requestUrl}" style="background:${marca.accent};color:${marca.accentFg};padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;">${t("Ver solicitação no painel")}</a>
   </p>
   <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};">${rodapeHtml}</p>
-</body>
-</html>`;
+  </div>`,
+        idioma,
+      );
 
       // Texto puro não escapa: `&amp;` no corpo de um alarme é ruído.
       const text = `${etiqueta} ${t("Alerta de SLA — Solicitação {id}").replace("{id}", `#${shortId}`)}

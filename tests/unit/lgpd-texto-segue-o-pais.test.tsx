@@ -48,6 +48,12 @@
  * `lead_notes` (#1957, Art. 18 II): o que a cascata apaga a pedido dele é o que
  * se entrega a pedido dele. A diferença nos dois arquivos é só a linha
  * `"lead_attachments": []`; o resto segue byte a byte.
+ *
+ * Sétima exceção, regravando `email.json`, `alarmes.json` e
+ * `alarmes-store-redact.json`: todo e-mail do CRM passou a sair na moldura de
+ * marca (`lib/email/templates/estrutura.ts` — logo no topo, layout neutro).
+ * Só o campo `html` mudou, e só no invólucro: `subject` e `text` seguem byte a
+ * byte, e o conteúdo do HTML (frases, links, cores) é o mesmo dentro da moldura.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -52,6 +52,7 @@
  */
 import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
+import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
 import { citacaoDaLei, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { EmailNotConfigured, EmailSendFailed } from "@/lib/lgpd/email-delivery";
 
@@ -235,13 +236,10 @@ function mensagem(
 
   return {
     subject: escolhido.subject,
-    html: `<!doctype html>
-<html lang="pt-PT">
-<body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:${NEUTROS_DE_SAIDA.texto};line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+    html: estruturaDeEmail(aviso.marca, `  <div style="line-height:1.5">
   <p>Olá,</p>
 ${corpo}
-</body>
-</html>`,
+  </div>`, "pt-PT"),
     text: textoPuro(aviso, shortId, aviso.marca.nome, motivo, dentro),
   };
 }

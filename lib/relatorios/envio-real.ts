@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isServiceRoleConfigured } from "@/lib/audit";
-import { marcaDaSaida } from "@/lib/branding/saida";
+import { marcaDaSaida, type MarcaDeSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
 
 import { coletarDadosDoPdf, type Nomeador } from "./coletar";
@@ -38,17 +38,19 @@ export function nomeadorPeloAuth(admin: SupabaseClient): Nomeador {
 export async function dadosDaEmpresa(
   admin: SupabaseClient,
   orgId: string,
-): Promise<{ empresa: string; tz: string | null; moeda: string; sistema: string }> {
+): Promise<{ empresa: string; tz: string | null; moeda: string; sistema: string; marca: MarcaDeSaida }> {
   const [{ data: org }, marca] = await Promise.all([
     admin.from("organizations").select("display_name, legal_name, timezone, currency").eq("id", orgId).maybeSingle(),
-    marcaDaSaida(orgId).catch(() => null),
+    // Nunca lança (contrato de `lib/branding/saida.ts`): degrada para o padrão.
+    marcaDaSaida(orgId),
   ]);
   const o = org as { display_name?: string | null; legal_name?: string | null; timezone?: string | null; currency?: string | null } | null;
   return {
     empresa: o?.display_name || o?.legal_name || "Empresa",
     tz: o?.timezone ?? null,
     moeda: o?.currency || "BRL",
-    sistema: marca?.nome ?? "CRM",
+    sistema: marca.nome,
+    marca,
   };
 }
 

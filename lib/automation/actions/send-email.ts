@@ -70,7 +70,9 @@ import {
   SEM_REMETENTE_DA_ORGANIZACAO,
   type RemetenteDaOrganizacao,
 } from "@/lib/email/remetente-da-organizacao";
+import { marcaDaSaida, type MarcaDeSaida } from "@/lib/branding/saida";
 import { sendEmail, type EmailDeliveryError } from "@/lib/email/roteador";
+import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
 import { logger } from "@/lib/logger";
 import { checkRateLimit, peekRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 
@@ -292,10 +294,16 @@ function escaparHtml(texto: string): string {
  * contato é texto, não marcação. A versão `text` tira as tags: cliente sem
  * HTML e leitor de tela comem a mesma frase.
  */
-function corpoParaHtml(corpo: string, formato: string): string {
-  if (formato === "html") return corpo;
-  return escaparHtml(corpo).replace(/\n/g, "<br />\n");
+function corpoParaHtml(corpo: string, formato: string, marca: MarcaDeSaida): string {
+  if (formato === "html") {
+    // Documento completo é o layout do OPERADOR: embrulhar daria `<html>`
+    // dentro de `<html>`. Fragmento ganha a moldura de todo e-mail do CRM.
+    return DOCUMENTO_COMPLETO.test(corpo) ? corpo : estruturaDeEmail(marca, `\n${corpo}\n`);
+  }
+  return estruturaDeEmail(marca, escaparHtml(corpo).replace(/\n/g, "<br />\n"));
 }
+
+const DOCUMENTO_COMPLETO = /^\s*(<!doctype\b|<html\b)/i;
 
 function corpoParaTexto(corpo: string, formato: string): string {
   if (formato === "texto") return corpo;
@@ -385,11 +393,12 @@ async function execute(
   }
   // Depois do teto, de propósito: recusa por limite não paga a leitura do
   // `settings` da organização. Quem não vai enviar não precisa saber o remetente.
-  const remetente = await remetenteDaAutomacao(ctx);
+  // A marca da ORGANIZAÇÃO desenha a moldura; `marcaDaSaida` nunca lança.
+  const [remetente, marca] = await Promise.all([remetenteDaAutomacao(ctx), marcaDaSaida(ctx.organizationId)]);
   const resultado = await sendEmail({
     to: para.endereco,
     subject: assuntoPronto,
-    html: corpoParaHtml(corpoHtml, formato),
+    html: corpoParaHtml(corpoHtml, formato, marca),
     text: corpoParaTexto(corpoPronto, formato),
     // O remetente da ORGANIZAÇÃO (#3287, fatia 1): quando ela configurou um
     // nome de exibição e/ou um "responder para", o e-mail da automação sai com

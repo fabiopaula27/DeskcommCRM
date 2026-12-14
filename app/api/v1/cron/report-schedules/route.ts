@@ -85,7 +85,7 @@ async function handle(req: NextRequest): Promise<Response> {
         sistema: e.sistema,
         channelSessionId: linha.channel_session_id,
       });
-      return enviarRelatorio(deps, { emails: linha.emails, telefones: linha.telefones, periodo, empresa: e.empresa });
+      return enviarRelatorio(deps, { emails: linha.emails, telefones: linha.telefones, periodo, empresa: e.empresa, marca: e.marca });
     },
     async gravar(orgId, desfecho) {
       const { error: erro } = await admin

@@ -21,6 +21,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/email/roteador", () => ({ sendEmail: vi.fn() }));
+const marcaDoTeste = vi.hoisted(() => ({
+  atual: {
+    nome: "Estúdio <b>&",
+    logoUrl: "https://cdn.exemplo.test/logo.png" as string | null,
+    accent: "#336699",
+    accentFg: "#ffffff",
+    origens: { nome: "banco", cor: "banco" },
+  },
+}));
+vi.mock("@/lib/branding/saida", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  marcaDaSaida: vi.fn(async () => marcaDoTeste.atual),
+}));
 
 import { sendEmail } from "@/lib/email/roteador";
 import { getAction } from "@/lib/automation/actions";
@@ -319,7 +332,7 @@ describe("a automação dispara send_email", () => {
 
     const pedido = enviar.mock.calls[0]![0];
     expect(pedido.to).toBe("equipe@estudio.com");
-    expect(pedido.html).toBe("<p>Oi <strong>Ana Souza</strong></p>");
+    expect(pedido.html).toContain("\n<p>Oi <strong>Ana Souza</strong></p>\n");
     expect(pedido.text).toBe("Oi Ana Souza");
   });
 
@@ -337,11 +350,65 @@ describe("a automação dispara send_email", () => {
     });
 
     const pedido = enviar.mock.calls[0]![0];
-    expect(pedido.html).toBe(
+    expect(pedido.html).toContain(
       "<p>Oi <strong>&lt;a href=&quot;https://exemplo.invalid&quot;&gt;Ana&lt;/a&gt; &amp; &quot;Bia&quot;</strong></p>",
     );
     // A versão em texto leva o valor como a pessoa o escreveu, sem entidades.
     expect(pedido.text).toContain('& "Bia"');
+  });
+
+  it.each([
+    "https://cdn.exemplo.test/logo.png",
+    null,
+  ])("o corpo sai na moldura da marca da organização (logo: %s)", async (logo) => {
+    enviar.mockResolvedValue({ ok: true, id: "e-mail-moldura", via: "smtp" });
+    marcaDoTeste.atual = { ...marcaDoTeste.atual, logoUrl: logo };
+
+    await acao()!.execute(ctx(), {
+      destinatario: "fixo",
+      email_fixo: "equipe@estudio.com",
+      assunto: "Voucher",
+      corpo: "<p>Oi <strong>{{nome}}</strong></p>",
+      formato: "html",
+    });
+
+    const pedido = enviar.mock.calls[0]![0];
+    expect(pedido.subject).toBe("Voucher");
+    expect(pedido.html.startsWith("<!doctype html>")).toBe(true);
+    expect(pedido.html).toContain('<div style="max-width:560px;margin:0 auto;padding:32px 24px">');
+    expect(pedido.html).toContain("<p>Oi <strong>Ana Souza</strong></p>");
+    if (logo) {
+      expect(pedido.html).toContain(`<img src="${logo}" alt="Estúdio &lt;b&gt;&amp;" height="40"`);
+    } else {
+      expect(pedido.html).not.toContain("<img");
+    }
+    expect(pedido.html).not.toContain("<b>&");
+    marcaDoTeste.atual = { ...marcaDoTeste.atual, logoUrl: "https://cdn.exemplo.test/logo.png" };
+  });
+
+  it("formato texto também sai na moldura, com o corpo escapado de sempre", async () => {
+    enviar.mockResolvedValue({ ok: true, id: "e-mail-texto", via: "smtp" });
+
+    await acao()!.execute(ctx(), { ...CONFIG, corpo: "a < b\nlinha 2", destinatario: "fixo", email_fixo: "e@x.com" });
+
+    const pedido = enviar.mock.calls[0]![0];
+    expect(pedido.html.startsWith("<!doctype html>")).toBe(true);
+    expect(pedido.html).toContain("a &lt; b<br />\nlinha 2");
+  });
+
+  it("corpo que já é documento HTML completo sai como o operador escreveu, sem moldura", async () => {
+    enviar.mockResolvedValue({ ok: true, id: "e-mail-doc", via: "smtp" });
+    const documento = "<!DOCTYPE html><html><body><p>Meu layout</p></body></html>";
+
+    await acao()!.execute(ctx(), {
+      destinatario: "fixo",
+      email_fixo: "equipe@estudio.com",
+      assunto: "Voucher",
+      corpo: documento,
+      formato: "html",
+    });
+
+    expect(enviar.mock.calls[0]![0].html).toBe(documento);
   });
 
   it("destinatário dono_do_lead resolve o e-mail do responsável", async () => {

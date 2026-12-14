@@ -8,13 +8,21 @@
  * pé porque o alarme POR E-MAIL continua sendo uma peça desejada — e é a dívida
  * D1 de marca (`tests/unit/branding.test.ts`): ele ainda escreve o nosso nome,
  * o que só passa a importar no dia em que ele voltar a ser enviado.
+ *
+ * A moldura (`estruturaDeEmail`) já é a de todo e-mail: quem voltar a enviá-lo
+ * resolve `marcaDaSaida(organizationId)` e a passa aqui.
  */
+import type { MarcaDeSaida } from "@/lib/branding/saida";
+import { estruturaDeEmail } from "./estrutura";
+
 export interface BudgetAlarmEmailOptions {
   pct: number;
   consumedCents: number;
   limitCents: number;
   orgName?: string | null;
   dashboardUrl: string;
+  /** A marca de quem recebe o alarme — desenha o logo da moldura. */
+  marca: MarcaDeSaida;
 }
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -37,11 +45,7 @@ export function buildBudgetAlarmEmail(opts: BudgetAlarmEmailOptions): {
     ? `<p style="margin:0 0 16px;font-size:14px;color:#57534e">Organização: <strong>${escapeHtml(opts.orgName)}</strong></p>`
     : "";
 
-  const html = `<!doctype html>
-<html lang="pt-BR">
-<body style="margin:0;padding:0;background:#f5f5f4;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1c1917">
-  <div style="max-width:560px;margin:0 auto;padding:32px 24px">
-    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:#0c0a09">
+  const html = estruturaDeEmail(opts.marca, `    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:#0c0a09">
       Orçamento mensal de IA atingiu ${escapeHtml(pctStr)}
     </h1>
     ${orgLine}
@@ -61,10 +65,7 @@ export function buildBudgetAlarmEmail(opts: BudgetAlarmEmailOptions): {
     <p style="margin:24px 0 0;font-size:12px;color:#78716c">
       Este alerta é enviado automaticamente uma vez a cada 24h enquanto o
       consumo permanecer acima do limite configurado.
-    </p>
-  </div>
-</body>
-</html>`;
+    </p>`);
 
   const text = [
     `Orçamento mensal de IA atingiu ${pctStr}.`,
