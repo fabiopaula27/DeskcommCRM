@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { audit } from "@/lib/audit";
 import { aplicarConvite } from "@/lib/auth/aplicar-convite";
 import { decidirConviteDoSignup } from "@/lib/auth/convite-no-signup";
-import { ensureTenantForUser } from "@/lib/auth/provision";
+import { ensureTenantForUser, vinculoAtivo } from "@/lib/auth/provision";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { createClient } from "@/lib/supabase/server";
 
@@ -39,7 +40,10 @@ import { createClient } from "@/lib/supabase/server";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/aplicar-convite", () => ({ aplicarConvite: vi.fn() }));
 vi.mock("@/lib/auth/convite-no-signup", () => ({ decidirConviteDoSignup: vi.fn() }));
-vi.mock("@/lib/auth/provision", () => ({ ensureTenantForUser: vi.fn(async () => undefined) }));
+vi.mock("@/lib/auth/provision", () => ({
+  ensureTenantForUser: vi.fn(async () => undefined),
+  vinculoAtivo: vi.fn(async () => null),
+}));
 vi.mock("@/lib/auth/politica-de-cadastro", () => ({ modoDeCadastro: vi.fn(async () => "aberto") }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "http://localhost:3000" } }));
@@ -93,6 +97,7 @@ describe("GET /auth/confirm", () => {
     vi.clearAllMocks();
     vi.mocked(aplicarConvite).mockResolvedValue({ ok: true, membershipId: "m1", mudou: true });
     vi.mocked(modoDeCadastro).mockResolvedValue("aberto");
+    vi.mocked(vinculoAtivo).mockResolvedValue(null);
   });
 
   function comSupabase(c: Cenario) {
@@ -229,18 +234,59 @@ describe("GET /auth/confirm", () => {
     expect(destino(res)).toBe("/team/accept-invite/tok-123");
   });
 
-  it("troca de e-mail e link mágico: conta que já existe entra no app, sem provisionar nem recusar", async () => {
-    // Quem usa estes dois tipos já tem conta. Cair no ramo de cadastro criaria
-    // organização fantasma ou, com cadastro só por convite, recusaria um
-    // usuário legítimo.
+  it("troca de e-mail confirmada: entra no app e audita", async () => {
+    comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=email_change&token_hash=abc"));
+    expect(destino(res)).toBe("/app");
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "auth.email_change_confirmed", actorUserId: USUARIO.id }),
+    );
+    expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
+  });
+
+  it("link mágico de quem já tem organização: entra no app, sem provisionar", async () => {
     vi.mocked(modoDeCadastro).mockResolvedValue("so_convite");
+    vi.mocked(vinculoAtivo).mockResolvedValue("org-1");
+    comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=magiclink&token_hash=abc"));
+    expect(destino(res)).toBe("/app");
+    expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
+  });
+
+  it("link mágico sem organização em instalação so_convite: recusa como o signup", async () => {
+    vi.mocked(modoDeCadastro).mockResolvedValue("so_convite");
+    vi.mocked(vinculoAtivo).mockResolvedValue(null);
+    vi.mocked(decidirConviteDoSignup).mockReturnValue({ tipo: "provisionar" });
+    comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=magiclink&token_hash=abc"));
+    expect(destino(res)).toBe("/login?error=cadastro_por_convite");
+    expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "auth.signup_provision_recusado" }),
+    );
+  });
+
+  it("link mágico: leitura do vínculo falhou fecha a porta", async () => {
+    vi.mocked(vinculoAtivo).mockRejectedValue(new Error("db fora"));
+    comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=magiclink&token_hash=abc"));
+    expect(destino(res)).toBe("/login?error=link_invalido");
+  });
+
+  it("verifyOtp falhou em email_change e magiclink: link_invalido", async () => {
     for (const type of ["email_change", "magiclink"]) {
-      comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+      comSupabase({
+        verifyOtp: { data: { user: null }, error: { message: "expired" } },
+        getUser: { data: { user: null } },
+      });
       const { POST } = await import("./route");
       const res = await POST(envio(`type=${type}&token_hash=abc`));
-      expect(destino(res)).toBe("/app");
+      expect(destino(res)).toBe("/login?error=link_invalido");
     }
-    expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
   });
 
   it("convite (type=invite) via token_hash segue o ramo do convite", async () => {

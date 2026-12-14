@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
-import { ensureTenantForUser } from "@/lib/auth/provision";
+import { ensureTenantForUser, vinculoAtivo } from "@/lib/auth/provision";
 import { decidirConviteDoSignup } from "@/lib/auth/convite-no-signup";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { aplicarConvite } from "@/lib/auth/aplicar-convite";
@@ -212,12 +212,37 @@ async function confirmar({
     return redirectTo("/login/reset");
   }
 
-  // Troca de e-mail e link mágico são de quem JÁ tem conta: não há o que
-  // provisionar, e o ramo de cadastro abaixo recusaria (cadastro só por
-  // convite) ou criaria organização fantasma. `invite` NÃO entra aqui — ele
-  // segue para `decidirConviteDoSignup`, que sabe aplicar o vínculo.
-  if (type === "email_change" || type === "magiclink") {
+  // Troca de e-mail é de quem JÁ tem conta: nada a provisionar.
+  if (type === "email_change") {
+    void audit({
+      action: "auth.email_change_confirmed",
+      actorUserId: usuario.id,
+      metadata: {},
+      requestId,
+    });
     return redirectTo("/app");
+  }
+
+  // Link mágico: quem já tem vínculo vivo entra em casa. Quem não tem NÃO ganha
+  // atalho — cai no mesmo caminho do cadastro abaixo (convite, `so_convite`,
+  // aprovação), senão o link mágico seria uma porta lateral em instalação
+  // fechada. Falha FECHADA se a leitura do vínculo falhar (como em /auth/callback).
+  if (type === "magiclink") {
+    try {
+      if (await vinculoAtivo(usuario.id)) return redirectTo("/app");
+    } catch (e) {
+      await audit({
+        action: "auth.email_link_rejected",
+        actorUserId: usuario.id,
+        metadata: {
+          type,
+          formato: "token_hash",
+          reason: `leitura_do_vinculo_falhou: ${e instanceof Error ? e.message.slice(0, 200) : "erro"}`,
+        },
+        requestId,
+      });
+      return redirectTo("/login?error=link_invalido");
+    }
   }
 
   // Foi convidado? Então NÃO ganha organização própria. Sem esta bifurcação,
