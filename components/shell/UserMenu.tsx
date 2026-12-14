@@ -1,5 +1,5 @@
 "use client";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useUser, useAuth } from "@/hooks/auth/AuthProvider";
 import {
   DropdownMenu,
@@ -28,7 +28,23 @@ function initials(name: string | null, email: string): string {
 export function UserMenu() {
   const t = useT();
   const user = useUser();
-  const { signOut } = useAuth();
+  const { signOut, activeOrg } = useAuth();
+  /*
+    O LOGO DA ORGANIZAÇÃO no lugar das iniciais.
+
+    Fonte: `activeOrg.marca` — a camada da ORGANIZAÇÃO (Configurações › Marca), a
+    mesma que o menu lateral lê. Não cai para o logo da INSTALAÇÃO de propósito:
+    ele identifica o produto/revendedor, e aqui a pessoa quer ver em qual
+    organização está; sem logo próprio, ficam o avatar/iniciais de sempre.
+    `||` e não `??`: vazio é ausência de logo.
+
+    Guardamos a URL que falhou (e não um booleano): trocar de organização ou
+    subir um logo novo é outra URL e tenta de novo.
+  */
+  const logoDaOrg = activeOrg?.marca?.logoUrl || null;
+  const nomeDaOrg = activeOrg?.marca?.nome || activeOrg?.name || "";
+  const [logoQuebrado, setLogoQuebrado] = useState<string | null>(null);
+  const mostrarLogo = logoDaOrg !== null && logoDaOrg !== logoQuebrado;
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -38,11 +54,23 @@ export function UserMenu() {
       <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
-            <Avatar className="h-8 w-8">
-              {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
-              <AvatarFallback>{initials(user.full_name, user.email)}</AvatarFallback>
-            </Avatar>
+          <Button variant="ghost" size="icon" className={mostrarLogo ? "w-auto px-1.5" : "rounded-full"} aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
+            {mostrarLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logoDaOrg}
+                alt={nomeDaOrg}
+                onError={() => setLogoQuebrado(logoDaOrg)}
+                // Mesma altura do avatar (h-8); largura livre porque a arte
+                // enviada tem proporção desconhecida — não distorce.
+                className="h-8 w-auto max-w-[8rem] object-contain"
+              />
+            ) : (
+              <Avatar className="h-8 w-8">
+                {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
+                <AvatarFallback>{initials(user.full_name, user.email)}</AvatarFallback>
+              </Avatar>
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[220px]">
