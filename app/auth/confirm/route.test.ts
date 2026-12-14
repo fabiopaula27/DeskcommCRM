@@ -234,7 +234,7 @@ describe("GET /auth/confirm", () => {
     expect(destino(res)).toBe("/team/accept-invite/tok-123");
   });
 
-  it("troca de e-mail confirmada: entra no app e audita", async () => {
+  it("troca de e-mail concluída (sem new_email pendente): entra no app e audita", async () => {
     comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
     const { POST } = await import("./route");
     const res = await POST(envio("type=email_change&token_hash=abc"));
@@ -243,6 +243,20 @@ describe("GET /auth/confirm", () => {
       expect.objectContaining({ action: "auth.email_change_confirmed", actorUserId: USUARIO.id }),
     );
     expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
+  });
+
+  it("troca de e-mail pela metade (new_email ainda pendente): avisa e audita como parcial", async () => {
+    const pendente = { ...USUARIO, new_email: "novo@example.com" };
+    comSupabase({ verifyOtp: { data: { user: pendente }, error: null }, getUser: { data: { user: null } } });
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=email_change&token_hash=abc"));
+    expect(destino(res)).toBe("/app?aviso=confirme_o_outro_email");
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "auth.email_change_partial", actorUserId: USUARIO.id }),
+    );
+    expect(vi.mocked(audit)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "auth.email_change_confirmed" }),
+    );
   });
 
   it("link mágico de quem já tem organização: entra no app, sem provisionar", async () => {

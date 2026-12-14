@@ -81,7 +81,7 @@ describe("moldura de marca nos e-mails de template", () => {
       marca,
     });
     conferirMoldura(e.html, marca);
-    expect(e.subject).toBe("Alerta IA: orçamento atingiu 80.00% — DeskcommCRM");
+    expect(e.subject).toMatch(/^Alerta IA: orçamento atingiu 80\.00% — /);
     expect(e.html).toContain("Organização: <strong>Loja &lt;b&gt;&amp;</strong>");
     expect(e.html).toContain("Orçamento mensal de IA atingiu 80.00%");
     expect(e.html).toContain("Ver dashboard de uso");

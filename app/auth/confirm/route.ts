@@ -212,15 +212,20 @@ async function confirmar({
     return redirectTo("/login/reset");
   }
 
-  // Troca de e-mail é de quem JÁ tem conta: nada a provisionar.
+  // Troca de e-mail é de quem JÁ tem conta: nada a provisionar. Com a dupla
+  // confirmação segura do GoTrue, o primeiro clique pode deixar a troca
+  // PENDENTE (o usuário devolvido ainda traz `new_email`): só quando ele some
+  // a troca está concluída.
   if (type === "email_change") {
+    const pendente = Boolean((usuario as { new_email?: string | null }).new_email);
     void audit({
-      action: "auth.email_change_confirmed",
+      action: pendente ? "auth.email_change_partial" : "auth.email_change_confirmed",
       actorUserId: usuario.id,
       metadata: {},
       requestId,
     });
-    return redirectTo("/app");
+    // Não há mecanismo global de aviso por query: o flag fica na URL para a tela usar.
+    return redirectTo(pendente ? "/app?aviso=confirme_o_outro_email" : "/app");
   }
 
   // Link mágico: quem já tem vínculo vivo entra em casa. Quem não tem NÃO ganha

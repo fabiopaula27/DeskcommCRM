@@ -8,7 +8,7 @@ import {
 } from "@/lib/email/templates/acesso-gotrue";
 
 /**
- * GET /email-templates/{confirmation,recovery} — o molde que o GoTrue busca.
+ * GET /email-templates/{confirmation,recovery,email_change,magic_link,invite,reauthentication} — o molde que o GoTrue busca.
  *
  * ─── POR QUE UMA ROTA, E NÃO UM ARQUIVO ────────────────────────────────────
  *

@@ -52,7 +52,7 @@ describe("logo da organização no botão do usuário", () => {
     const img = screen.getByRole("img", { name: "Clínica Sol" });
     expect(img).toHaveAttribute("src", "https://cdn.exemplo.invalid/logo.png");
     expect(img.className).toContain("object-contain");
-    expect(botao()).toHaveAccessibleName("Menu do usuário: MR");
+    expect(botao()).toHaveAccessibleName("Menu do usuário: MR — Clínica Sol");
     expect(screen.queryByText("MR")).toBeNull();
   });
 

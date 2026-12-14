@@ -54,7 +54,7 @@ export function UserMenu() {
       <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className={mostrarLogo ? "w-auto px-1.5" : "rounded-full"} aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
+          <Button variant="ghost" size="icon" className={mostrarLogo ? "w-auto px-1.5" : "rounded-full"} aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}${mostrarLogo && nomeDaOrg ? ` — ${nomeDaOrg}` : ""}`}>
             {mostrarLogo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

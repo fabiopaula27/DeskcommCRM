@@ -53,7 +53,11 @@ Quem manda estes e-mails é o serviço de login do Supabase (o "auth"), não o C
 
    O assunto é fixo no Supabase: ele não acompanha a marca sozinho. Se um dia trocar o
    nome da empresa, volte aqui e atualize.
-6. Clique em **Salvar** e depois em **Implantar** (ou **Reiniciar**) no serviço **auth**.
+6. Confira também o endereço do próprio CRM no serviço **auth**: `GOTRUE_SITE_URL` (ou
+   `SITE_URL`) tem de ser o endereço público do seu CRM, por exemplo
+   `https://solutcrm.gestordaweb.com.br`. Se estiver outro, os links de troca de e-mail,
+   link de acesso e convite apontam para o endereço errado.
+7. Clique em **Salvar** e depois em **Implantar** (ou **Reiniciar**) no serviço **auth**.
    Espere ele ficar verde.
 
 ## Parte 2 — Remetente no CRM

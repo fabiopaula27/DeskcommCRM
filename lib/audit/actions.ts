@@ -462,6 +462,7 @@ export const AUDIT_ACTIONS = [
   "auth.signup_failed",
   "auth.signup_confirmed",
   "auth.email_change_confirmed",
+  "auth.email_change_partial",
   "auth.signup_provision_failed",
   "auth.signup_provision_recovery_failed",
   "auth.email_link_rejected",
