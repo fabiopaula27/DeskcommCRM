@@ -52,6 +52,18 @@ describe("GET /email-templates/[modelo]", () => {
     expect(await res.text()).toContain("{{ .TokenHash }}");
   });
 
+  it("serve os seis modelos com 200 e HTML", async () => {
+    for (const m of ["confirmation", "recovery", "email_change", "magic_link", "invite", "reauthentication"]) {
+      const res = await chamar(m);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("<html");
+    }
+  });
+
+  it("modelo desconhecido xyz é 404", async () => {
+    expect((await chamar("xyz")).status).toBe(404);
+  });
+
   it("modelo desconhecido é 404, não um HTML qualquer", async () => {
     // Sem isto, um typo na variável do GoTrue devolveria 200 com corpo errado —
     // e o cliente receberia isso por e-mail em vez de nada.

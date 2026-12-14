@@ -243,7 +243,7 @@ próxima atualização, nos dois sentidos),
 `GOTRUE_SITE_URL=https://SEU_DOMINIO`,
 `GOTRUE_URI_ALLOW_LIST=https://SEU_DOMINIO/auth/confirm`,
 `GOTRUE_SMTP_{HOST,PORT,USER,PASS}` e
-`GOTRUE_MAILER_TEMPLATES_{CONFIRMATION,RECOVERY}` apontando para as **rotas do
+`GOTRUE_MAILER_TEMPLATES_{CONFIRMATION,RECOVERY,EMAIL_CHANGE,MAGIC_LINK,INVITE,REAUTHENTICATION}` apontando para as **rotas do
 próprio app**:
 
 ```bash
@@ -251,6 +251,14 @@ GOTRUE_MAILER_TEMPLATES_CONFIRMATION=https://SEU_DOMINIO/email-templates/confirm
 GOTRUE_MAILER_TEMPLATES_RECOVERY=https://SEU_DOMINIO/email-templates/recovery
 GOTRUE_MAILER_SUBJECTS_CONFIRMATION="Confirme seu e-mail · SUA MARCA"
 GOTRUE_MAILER_SUBJECTS_RECOVERY="Redefinir sua senha · SUA MARCA"
+GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE=https://SEU_DOMINIO/email-templates/email_change
+GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=https://SEU_DOMINIO/email-templates/magic_link
+GOTRUE_MAILER_TEMPLATES_INVITE=https://SEU_DOMINIO/email-templates/invite
+GOTRUE_MAILER_TEMPLATES_REAUTHENTICATION=https://SEU_DOMINIO/email-templates/reauthentication
+GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE="Confirme seu novo e-mail · SUA MARCA"
+GOTRUE_MAILER_SUBJECTS_MAGIC_LINK="Seu link de acesso · SUA MARCA"
+GOTRUE_MAILER_SUBJECTS_INVITE="Você foi convidado · SUA MARCA"
+GOTRUE_MAILER_SUBJECTS_REAUTHENTICATION="Código de verificação · SUA MARCA"
 ```
 
 O app serve o modelo já com a marca resolvida **do banco** — então trocar nome,

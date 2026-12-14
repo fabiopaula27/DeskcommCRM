@@ -212,6 +212,14 @@ async function confirmar({
     return redirectTo("/login/reset");
   }
 
+  // Troca de e-mail e link mágico são de quem JÁ tem conta: não há o que
+  // provisionar, e o ramo de cadastro abaixo recusaria (cadastro só por
+  // convite) ou criaria organização fantasma. `invite` NÃO entra aqui — ele
+  // segue para `decidirConviteDoSignup`, que sabe aplicar o vínculo.
+  if (type === "email_change" || type === "magiclink") {
+    return redirectTo("/app");
+  }
+
   // Foi convidado? Então NÃO ganha organização própria. Sem esta bifurcação,
   // quem clica no link do convite sem ter conta cria uma, cai aqui sem vínculo
   // nenhum, e `ensureTenantForUser` faz o que faria com qualquer visitante:

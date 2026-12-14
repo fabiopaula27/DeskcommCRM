@@ -235,9 +235,9 @@ export const PUBLIC_PATHS: RegExp[] = [
   // devolve 307 para `/login` e o GoTrue manda a TELA DE LOGIN dentro do
   // e-mail — o modo de falha exato que esta rota existe para acabar.
   //
-  // Âncorado nos dois nomes: `/^\/email-templates\//` deixaria qualquer
+  // Âncorado nos seis nomes: `/^\/email-templates\//` deixaria qualquer
   // sub-path futuro nascer público de carona.
-  /^\/email-templates\/(confirmation|recovery)$/,
+  /^\/email-templates\/(confirmation|recovery|email_change|magic_link|invite|reauthentication)$/,
   // Documentos legais. O checkbox obrigatório de `/onboarding/welcome` linka os
   // dois, e o aceite acontece antes de a pessoa ter qualquer coisa no sistema —
   // exigir sessão para LER o que se está aceitando inverte a ordem. Âncorado nos

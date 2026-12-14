@@ -24,7 +24,13 @@ const MARCA: MarcaDeSaida = {
 };
 
 describe("moldes de acesso do GoTrue", () => {
-  for (const modelo of MODELOS_DE_ACESSO) {
+  it("são seis os modelos", () => {
+    expect([...MODELOS_DE_ACESSO].sort()).toEqual(
+      ["confirmation", "email_change", "invite", "magic_link", "recovery", "reauthentication"].sort(),
+    );
+  });
+
+  for (const modelo of MODELOS_DE_ACESSO.filter((m) => m !== "reauthentication")) {
     describe(modelo, () => {
       const html = montarTemplateDeAcesso(modelo, MARCA);
 
@@ -37,11 +43,19 @@ describe("moldes de acesso do GoTrue", () => {
         expect(html).not.toContain("{{ .ConfirmationURL }}");
       });
 
-      it("usa `&`, nunca `?` — `.RedirectTo` já traz `?type=`", () => {
+      it("usa `&`, nunca `?` — o separador não duplica", () => {
         // Com `?` o separador duplica (`...?type=signup?token_hash=...`) e o
         // parser de URL do browser para de reconhecer `token_hash`.
-        expect(html).toContain("{{ .RedirectTo }}&token_hash={{ .TokenHash }}");
-        expect(html).not.toContain("{{ .RedirectTo }}?token_hash");
+        if (modelo === "confirmation" || modelo === "recovery") {
+          expect(html).toContain("{{ .RedirectTo }}&token_hash={{ .TokenHash }}");
+          expect(html).not.toContain("{{ .RedirectTo }}?token_hash");
+        } else {
+          const tipo = { email_change: "email_change", magic_link: "magiclink", invite: "invite" }[modelo];
+          expect(html).toContain(
+            `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=${tipo}`,
+          );
+          expect(html).not.toMatch(/type=[a-z_]+\?/);
+        }
       });
 
       it("não sobrou placeholder de renderização por script", () => {
@@ -61,6 +75,26 @@ describe("moldes de acesso do GoTrue", () => {
       });
     });
   }
+
+  it("reauthentication mostra o código, sem botão nem link", () => {
+    const html = montarTemplateDeAcesso("reauthentication", MARCA);
+    expect(html).toContain("{{ .Token }}");
+    expect(html).not.toContain("{{ .TokenHash }}");
+    expect(html).not.toContain("{{ .ConfirmationURL }}");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("Acme &quot;Test&quot; &amp; Cia");
+    expect(html).toContain("<img");
+    expect(assuntoDoModelo("reauthentication", MARCA)).toBe('Código de verificação · Acme "Test" & Cia');
+  });
+
+  it("assunto e botão dos quatro novos", () => {
+    expect(assuntoDoModelo("email_change", MARCA)).toContain("Confirme seu novo e-mail · ");
+    expect(assuntoDoModelo("magic_link", MARCA)).toContain("Seu link de acesso · ");
+    expect(assuntoDoModelo("invite", MARCA)).toContain("Você foi convidado · ");
+    expect(montarTemplateDeAcesso("email_change", MARCA)).toContain("Confirmar novo e-mail");
+    expect(montarTemplateDeAcesso("magic_link", MARCA)).toContain("Entrar");
+    expect(montarTemplateDeAcesso("invite", MARCA)).toContain("Aceitar convite");
+  });
 
   it("sem logo configurado, nada é desenhado no lugar", () => {
     const html = montarTemplateDeAcesso("confirmation", { ...MARCA, logoUrl: null });

@@ -229,6 +229,29 @@ describe("GET /auth/confirm", () => {
     expect(destino(res)).toBe("/team/accept-invite/tok-123");
   });
 
+  it("troca de e-mail e link mágico: conta que já existe entra no app, sem provisionar nem recusar", async () => {
+    // Quem usa estes dois tipos já tem conta. Cair no ramo de cadastro criaria
+    // organização fantasma ou, com cadastro só por convite, recusaria um
+    // usuário legítimo.
+    vi.mocked(modoDeCadastro).mockResolvedValue("so_convite");
+    for (const type of ["email_change", "magiclink"]) {
+      comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+      const { POST } = await import("./route");
+      const res = await POST(envio(`type=${type}&token_hash=abc`));
+      expect(destino(res)).toBe("/app");
+    }
+    expect(vi.mocked(ensureTenantForUser)).not.toHaveBeenCalled();
+  });
+
+  it("convite (type=invite) via token_hash segue o ramo do convite", async () => {
+    comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
+    vi.mocked(decidirConviteDoSignup).mockReturnValue({ tipo: "convite", payload: PAYLOAD, token: "tok-1" } as never);
+    const { POST } = await import("./route");
+    const res = await POST(envio("type=invite&token_hash=abc"));
+    expect(vi.mocked(aplicarConvite)).toHaveBeenCalled();
+    expect(destino(res)).toBe("/app");
+  });
+
   it("sem convite: segue provisionando a própria organização, como antes", async () => {
     comSupabase({ verifyOtp: { data: { user: USUARIO }, error: null }, getUser: { data: { user: null } } });
     vi.mocked(decidirConviteDoSignup).mockReturnValue({ tipo: "provisionar" });

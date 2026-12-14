@@ -35,9 +35,35 @@ import { estruturaDeEmail } from "./estrutura";
  * o separador e o parser de URL do browser pararia de reconhecer `token_hash`.
  */
 
-export type ModeloDeAcesso = "confirmation" | "recovery";
+export type ModeloDeAcesso =
+  | "confirmation"
+  | "recovery"
+  | "email_change"
+  | "magic_link"
+  | "invite"
+  | "reauthentication";
 
-export const MODELOS_DE_ACESSO: readonly ModeloDeAcesso[] = ["confirmation", "recovery"];
+export const MODELOS_DE_ACESSO: readonly ModeloDeAcesso[] = [
+  "confirmation",
+  "recovery",
+  "email_change",
+  "magic_link",
+  "invite",
+  "reauthentication",
+];
+
+/**
+ * Os quatro modelos além de confirmar conta e redefinir senha. Aqui não há
+ * `.RedirectTo` com `?type=` embutido (o GoTrue só o anexa nos dois fluxos de
+ * cadastro/recuperação), então o link é montado a partir de `.SiteURL` com o
+ * `type` explícito — e ainda `&`, porque `token_hash` já abriu a query.
+ * `reauthentication` não tem link: o GoTrue manda um código de 6 dígitos.
+ */
+const TIPO_NO_LINK: Partial<Record<ModeloDeAcesso, string>> = {
+  email_change: "email_change",
+  magic_link: "magiclink",
+  invite: "invite",
+};
 
 /** O texto de cada modelo. Assunto entra no `GOTRUE_MAILER_SUBJECTS_*`. */
 const COPIA: Record<ModeloDeAcesso, { assunto: (marca: string) => string; titulo: string; corpo: (marca: string) => string; botao: string; rodape: string }> = {
@@ -58,6 +84,36 @@ const COPIA: Record<ModeloDeAcesso, { assunto: (marca: string) => string; titulo
     rodape:
       "Se não foi você quem pediu, ignore este e-mail — sua senha continua a mesma.",
   },
+  email_change: {
+    assunto: (marca) => `Confirme seu novo e-mail · ${marca}`,
+    titulo: "Confirme seu novo e-mail",
+    corpo: (marca) =>
+      `Recebemos um pedido para trocar o e-mail da sua conta no ${marca}. Clique no botão abaixo para confirmar o novo endereço.`,
+    botao: "Confirmar novo e-mail",
+    rodape: "Se não foi você quem pediu, ignore este e-mail — o endereço da conta continua o mesmo.",
+  },
+  magic_link: {
+    assunto: (marca) => `Seu link de acesso · ${marca}`,
+    titulo: "Seu link de acesso",
+    corpo: (marca) => `Clique no botão abaixo para entrar na sua conta no ${marca}. O link vale uma única vez.`,
+    botao: "Entrar",
+    rodape: "Se você não pediu para entrar, ignore este e-mail.",
+  },
+  invite: {
+    assunto: (marca) => `Você foi convidado · ${marca}`,
+    titulo: "Você foi convidado",
+    corpo: (marca) => `Você recebeu um convite para entrar no ${marca}. Clique no botão abaixo para aceitá-lo.`,
+    botao: "Aceitar convite",
+    rodape: "Se você não esperava este convite, ignore este e-mail.",
+  },
+  reauthentication: {
+    assunto: (marca) => `Código de verificação · ${marca}`,
+    titulo: "Código de verificação",
+    corpo: (marca) =>
+      `Use o código abaixo para confirmar a operação na sua conta no ${marca}.`,
+    botao: "",
+    rodape: "Se não foi você quem pediu, ignore este e-mail e não compartilhe o código.",
+  },
 };
 
 export function assuntoDoModelo(modelo: ModeloDeAcesso, marca: MarcaDeSaida): string {
@@ -74,8 +130,26 @@ export function assuntoDoModelo(modelo: ModeloDeAcesso, marca: MarcaDeSaida): st
 export function montarTemplateDeAcesso(modelo: ModeloDeAcesso, marca: MarcaDeSaida): string {
   const t = COPIA[modelo];
 
+  if (modelo === "reauthentication") {
+    return estruturaDeEmail(marca, `    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:${NEUTROS_DE_SAIDA.texto}">
+      ${escapeHtml(t.titulo)}
+    </h1>
+    <p style="margin:0 0 16px;font-size:15px;line-height:1.5">
+      ${escapeHtml(t.corpo(marca.nome))}
+    </p>
+    <p style="margin:24px 0;font-size:28px;font-weight:700;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace;color:${NEUTROS_DE_SAIDA.texto}">
+      {{ .Token }}
+    </p>
+    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+      ${escapeHtml(t.rodape)}
+    </p>`);
+  }
+
   // As chaves duplas ficam CRUAS de propósito: o GoTrue as substitui.
-  const destino = "{{ .RedirectTo }}&token_hash={{ .TokenHash }}";
+  const tipo = TIPO_NO_LINK[modelo];
+  const destino = tipo
+    ? `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=${tipo}`
+    : "{{ .RedirectTo }}&token_hash={{ .TokenHash }}";
 
   return estruturaDeEmail(marca, `    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:${NEUTROS_DE_SAIDA.texto}">
       ${escapeHtml(t.titulo)}
