@@ -272,6 +272,11 @@ export interface TemaDoCorpo {
   fonteDoCorpo?: string;
 }
 
+export interface ExtrasDoCorpo {
+  /** Conteúdo do visual que entra antes das assinaturas (que fecham o documento). */
+  antesDasAssinaturas?: React.ReactNode;
+}
+
 function TabelaDeItens({ d, tema }: { d: DocumentoPdfInput; tema: TemaDoCorpo }): React.ReactElement {
   return (
     <View style={{ marginTop: 8 }}>
@@ -318,7 +323,11 @@ function TabelaDeItens({ d, tema }: { d: DocumentoPdfInput; tema: TemaDoCorpo })
  * no contrato) com os itens no lugar do investimento, parcelas, condições,
  * validade e, no contrato, cidade/data e assinaturas.
  */
-export function CorpoDoDocumento({ d, tema }: { d: DocumentoPdfInput; tema: TemaDoCorpo }): React.ReactElement {
+export function CorpoDoDocumento({
+  d,
+  tema,
+  antesDasAssinaturas,
+}: { d: DocumentoPdfInput; tema: TemaDoCorpo } & ExtrasDoCorpo): React.ReactElement {
   const { TituloDeSecao } = tema;
   let indice = 0;
   return (
@@ -340,7 +349,8 @@ export function CorpoDoDocumento({ d, tema }: { d: DocumentoPdfInput; tema: Tema
       })}
       <TabelaDeParcelas d={d} cor={tema.cor} />
       {d.condicoes ? <Text style={{ marginTop: 10, fontSize: 10, lineHeight: 1.4 }}>{d.condicoes}</Text> : null}
-      {d.validUntil ? <Text style={{ marginTop: 8, fontSize: 10 }}>Válida até {dataBR(d.validUntil)}</Text> : null}
+      {d.validUntil && !ehContrato(d) ? <Text style={{ marginTop: 8, fontSize: 10 }}>Válida até {dataBR(d.validUntil)}</Text> : null}
+      {antesDasAssinaturas}
       <Assinaturas d={d} />
     </View>
   );

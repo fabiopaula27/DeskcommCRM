@@ -10,8 +10,8 @@ export function VisualElegante(d: DocumentoPdfInput): React.ReactElement<Documen
   const numero = linhaDoNumero(d);
   return (
     <Document>
-      <Page size="A4" style={{ paddingTop: 0, paddingBottom: 52, paddingHorizontal: 0, fontSize: 10, color: "#231F20", fontFamily: "Times-Roman" }}>
-        <View style={{ backgroundColor: cor, paddingHorizontal: 40, paddingVertical: 26, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
+      <Page size="A4" style={{ paddingTop: 36, paddingBottom: 52, paddingHorizontal: 0, fontSize: 10, color: "#231F20", fontFamily: "Times-Roman" }}>
+        <View style={{ marginTop: -36, backgroundColor: cor, paddingHorizontal: 40, paddingVertical: 26, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
           <View>
             <MarcaDaOrganizacao d={d} corDoNome="#ffffff" tamanho={18} />
             <Text style={{ color: "#ffffff", fontSize: 22, letterSpacing: 3, marginTop: 10 }}>{tituloDoDocumento(d)}</Text>

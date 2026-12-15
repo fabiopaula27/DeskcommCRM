@@ -10,9 +10,9 @@ export function VisualClassico(d: DocumentoPdfInput): React.ReactElement<Documen
   const numero = linhaDoNumero(d);
   return (
     <Document>
-      <Page size="A4" style={{ paddingTop: 0, paddingBottom: 64, paddingHorizontal: 0, fontSize: 10, color: "#1a1a1a" }}>
-        <View style={{ height: 8, backgroundColor: cor }} fixed />
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 36, paddingTop: 20, paddingBottom: 14 }}>
+      <Page size="A4" style={{ paddingTop: 36, paddingBottom: 64, paddingHorizontal: 0, fontSize: 10, color: "#1a1a1a" }}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 8, backgroundColor: cor }} fixed />
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 36, marginTop: -8, paddingBottom: 14 }}>
           <MarcaDaOrganizacao d={d} corDoNome="#111111" tamanho={16} />
           <View style={{ alignItems: "flex-end" }}>
             <Text style={{ fontSize: 20, fontWeight: 700 }}>{tituloDoDocumento(d)}</Text>

@@ -6,6 +6,7 @@
 // `Bad FCHECK in flate stream` — o mesmo motor que extrai o PDF do RAG na
 // produção. Nenhum caso deste arquivo toca DOM: o react-pdf renderiza igual
 // nos dois ambientes.
+import type React from "react";
 import { describe, expect, it } from "vitest";
 
 import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
@@ -170,4 +171,36 @@ describe("visuais do PDF", () => {
     expect(texto).toContain("Proposta 0012/2026");
     expect(texto).not.toContain("PROPOSTA COMERCIAL");
   });
+  const CONTRATO_INPUT = (visual: VisualSlug): DocumentoPdfInput => ({
+    ...BASE,
+    visual,
+    tipoDocumento: "contrato",
+    contrato: CONTRATO,
+    parcelas: PARCELAS,
+    cidadeData: "São Paulo/SP, 15 de dezembro de 2026",
+  });
+
+  for (const visual of SLUGS) {
+    it(`${visual}: contrato não imprime "Válida até" e as assinaturas fecham o documento`, async () => {
+      const texto = await extractPdfText(await renderDocumentoPdf(CONTRATO_INPUT(visual)));
+      expect(texto).not.toContain("Válida até");
+      const fim = texto.lastIndexOf("Fornecedor LTDA");
+      for (const antes of ["DADOS DO PAGAMENTO", "Investimento", "Forma de pagamento"]) {
+        const pos = texto.lastIndexOf(antes);
+        if (pos >= 0) expect(pos).toBeLessThan(fim);
+      }
+    });
+  }
+
+  it("proposta segue mostrando a validade", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "elegante" }));
+    expect(texto).toContain("Válida até 16/10/2026");
+  });
+
+  for (const visual of SLUGS.filter((v) => v !== "padrao")) {
+    it(`${visual}: a página tem margem de topo (vale para a 2ª página em diante)`, () => {
+      const doc = VISUAIS_PDF[visual](BASE) as React.ReactElement<{ children: React.ReactElement<{ style: { paddingTop?: number } }> }>;
+      expect(doc.props.children.props.style.paddingTop ?? 0).toBeGreaterThanOrEqual(28);
+    });
+  }
 });

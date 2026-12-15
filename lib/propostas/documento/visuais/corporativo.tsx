@@ -19,9 +19,9 @@ export function VisualCorporativo(d: DocumentoPdfInput): React.ReactElement<Docu
   const numero = linhaDoNumero(d);
   return (
     <Document>
-      <Page size="A4" style={{ paddingTop: 0, paddingBottom: 48, paddingHorizontal: 40, fontSize: 10, color: "#222" }}>
-        <View fixed style={{ height: 14, backgroundColor: cor, marginHorizontal: -40 }} />
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 20 }}>
+      <Page size="A4" style={{ paddingTop: 34, paddingBottom: 48, paddingHorizontal: 40, fontSize: 10, color: "#222" }}>
+        <View fixed style={{ position: "absolute", top: 0, left: 0, right: 0, height: 14, backgroundColor: cor }} />
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
           <MarcaDaOrganizacao d={d} corDoNome={cor} tamanho={15} />
           <Text style={{ fontSize: 18, fontWeight: 700, color: cor }}>{tituloDoDocumento(d)}</Text>
         </View>
@@ -29,7 +29,7 @@ export function VisualCorporativo(d: DocumentoPdfInput): React.ReactElement<Docu
           <Linha rotulo="Assunto" valor={d.titulo} />
           {d.tipoDocumento !== "contrato" ? <Linha rotulo="Cliente" valor={d.destinatario.nome} /> : null}
           {numero ? <Linha rotulo="Referência" valor={numero} /> : null}
-          {d.validUntil ? <Linha rotulo="Validade" valor={dataBR(d.validUntil)} /> : null}
+          {d.validUntil && d.tipoDocumento !== "contrato" ? <Linha rotulo="Validade" valor={dataBR(d.validUntil)} /> : null}
         </View>
         <CorpoDoDocumento
           d={d}

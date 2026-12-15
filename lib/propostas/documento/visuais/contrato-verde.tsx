@@ -11,8 +11,8 @@ export function VisualContratoVerde(d: DocumentoPdfInput): React.ReactElement<Do
   const numero = linhaDoNumero(d);
   return (
     <Document>
-      <Page size="A4" style={{ paddingTop: 0, paddingBottom: 56, paddingHorizontal: 0, fontSize: 10, color: "#1f2b2a" }}>
-        <View style={{ backgroundColor: cor, paddingHorizontal: 40, paddingTop: 24, paddingBottom: 30, borderBottomRightRadius: 120 }}>
+      <Page size="A4" style={{ paddingTop: 36, paddingBottom: 56, paddingHorizontal: 0, fontSize: 10, color: "#1f2b2a" }}>
+        <View style={{ marginTop: -36, backgroundColor: cor, paddingHorizontal: 40, paddingTop: 24, paddingBottom: 30, borderBottomRightRadius: 120 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <View style={{ backgroundColor: "#ffffff", borderRadius: 6, padding: 5 }}>
               <MarcaDaOrganizacao d={d} corDoNome={cor} />

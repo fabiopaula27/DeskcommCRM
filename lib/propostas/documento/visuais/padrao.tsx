@@ -94,7 +94,7 @@ export function VisualPadrao(d: DocumentoPdfInput): React.ReactElement<DocumentP
 
         <TabelaDeParcelas d={d} cor={accent ?? "#333333"} />
 
-        {d.validUntil ? <Text style={{ marginTop: 12 }}>Válida até {d.validUntil}</Text> : null}
+        {d.validUntil && !contrato ? <Text style={{ marginTop: 12 }}>Válida até {d.validUntil}</Text> : null}
         {d.condicoes ? <Text style={{ marginTop: 8 }}>{d.condicoes}</Text> : null}
 
         <Assinaturas d={d} />
