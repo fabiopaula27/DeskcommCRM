@@ -35,6 +35,7 @@ interface MundoOpts {
   secoesEditadas?: Record<string, string> | null;
   briefingJson?: Record<string, unknown> | null;
   contato?: { name: string | null; display_name: string | null } | null;
+  secoes?: unknown;
 }
 
 function montarMundo(opts: MundoOpts = {}) {
@@ -56,6 +57,7 @@ function montarMundo(opts: MundoOpts = {}) {
     template_slug_sugerido: opts.sugestao ?? null,
     briefing_json: opts.briefingJson ?? null,
     secoes_editadas: opts.secoesEditadas ?? null,
+    secoes: opts.secoes ?? null,
     pricing_status: "manual",
     contact_id: "contato-1",
     titulo: "Site catálogo",
@@ -69,6 +71,7 @@ function montarMundo(opts: MundoOpts = {}) {
 
   let secoesEditadasCapturadas: Record<string, unknown> | undefined;
   let briefingCapturado: Record<string, unknown> | undefined;
+  let secoesCapturadas: unknown;
   const admin = {
     from: vi.fn((tabela: string) => {
       if (tabela === "crm_proposals") {
@@ -84,6 +87,7 @@ function montarMundo(opts: MundoOpts = {}) {
             if ("secoes_editadas" in payload) {
               secoesEditadasCapturadas = payload.secoes_editadas as Record<string, unknown>;
             }
+            if ("secoes" in payload) secoesCapturadas = payload.secoes;
             if ("briefing_json" in payload) briefingCapturado = payload.briefing_json as Record<string, unknown>;
             return { eq: () => ({ eq: () => Promise.resolve({ error: null }) }) };
           },
@@ -122,6 +126,7 @@ function montarMundo(opts: MundoOpts = {}) {
   return {
     capturedSecoesEditadas: () => secoesEditadasCapturadas,
     capturedBriefing: () => briefingCapturado,
+    capturedSecoes: () => secoesCapturadas,
   };
 }
 
@@ -291,5 +296,57 @@ describe("GET /documento — P1", () => {
     expect(body.data.camposFaltando).toEqual([
       { caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: ["resumo"] },
     ]);
+  });
+});
+
+describe("seções livres (estrutura)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const ctx = { params: Promise.resolve({ id: PROPOSTA_ID }) };
+  const patch = (body: unknown) =>
+    PATCH(new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as never, ctx);
+  const SECOES = [
+    { id: "resumo", titulo: "Resumo da proposta", texto: "velho" },
+    { id: "observacoes", titulo: "OBSERVAÇÕES", texto: "obs" },
+  ];
+
+  it("GET sem template_slug mas com secoes devolve as seções livres", async () => {
+    montarMundo({ templateSlug: null, secoes: SECOES });
+    const res = await GET(new Request("http://x") as never, ctx);
+    const body = await res.json();
+    expect(body.data.secoes.map((s: { id: string }) => s.id)).toEqual(["resumo", "observacoes"]);
+  });
+
+  it("PATCH {secaoId,texto} atualiza o item dentro de secoes", async () => {
+    const m = montarMundo({ templateSlug: null, secoes: SECOES });
+    const res = await patch({ secaoId: "resumo", texto: "novo" });
+    expect(res.status).toBe(200);
+    expect(m.capturedSecoes()).toEqual([{ ...SECOES[0], texto: "novo" }, SECOES[1]]);
+    expect(m.capturedSecoesEditadas()).toBeUndefined();
+  });
+
+  it("PATCH texto null em seção livre dá 422", async () => {
+    montarMundo({ templateSlug: null, secoes: SECOES });
+    expect((await patch({ secaoId: "resumo", texto: null })).status).toBe(422);
+  });
+
+  it("PATCH {secoes} grava a lista inteira e audita estrutura", async () => {
+    const m = montarMundo({ templateSlug: null, secoes: null });
+    const res = await patch({ secoes: SECOES });
+    expect(res.status).toBe(200);
+    expect(m.capturedSecoes()).toEqual(SECOES);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "proposal.documento_editado", metadata: { estrutura: true, total: 2 } }),
+    );
+  });
+
+  it("PATCH {secoes} com 41 itens dá 422", async () => {
+    montarMundo({ templateSlug: null });
+    const muitas = Array.from({ length: 41 }, (_, i) => ({ id: `custom_${i}`, titulo: "T", texto: "x" }));
+    expect((await patch({ secoes: muitas })).status).toBe(422);
+  });
+
+  it("PATCH {secoes} fora de rascunho dá 409", async () => {
+    montarMundo({ status: "enviada" });
+    expect((await patch({ secoes: SECOES })).status).toBe(409);
   });
 });

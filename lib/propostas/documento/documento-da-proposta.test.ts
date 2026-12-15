@@ -105,3 +105,22 @@ describe("lerSecoesEditadas", () => {
     expect(lerSecoesEditadas({ a: "ok", b: 3, c: null })).toEqual({ a: "ok" });
   });
 });
+
+describe("montarDocumentoDaProposta com seções livres", () => {
+  it("usa as seções da proposta, resolve variáveis e ignora secoes_editadas, sem modelo", async () => {
+    const doc = await montarDocumentoDaProposta(
+      db,
+      ORG,
+      {
+        ...proposta({ template_slug: null, secoes_editadas: { resumo: "editado" } }),
+        secoes: [{ id: "resumo", titulo: "Resumo da proposta", texto: "Olá {{client.company_or_name}}" }],
+      },
+      { name: "Maria", display_name: null },
+    );
+    expect(doc?.modelo).toBeNull();
+    expect(doc?.secoes).toEqual([
+      { id: "resumo", title: "Resumo da proposta", body: "Olá Maria", faltantes: [], editada: false },
+    ]);
+    expect(resolverModelo).not.toHaveBeenCalled();
+  });
+});

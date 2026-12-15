@@ -1,14 +1,18 @@
 // lib/propostas/documento/documento-da-proposta.ts
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerSecoesLivres } from "../estrutura";
 import { resolverModelo, type ModeloResolvido } from "../modelos/resolver";
 import { montarDadosDoDocumento, type ContatoParaDocumento, type DadosDaPropostaParaDocumento } from "./montar-dados";
 import { renderizarDocumento, type SecaoRenderizada } from "./renderer";
+import { substituirVariaveis } from "./variaveis";
 import { ondePreencher, rotuloDaVariavel, type OndePreencher } from "./rotulos-das-variaveis";
 
 export interface PropostaParaDocumento extends DadosDaPropostaParaDocumento {
   template_slug: string | null;
   secoes_editadas: unknown;
+  /** Seções livres (jsonb nulo nas propostas antigas). Não nula = substitui o modelo. */
+  secoes?: unknown;
 }
 
 export interface SecaoDoDocumento extends SecaoRenderizada {
@@ -23,7 +27,8 @@ export interface CampoFaltando {
 }
 
 export interface DocumentoDaProposta {
-  modelo: ModeloResolvido;
+  /** `null` quando o documento vem das seções livres da proposta. */
+  modelo: ModeloResolvido | null;
   secoes: SecaoDoDocumento[];
   /** Uma entrada por OCORRÊNCIA (a mesma variável em duas seções conta duas). */
   pendencias: string[];
@@ -75,6 +80,23 @@ export async function montarDocumentoDaProposta(
   proposta: PropostaParaDocumento,
   contato: ContatoParaDocumento | null,
 ): Promise<DocumentoDaProposta | null> {
+  const livres = lerSecoesLivres(proposta.secoes);
+  if (livres !== null) {
+    // Seções livres: a lista É o documento. As mesmas variáveis {{…}} do
+    // modelo, sem modelo; `secoes_editadas` não se aplica (o texto já é da proposta).
+    const dados = montarDadosDoDocumento(proposta, contato);
+    const secoes: SecaoDoDocumento[] = livres.map((s) => {
+      const { textoRenderizado, faltantes } = substituirVariaveis(s.texto, dados);
+      return { id: s.id, title: s.titulo, body: textoRenderizado, faltantes, editada: false };
+    });
+    return {
+      modelo: null,
+      secoes,
+      pendencias: secoes.flatMap((s) => s.faltantes),
+      camposFaltando: camposFaltandoDe(secoes),
+    };
+  }
+
   if (!proposta.template_slug) return null;
   const modelo = await resolverModelo(db, organizationId, proposta.template_slug);
   if (!modelo) return null;

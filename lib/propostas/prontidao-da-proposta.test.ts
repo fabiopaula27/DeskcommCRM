@@ -57,3 +57,32 @@ describe("montarEntradaDeProntidao", () => {
     expect(prontidao.checklist.conteudo).toBe(false);
   });
 });
+
+describe("prontidão do contrato", () => {
+  const parte = { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" };
+  const contrato = {
+    contratante: { ...parte, nome: "Cliente SA", documento: "" },
+    contratado: { ...parte, nome: "Nós Ltda" },
+    inicio: "",
+    termino: "",
+  };
+
+  it("contrato sem documento do contratante: contratoCompleto false e não fica pronta_para_envio", () => {
+    const p = montarEntradaDeProntidao({ ...BASE, tipo_documento: "contrato", contrato }, true);
+    expect(p.contratoCompleto).toBe(false);
+    expect(p.status).not.toBe("pronta_para_envio");
+    expect(p.motivoContrato).toBe("Preencha nome e CNPJ/CPF do contratante e o nome do contratado.");
+  });
+
+  it("contrato completo fica pronto", () => {
+    const completo = { ...contrato, contratante: { ...contrato.contratante, documento: "12.345.678/0001-90" } };
+    const p = montarEntradaDeProntidao({ ...BASE, tipo_documento: "contrato", contrato: completo }, true);
+    expect(p.contratoCompleto).toBe(true);
+    expect(p.status).toBe("pronta_para_envio");
+  });
+
+  it("proposta comum: contratoCompleto true", () => {
+    expect(montarEntradaDeProntidao({ ...BASE, tipo_documento: "proposta", contrato: null }, true).contratoCompleto).toBe(true);
+    expect(montarEntradaDeProntidao(BASE, true).contratoCompleto).toBe(true);
+  });
+});

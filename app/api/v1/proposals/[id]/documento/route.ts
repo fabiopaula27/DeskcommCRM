@@ -14,6 +14,7 @@ import { lerSecoesEditadas, montarDocumentoDaProposta } from "@/lib/propostas/do
 import type { ContatoParaDocumento } from "@/lib/propostas/documento/montar-dados";
 import { ondePreencher } from "@/lib/propostas/documento/rotulos-das-variaveis";
 import { extrairVariaveis } from "@/lib/propostas/documento/variaveis";
+import { lerSecoesLivres, MAX_SECOES, secaoLivreSchema } from "@/lib/propostas/estrutura";
 import { montarEntradaDeProntidao } from "@/lib/propostas/prontidao-da-proposta";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -36,7 +37,15 @@ const campoSchema = z.object({
     .refine((c) => !c.split(".").some((s) => SEGMENTOS_PROIBIDOS.has(s))),
   valor: z.string().trim().min(1).max(4000),
 });
-const patchSchema = z.union([secaoSchema, campoSchema]);
+// Estrutura inteira das seções livres: adicionar, remover, reordenar e o
+// snapshot inicial. Ids repetidos tornariam o PATCH por `secaoId` ambíguo.
+const estruturaSchema = z.object({
+  secoes: z
+    .array(secaoLivreSchema)
+    .max(MAX_SECOES)
+    .refine((l) => new Set(l.map((s) => s.id)).size === l.length),
+});
+const patchSchema = z.union([secaoSchema, campoSchema, estruturaSchema]);
 
 type Ctx = { params: Promise<{ id: string }> };
 type Admin = ReturnType<typeof createAdminClient>;
@@ -49,6 +58,9 @@ interface LinhaDaProposta {
   template_slug_sugerido: string | null;
   briefing_json: unknown;
   secoes_editadas: unknown;
+  secoes: unknown;
+  tipo_documento: string | null;
+  contrato: unknown;
   pricing_status: "missing" | "catalog" | "manual" | "custom" | "approved";
   contact_id: string | null;
   titulo: string | null;
@@ -112,7 +124,7 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
     prontidao: null as unknown,
     resumoComercial: null,
   };
-  if (!proposta.template_slug) return ok(base, { requestId });
+  if (!proposta.template_slug && lerSecoesLivres(proposta.secoes) === null) return ok(base, { requestId });
 
   const contato = await buscarContato(admin, authz.org.orgId, proposta.contact_id);
   const documento = await montarDocumentoDaProposta(admin, authz.org.orgId, proposta, contato);
@@ -134,6 +146,8 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
       pagamento: proposta.pagamento,
       valid_until: proposta.valid_until,
       briefing_json: proposta.briefing_json,
+      tipo_documento: proposta.tipo_documento,
+      contrato: proposta.contrato,
     },
     temItensComPreco,
   );
@@ -141,7 +155,7 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   return ok(
     {
       ...base,
-      modeloSlug: documento.modelo.slug,
+      modeloSlug: documento.modelo?.slug ?? proposta.template_slug,
       secoes: documento.secoes,
       variaveisFaltando: documento.pendencias,
       camposFaltando: documento.camposFaltando,
@@ -184,7 +198,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (!documento) {
       return fail("validation_failed", t("Escolha o modelo da proposta antes de preencher campos."), 422, { requestId });
     }
-    const variaveisDoModelo = new Set(documento.modelo.sections.flatMap((s) => extrairVariaveis(s.body)));
+    const corpos = documento.modelo
+      ? documento.modelo.sections.map((s) => s.body)
+      : (lerSecoesLivres(proposta.secoes) ?? []).map((s) => s.texto);
+    const variaveisDoModelo = new Set(corpos.flatMap((b) => extrairVariaveis(b)));
     if (!variaveisDoModelo.has(campo) || ondePreencher(campo) !== "briefing") {
       return fail("validation_failed", t("Este campo não se preenche por aqui."), 422, { requestId });
     }
@@ -210,7 +227,59 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     return ok({ campo }, { requestId });
   }
 
+  if ("secoes" in parsed.data) {
+    const lista = parsed.data.secoes;
+    const { error } = await admin
+      .from("crm_proposals")
+      .update({ secoes: lista })
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", id);
+    if (error) return fail("internal_error", t("Falha ao salvar as seções."), 500, { requestId });
+
+    void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
+    void audit({
+      action: "proposal.documento_editado",
+      actorUserId: authz.user.id,
+      organizationId: authz.org.orgId,
+      resourceType: "crm_proposals",
+      resourceId: id,
+      requestId,
+      metadata: { estrutura: true, total: lista.length },
+    });
+    return ok({ secoes: lista }, { requestId });
+  }
+
   const { secaoId, texto } = parsed.data;
+  const livres = lerSecoesLivres(proposta.secoes);
+  if (livres !== null) {
+    // Seção livre não tem "texto do modelo" para onde voltar.
+    if (texto === null) {
+      return fail("validation_failed", t("Seção livre não tem texto original para restaurar."), 422, { requestId });
+    }
+    if (!livres.some((s) => s.id === secaoId)) {
+      return fail("not_found", t("Seção não encontrada."), 404, { requestId });
+    }
+    const novas = livres.map((s) => (s.id === secaoId ? { ...s, texto } : s));
+    const { error } = await admin
+      .from("crm_proposals")
+      .update({ secoes: novas })
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", id);
+    if (error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+
+    void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
+    void audit({
+      action: "proposal.documento_editado",
+      actorUserId: authz.user.id,
+      organizationId: authz.org.orgId,
+      resourceType: "crm_proposals",
+      resourceId: id,
+      requestId,
+      metadata: { secaoId, restaurada: false },
+    });
+    return ok({ secoes: novas }, { requestId });
+  }
+
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
   if (texto === null) delete editadas[secaoId];
   else editadas[secaoId] = texto;

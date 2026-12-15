@@ -118,13 +118,13 @@ export async function resolverAvisoDeRevisaoSeProntaOuEncerrada(
       const { data } = await supabase
         .from("crm_proposals")
         .select(
-          "template_slug, pricing_status, secoes_editadas, briefing_json, total_cents, moeda, prazo_dias_uteis, valid_until, created_at, contact_id",
+          "template_slug, pricing_status, secoes_editadas, secoes, briefing_json, total_cents, moeda, prazo_dias_uteis, valid_until, created_at, contact_id",
         )
         .eq("organization_id", organizationId)
         .eq("id", propostaId)
         .maybeSingle();
       const proposta = data as (PropostaParaDocumento & { pricing_status: string; contact_id: string | null }) | null;
-      if (!proposta || proposta.template_slug === null || proposta.pricing_status === "missing") return;
+      if (!proposta || (proposta.template_slug === null && proposta.secoes == null) || proposta.pricing_status === "missing") return;
 
       const contato = await contatoDaProposta(supabase, organizationId, proposta.contact_id);
       const documento = await montarDocumentoDaProposta(supabase, organizationId, proposta, contato);

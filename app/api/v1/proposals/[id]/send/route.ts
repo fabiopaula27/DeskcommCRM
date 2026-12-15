@@ -13,6 +13,8 @@ import { decidirVersao } from "@/lib/propostas/versao";
 import { salvarPdfDaProposta } from "@/lib/propostas/storage";
 import { montarPdfDaProposta } from "@/lib/propostas/pdf-da-proposta";
 import { montarDocumentoDaProposta } from "@/lib/propostas/documento/documento-da-proposta";
+import { lerSecoesLivres } from "@/lib/propostas/estrutura";
+import { contratoEstaCompleto, MOTIVO_CONTRATO_INCOMPLETO } from "@/lib/propostas/prontidao-da-proposta";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { agendaRetornoNoCrm } from "@/lib/followup/retorno-crm";
@@ -99,8 +101,11 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // seções do modelo: o cliente recebia um arquivo diferente do que a tela
   // mostrava, e a diferença era invisível. Mesma frase da prévia
   // (`lib/propostas/pdf-da-proposta.ts`).
-  if (!proposta.template_slug) {
+  if (!proposta.template_slug && lerSecoesLivres(proposta.secoes) === null) {
     return fail("validation_failed", t("Escolha e confirme o modelo da proposta antes de enviar."), 422, { requestId });
+  }
+  if (!contratoEstaCompleto(proposta.tipo_documento, proposta.contrato)) {
+    return fail("validation_failed", t(MOTIVO_CONTRATO_INCOMPLETO), 422, { requestId });
   }
 
   // §7 item 2 da spec — enviar com o documento cheio de "[a definir]" é pior
@@ -114,7 +119,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // função compartilhada só roda depois dele (o número vai impresso no PDF). A
   // MONTAGEM do arquivo, essa sim, é a função — a prévia da tela monta o PDF
   // por ela e não diverge por construção.
-  const { data: contatoParaDoc } = proposta.template_slug && proposta.contact_id
+  const { data: contatoParaDoc } = proposta.contact_id
     ? await admin
         .from("contacts")
         .select("name, display_name")

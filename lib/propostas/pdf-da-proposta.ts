@@ -85,7 +85,7 @@ export async function montarPdfDaProposta(
     .order("position");
   const listaDeItens = (itens ?? []) as unknown as ItemDaPropostaParaPdf[];
 
-  const { data: contatoParaDoc } = proposta.template_slug && proposta.contact_id
+  const { data: contatoParaDoc } = proposta.contact_id
     ? await admin
         .from("contacts")
         .select("name, display_name")
