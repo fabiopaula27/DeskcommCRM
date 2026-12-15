@@ -112,6 +112,11 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       template_snapshot: proposta.template_snapshot,
       briefing_json: proposta.briefing_json,
       secoes_editadas: proposta.secoes_editadas,
+      tipo_documento: proposta.tipo_documento,
+      visual_slug: proposta.visual_slug,
+      parcelas: proposta.parcelas,
+      secoes: proposta.secoes,
+      contrato: proposta.contrato,
       version_reason: motivo,
     })
     .select("id")

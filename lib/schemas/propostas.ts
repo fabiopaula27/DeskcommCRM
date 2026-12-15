@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_PARCELAS, parcelaSchema } from "@/lib/propostas/estrutura";
+
 /**
  * O CONTRATO DA PROPOSTA — um só, lido pela tela E pela rota (padrão
  * `lib/schemas/produtos.ts`, CLAUDE.md).
@@ -21,5 +23,7 @@ export const propostaCreateSchema = z.object({
   condicoes: z.string().max(4000).nullable().optional(),
   valid_until: z.string().date().nullable().optional(),
   itens: z.array(propostaItemSchema).default([]),
+  parcelas: z.array(parcelaSchema).max(MAX_PARCELAS).optional(),
+  tipo_documento: z.enum(["proposta", "contrato"]).optional(),
 });
 export type PropostaCreateInput = z.infer<typeof propostaCreateSchema>;

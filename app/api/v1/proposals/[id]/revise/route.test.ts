@@ -58,6 +58,8 @@ interface MundoOpts {
   templateSnapshot?: Record<string, unknown> | null;
   briefingJson?: Record<string, unknown> | null;
   secoesEditadas?: Record<string, string> | null;
+  /** Colunas extras da v1 (parcelas, seções, contrato, visual). */
+  extras?: Record<string, unknown>;
 }
 
 function montarMundoDeRevisao(opts: MundoOpts = {}) {
@@ -93,6 +95,7 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
     template_snapshot: opts.templateSnapshot ?? null,
     briefing_json: opts.briefingJson ?? null,
     secoes_editadas: opts.secoesEditadas ?? null,
+    ...(opts.extras ?? {}),
   };
   const item = {
     id: "item-1",
@@ -281,6 +284,20 @@ describe("POST /api/v1/proposals/[id]/revise", () => {
     montarMundoDeRevisao({ secoesEditadas: null });
     const res = await POST(new Request("http://x", { method: "POST" }) as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });
     expect(res.status).toBe(201);
+  });
+
+  it("a v2 herda tipo_documento, visual_slug, parcelas, secoes e contrato da v1", async () => {
+    const extras = {
+      tipo_documento: "contrato",
+      visual_slug: "elegante",
+      parcelas: [{ vencimento: "2026-02-02", valor_cents: 500, forma: "pix", observacao: null }],
+      secoes: [{ id: "observacoes", titulo: "OBSERVAÇÕES", texto: "x" }],
+      contrato: { contratante: { nome: "Maria" }, contratado: {}, inicio: null, termino: null },
+    };
+    const { capturedInsert } = montarMundoDeRevisao({ extras });
+    const res = await POST(new Request("http://x", { method: "POST" }) as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });
+    expect(res.status).toBe(201);
+    expect(capturedInsert()).toMatchObject(extras);
   });
 
   it("aceita `motivo` no corpo e grava em version_reason", async () => {

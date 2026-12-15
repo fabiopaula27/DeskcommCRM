@@ -8,6 +8,17 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
+import {
+  MAX_PARCELAS,
+  MAX_SECOES,
+  VISUAIS,
+  dadosDoContratoSchema,
+  parcelaSchema,
+  parteVazia,
+  secaoLivreSchema,
+  type DadosDoContrato,
+  type VisualSlug,
+} from "@/lib/propostas/estrutura";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +35,17 @@ const patchSchema = z.object({
   prazo_dias_uteis: z.number().int().min(1).max(365).nullable().optional(),
   pagamento: z.string().trim().max(500).nullable().optional(),
   itens: z.array(propostaItemSchema),
+  tipo_documento: z.enum(["proposta", "contrato"]).optional(),
+  visual_slug: z.enum(VISUAIS.map((v) => v.slug) as [VisualSlug, ...VisualSlug[]]).optional(),
+  parcelas: z.array(parcelaSchema).max(MAX_PARCELAS).optional(),
+  secoes: z.array(secaoLivreSchema).max(MAX_SECOES).nullable().optional(),
+  contrato: dadosDoContratoSchema.nullable().optional(),
 });
+
+const CAMPOS_EDITAVEIS = [
+  "titulo", "condicoes", "valid_until", "prazo_dias_uteis", "pagamento",
+  "tipo_documento", "visual_slug", "parcelas", "secoes", "contrato",
+] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -111,7 +132,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // outra organização"), não o 404 do plano, de propósito.
   const { data: propostaAtual } = await supabase
     .from("crm_proposals")
-    .select("moeda")
+    .select("moeda, contact_id, contrato")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
@@ -127,6 +148,17 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
+  // Troca para contrato sem partes gravadas nem enviadas: congela um snapshot
+  // do contato da proposta (Contratante) e da organização (Contratado), ambos
+  // filtrados pela organização da SESSÃO — nunca do body.
+  let contratoInicial: DadosDoContrato | undefined;
+  const atual = propostaAtual as { moeda: string; contact_id: string | null; contrato: unknown };
+  if (input.tipo_documento === "contrato" && input.contrato === undefined && atual.contrato == null) {
+    contratoInicial = await snapshotDoContrato(supabase, authz.org.orgId, atual.contact_id);
+  }
+  const camposAlterados: string[] = CAMPOS_EDITAVEIS.filter((campo) => input[campo] !== undefined);
+  if (contratoInicial && !camposAlterados.includes("contrato")) camposAlterados.push("contrato");
+
   const { data: proposta, error } = await supabase
     .from("crm_proposals")
     .update({
@@ -135,6 +167,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       ...(input.valid_until !== undefined ? { valid_until: input.valid_until } : {}),
       ...(input.prazo_dias_uteis !== undefined ? { prazo_dias_uteis: input.prazo_dias_uteis } : {}),
       ...(input.pagamento !== undefined ? { pagamento: input.pagamento === "" ? null : input.pagamento } : {}),
+      ...(input.tipo_documento !== undefined ? { tipo_documento: input.tipo_documento } : {}),
+      ...(input.visual_slug !== undefined ? { visual_slug: input.visual_slug } : {}),
+      ...(input.parcelas !== undefined ? { parcelas: input.parcelas } : {}),
+      ...(input.secoes !== undefined ? { secoes: input.secoes } : {}),
+      ...(input.contrato !== undefined ? { contrato: input.contrato } : {}),
+      ...(contratoInicial ? { contrato: contratoInicial } : {}),
       total_cents: resolvido.totalCents,
       pricing_status: resolvido.pricingStatus,
       revision: input.revision + 1,
@@ -188,9 +226,44 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     resourceType: "crm_proposals",
     resourceId: id,
     requestId,
+    metadata: { campos: camposAlterados },
   });
 
   return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
+}
+
+async function snapshotDoContrato(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  contactId: string | null,
+): Promise<DadosDoContrato> {
+  const contratante = parteVazia();
+  const contratado = parteVazia();
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("legal_name, display_name, cnpj")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (org) {
+    const o = org as { legal_name: string | null; display_name: string | null; cnpj: string | null };
+    contratado.nome = (o.legal_name?.trim() || o.display_name?.trim() || "").slice(0, 200);
+    contratado.documento = (o.cnpj ?? "").slice(0, 40);
+  }
+  if (contactId) {
+    const { data: contato } = await supabase
+      .from("contacts")
+      .select("name, display_name, phone_number, email")
+      .eq("organization_id", orgId)
+      .eq("id", contactId)
+      .maybeSingle();
+    if (contato) {
+      const c = contato as { name: string | null; display_name: string | null; phone_number: string | null; email: string | null };
+      contratante.nome = (c.name?.trim() || c.display_name?.trim() || "").slice(0, 200);
+      contratante.telefone = (c.phone_number ?? "").slice(0, 40);
+      contratante.email = (c.email ?? "").slice(0, 200);
+    }
+  }
+  return { contratante, contratado, inicio: null, termino: null };
 }
 
 /**

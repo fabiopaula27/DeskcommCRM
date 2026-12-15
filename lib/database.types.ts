@@ -7381,6 +7381,11 @@ export type Database = {
           total_cents: number;
           ultima_falha_envio: string | null;
           updated_at: string;
+          contrato: Json | null;
+          parcelas: Json;
+          secoes: Json | null;
+          tipo_documento: string;
+          visual_slug: string;
           valid_until: string | null;
           versao: number;
           version_reason: string | null;
@@ -7425,6 +7430,11 @@ export type Database = {
           total_cents?: number;
           ultima_falha_envio?: string | null;
           updated_at?: string;
+          contrato?: Json | null;
+          parcelas?: Json;
+          secoes?: Json | null;
+          tipo_documento?: string;
+          visual_slug?: string;
           valid_until?: string | null;
           versao?: number;
           version_reason?: string | null;
@@ -7468,6 +7478,11 @@ export type Database = {
           total_cents?: number;
           ultima_falha_envio?: string | null;
           updated_at?: string;
+          contrato?: Json | null;
+          parcelas?: Json;
+          secoes?: Json | null;
+          tipo_documento?: string;
+          visual_slug?: string;
           valid_until?: string | null;
           versao?: number;
           version_reason?: string | null;
