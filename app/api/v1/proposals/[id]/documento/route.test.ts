@@ -160,6 +160,19 @@ describe("GET /api/v1/proposals/[id]/documento", () => {
     expect(body.data.variaveisFaltando).toEqual([]);
   });
 
+  it("?fonte=modelo devolve as seções do MODELO mesmo com seções livres e reescritas", async () => {
+    montarMundo({
+      templateSlug: "site_institucional",
+      briefingJson: { project: { name: "Site Catálogo" } },
+      secoes: [{ id: "x", titulo: "Livre", texto: "livre" }],
+      secoesEditadas: { resumo: "reescrita" },
+    });
+    const res = await GET(new Request("http://x?fonte=modelo") as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });
+    const body = await res.json();
+    expect(body.data.secoes).toHaveLength(1);
+    expect(body.data.secoes[0]).toMatchObject({ id: "resumo", title: "Resumo", body: "Projeto: Site Catálogo" });
+  });
+
   it("devolve modeloSlugSugerido quando a proposta tem sugestão pendente", async () => {
     montarMundo({ templateSlug: null, sugestao: "ecommerce" });
     const res = await GET(new Request("http://x") as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });

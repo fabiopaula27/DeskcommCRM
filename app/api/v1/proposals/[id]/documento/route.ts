@@ -97,7 +97,7 @@ function comoObjeto(valor: unknown): Record<string, unknown> {
   return valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
 }
 
-export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
+export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -124,6 +124,21 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
     prontidao: null as unknown,
     resumoComercial: null,
   };
+  // `?fonte=modelo`: as seções do MODELO da proposta (sem seções livres nem
+  // reescritas), só leitura — é de onde o painel tira o texto de uma seção
+  // adicionada com o mesmo título, mesmo depois que `secoes` deixou de ser nula.
+  if (new URL(req.url).searchParams.get("fonte") === "modelo") {
+    if (!proposta.template_slug) return ok({ secoes: [] }, { requestId });
+    const contatoDoModelo = await buscarContato(admin, authz.org.orgId, proposta.contact_id);
+    const doModelo = await montarDocumentoDaProposta(
+      admin,
+      authz.org.orgId,
+      { ...proposta, secoes: null, secoes_editadas: null },
+      contatoDoModelo,
+    );
+    return ok({ secoes: doModelo?.secoes ?? [] }, { requestId });
+  }
+
   if (!proposta.template_slug && lerSecoesLivres(proposta.secoes) === null) return ok(base, { requestId });
 
   const contato = await buscarContato(admin, authz.org.orgId, proposta.contact_id);

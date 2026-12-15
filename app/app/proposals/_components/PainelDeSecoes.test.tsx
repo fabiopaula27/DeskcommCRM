@@ -26,6 +26,7 @@ describe("PainelDeSecoes", () => {
         propostaId="p1"
         secoes={null}
         carregarSecoesAtuais={async () => DO_MODELO}
+        carregarSecoesDoModelo={async () => DO_MODELO}
         onAlterado={onAlterado}
       />,
     );
@@ -44,7 +45,7 @@ describe("PainelDeSecoes", () => {
       { id: "a", titulo: "A", texto: "" },
       { id: "b", titulo: "B", texto: "" },
     ];
-    render(<PainelDeSecoes propostaId="p1" secoes={atuais} carregarSecoesAtuais={async () => []} onAlterado={vi.fn()} />);
+    render(<PainelDeSecoes propostaId="p1" secoes={atuais} carregarSecoesAtuais={async () => []} carregarSecoesDoModelo={async () => []} onAlterado={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Subir B" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect((patch.mock.calls[0]![1] as { secoes: Array<{ id: string }> }).secoes.map((s) => s.id)).toEqual(["b", "a"]);
@@ -55,11 +56,63 @@ describe("PainelDeSecoes", () => {
       <PainelDeSecoes
         propostaId="p1"
         secoes={[{ id: "resumo", titulo: "Resumo da proposta", texto: "" }]}
-        carregarSecoesAtuais={async () => []}
+        carregarSecoesAtuais={async () => []} carregarSecoesDoModelo={async () => []}
         onAlterado={vi.fn()}
       />,
     );
     expect(screen.getByLabelText("Já no documento")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Remover Resumo da proposta" }).length).toBeGreaterThan(0);
+  });
+
+  it("remover e adicionar de novo traz o texto do modelo de volta (secoes já não nula)", async () => {
+    const modelo = [{ id: "m1", titulo: "Garantia e suporte", texto: "texto da garantia do modelo" }];
+    const { rerender } = render(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={[{ id: "garantia", titulo: "Garantia e suporte", texto: "editado" }]}
+        carregarSecoesAtuais={async () => []}
+        carregarSecoesDoModelo={async () => modelo}
+        onAlterado={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Remover Garantia e suporte" })[0]!);
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect((patch.mock.calls[0]![1] as { secoes: unknown[] }).secoes).toEqual([]);
+    rerender(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={[]}
+        carregarSecoesAtuais={async () => []}
+        carregarSecoesDoModelo={async () => modelo}
+        onAlterado={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Garantia e suporte/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect((patch.mock.calls[1]![1] as { secoes: unknown[] }).secoes).toEqual([
+      { id: "garantia", titulo: "Garantia e suporte", texto: "texto da garantia do modelo" },
+    ]);
+  });
+
+  it("título gravado e comparado é o original, não o traduzido", async () => {
+    vi.resetModules();
+    vi.doMock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => (chave === "OBSERVAÇÕES" ? "OBSERVACIONES" : chave) }));
+    const { PainelDeSecoes: Painel } = await import("./PainelDeSecoes");
+    vi.doMock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch } }));
+    render(
+      <Painel
+        propostaId="p1"
+        secoes={[]}
+        carregarSecoesAtuais={async () => []}
+        carregarSecoesDoModelo={async () => DO_MODELO}
+        onAlterado={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /OBSERVACIONES/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect((patch.mock.calls.at(-1)![1] as { secoes: unknown[] }).secoes).toEqual([
+      { id: "observacoes", titulo: "OBSERVAÇÕES", texto: "texto das observações do modelo" },
+    ]);
+    vi.doUnmock("@/hooks/i18n/useT");
   });
 });

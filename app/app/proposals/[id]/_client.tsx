@@ -311,10 +311,11 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
    * a linha em branco que ninguém preencheu é descartada (`linhasParaGravar`),
    * e a linha com preço e sem descrição é ACUSADA, com o número dela.
    */
-  async function salvar(): Promise<boolean> {
+  async function salvar(sobrescrever?: Partial<Proposta>): Promise<boolean> {
     if (!proposta) return false;
+    const rascunho = { ...proposta, ...sobrescrever };
     setErro(null);
-    const itens = linhasParaGravar(proposta.itens);
+    const itens = linhasParaGravar(rascunho.itens);
     const semDescricao = itens.findIndex((it) => it.descricao.trim().length === 0);
     if (semDescricao >= 0) {
       setErro(t("Preencha a descrição do item {n}.").replace("{n}", String(semDescricao + 1)));
@@ -325,22 +326,22 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       const res = await apiClient.patch<ApiSuccess<{ id: string; revision: number; total_cents: number }>>(
         `/api/v1/proposals/${id}`,
         {
-          revision: proposta.revision,
-          titulo: proposta.titulo,
-          condicoes: proposta.condicoes,
-          valid_until: proposta.valid_until,
-          prazo_dias_uteis: proposta.prazo_dias_uteis,
-          pagamento: proposta.pagamento,
-          tipo_documento: proposta.tipo_documento,
-          visual_slug: proposta.visual_slug,
-          parcelas: proposta.parcelas,
+          revision: rascunho.revision,
+          titulo: rascunho.titulo,
+          condicoes: rascunho.condicoes,
+          valid_until: rascunho.valid_until,
+          prazo_dias_uteis: rascunho.prazo_dias_uteis,
+          pagamento: rascunho.pagamento,
+          tipo_documento: rascunho.tipo_documento,
+          visual_slug: rascunho.visual_slug,
+          parcelas: rascunho.parcelas,
           // Contrato nulo não vai: o servidor preenche as partes na 1ª troca
           // para contrato. As seções são do painel (PATCH de /documento).
-          ...(proposta.contrato ? { contrato: proposta.contrato } : {}),
+          ...(rascunho.contrato ? { contrato: rascunho.contrato } : {}),
           itens,
         },
       );
-      if (proposta.tipo_documento === "contrato" && !proposta.contrato) {
+      if (rascunho.tipo_documento === "contrato" && !rascunho.contrato) {
         // As partes que o servidor congelou só existem lá: relê.
         const atual = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
         const dado = normalizar(atual.data);
@@ -351,7 +352,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       }
       // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
       // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
-      ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
+      ultimaGravacao.current = assinaturaDoRascunho({ ...rascunho, itens });
       setProposta((p) =>
         p && {
           ...p,
@@ -496,6 +497,14 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       .map((s) => ({ id: s.id, titulo: s.title.slice(0, 120), texto: s.body.slice(0, 20000) }));
   }
 
+  /** As seções do MODELO (ignora seções livres e reescritas): texto de seção adicionada. */
+  async function carregarSecoesDoModelo(): Promise<SecaoLivre[]> {
+    const res = await apiClient.get<ApiSuccess<{ secoes: Array<{ id: string; title: string; body: string }> }>>(
+      `/api/v1/proposals/${id}/documento?fonte=modelo`,
+    );
+    return (res.data.secoes ?? []).map((s) => ({ id: s.id, titulo: s.title, texto: s.body.slice(0, 20000) }));
+  }
+
   /**
    * Contrato com `secoes` nula: as seções atuais viram as cláusulas. O
    * snapshot é gravado ANTES de trocar o tipo, para o documento não mudar de
@@ -514,6 +523,9 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       }
     }
     setProposta((p) => p && { ...p, tipo_documento: tipo });
+    // Grava o tipo no mesmo fluxo: snapshot e tipo não divergem se a pessoa
+    // sair sem clicar em Salvar.
+    if (editavel) await salvar({ tipo_documento: tipo });
   }
 
   return (
@@ -588,6 +600,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             propostaId={id}
             secoes={proposta.secoes}
             carregarSecoesAtuais={carregarSecoesAtuais}
+            carregarSecoesDoModelo={carregarSecoesDoModelo}
             onAlterado={(novas) => {
               setProposta((p) => p && { ...p, secoes: novas });
               setVersaoDoDocumento((n) => n + 1);
@@ -914,7 +927,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       )}
       {editavel && (
-        <Button onClick={salvar} disabled={salvando} className="w-full">
+        <Button onClick={() => void salvar()} disabled={salvando} className="w-full">
           {salvando ? t("Salvando…") : t("Salvar")}
         </Button>
       )}

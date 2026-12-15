@@ -448,14 +448,23 @@ describe("ProposalEditorClient — tipo do documento e contrato", () => {
 
   it("escolher Contrato com secoes nula grava primeiro o snapshot das seções atuais", async () => {
     const secoesDoc = [{ id: "escopo", title: "Escopo", body: "corpo", faltantes: [] }];
+    let gravada: Record<string, unknown> = { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: "site_institucional", secoes: null };
     get.mockImplementation(async (url: string) =>
       url.includes("/settings/proposal-templates")
         ? { data: [] }
         : url.endsWith("/documento")
           ? { data: { modeloSlug: "site_institucional", modeloSlugSugerido: null, secoes: secoesDoc, variaveisFaltando: [], prontidao: null, resumoComercial: null } }
-          : { data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: "site_institucional", secoes: null } },
+          : { data: gravada },
     );
-    vi.mocked(apiClient.patch).mockResolvedValue({ data: {} });
+    // O servidor grava o tipo (e congela as partes) no PATCH da proposta.
+    vi.mocked(apiClient.patch).mockImplementation(async (url: string, corpo: unknown) => {
+      const c = corpo as Record<string, unknown>;
+      if (url === "/api/v1/proposals/p1" && c.tipo_documento === "contrato") {
+        gravada = { ...gravada, tipo_documento: "contrato", revision: 2, contrato: { contratante: { nome: "Cliente" } } };
+        return { data: { id: "p1", revision: 2, total_cents: 0 } };
+      }
+      return { data: {} };
+    });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     fireEvent.change(await screen.findByLabelText("Tipo do documento"), { target: { value: "contrato" } });
     await waitFor(() =>
@@ -464,5 +473,9 @@ describe("ProposalEditorClient — tipo do documento e contrato", () => {
       }),
     );
     expect(await screen.findByLabelText(/Contratante — Nome/)).toBeInTheDocument();
+    // o tipo é gravado no mesmo fluxo, depois do snapshot
+    expect(await screen.findByDisplayValue("Cliente")).toBeInTheDocument();
+    const chamadas = vi.mocked(apiClient.patch).mock.calls.map((c) => c[0]);
+    expect(chamadas.lastIndexOf("/api/v1/proposals/p1/documento")).toBeLessThan(chamadas.lastIndexOf("/api/v1/proposals/p1"));
   });
 });

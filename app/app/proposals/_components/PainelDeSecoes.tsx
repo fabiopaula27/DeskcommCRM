@@ -20,6 +20,11 @@ export interface PainelDeSecoesProps {
    * nova com o mesmo título.
    */
   carregarSecoesAtuais: () => Promise<SecaoLivre[]>;
+  /**
+   * As seções do MODELO da proposta, independentes de `secoes`: fonte do texto
+   * de TODA seção adicionada do catálogo (mesmo título), não só da primeira.
+   */
+  carregarSecoesDoModelo: () => Promise<SecaoLivre[]>;
   desabilitado?: boolean;
   onAlterado: (secoes: SecaoLivre[]) => void;
 }
@@ -37,7 +42,7 @@ const mesmoTitulo = (a: string, b: string) => a.trim().toLocaleLowerCase("pt-BR"
  * snapshot do que a pessoa está vendo — sem isso o documento trocaria de
  * conteúdo debaixo dela.
  */
-export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, desabilitado = false, onAlterado }: PainelDeSecoesProps) {
+export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carregarSecoesDoModelo, desabilitado = false, onAlterado }: PainelDeSecoesProps) {
   const t = useT();
   const [ocupado, setOcupado] = useState(false);
   const [tituloPersonalizado, setTituloPersonalizado] = useState("");
@@ -48,16 +53,19 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, desab
     await apiClient.patch(`/api/v1/proposals/${propostaId}/documento`, { secoes: lista });
   }
 
-  async function aplicar(acao: (base: SecaoLivre[], doModelo: SecaoLivre[]) => SecaoLivre[]) {
+  async function aplicar(
+    acao: (base: SecaoLivre[], doModelo: SecaoLivre[]) => SecaoLivre[],
+    precisaDoModelo = false,
+  ) {
     setOcupado(true);
     try {
       let base = secoes;
-      let doModelo: SecaoLivre[] = [];
       if (base === null) {
-        doModelo = await carregarSecoesAtuais();
-        base = doModelo.slice(0, MAX_SECOES);
+        base = (await carregarSecoesAtuais()).slice(0, MAX_SECOES);
         await gravar(base);
       }
+      // Sem o modelo (rota falhou, proposta sem modelo), a seção nasce vazia.
+      const doModelo = precisaDoModelo ? await carregarSecoesDoModelo().catch(() => []) : [];
       const nova = acao(base, doModelo);
       await gravar(nova);
       onAlterado(nova);
@@ -73,7 +81,7 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, desab
       if (base.some((s) => s.id === id) || base.length >= MAX_SECOES) return base;
       const texto = doModelo.find((s) => mesmoTitulo(s.titulo, titulo))?.texto ?? "";
       return [...base, { id, titulo, texto }];
-    });
+    }, true);
   }
 
   function adicionarPersonalizada() {
@@ -179,7 +187,7 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, desab
                     variant="ghost"
                     className="h-auto flex-1 justify-start px-1 py-1"
                     disabled={travado}
-                    onClick={() => adicionarPadrao(p.id, t(p.titulo))}
+                    onClick={() => adicionarPadrao(p.id, p.titulo)}
                   >
                     <Plus className="mr-1 h-4 w-4" />
                     {t(p.titulo)}
