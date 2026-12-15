@@ -155,4 +155,41 @@ describe("montarPdfDaProposta", () => {
     if (!comOpcao.ok) expect(comOpcao.motivo).toContain("modelo da proposta");
     expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
   });
+  it("repassa ao PDF tipo, visual, parcelas e contrato (com cidade e data)", async () => {
+    const contrato = {
+      contratante: { nome: "Maria", documento: "123", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
+      contratado: { nome: "Loja X", documento: "", endereco: "", cidade_uf: "Recife/PE", cep: "", telefone: "", email: "" },
+      inicio: "2026-01-02",
+      termino: null,
+    };
+    const resultado = await montarPdfDaProposta(
+      montarAdmin() as never,
+      ORG_ID,
+      {
+        ...propostaBase("site"),
+        tipo_documento: "contrato",
+        visual_slug: "moderno",
+        parcelas: [{ vencimento: "2026-02-02", valor_cents: 350000, forma: "pix", observacao: null }, { lixo: true }],
+        contrato,
+      },
+      { numero: 18, ano: 2026, t: (texto: string) => texto },
+    );
+    expect(resultado.ok).toBe(true);
+    const input = mocks.renderDocumentoPdf.mock.calls[0][0];
+    expect(input.tipoDocumento).toBe("contrato");
+    expect(input.visual).toBe("moderno");
+    expect(input.parcelas).toHaveLength(1);
+    expect(input.contrato.contratante.nome).toBe("Maria");
+    expect(input.cidadeData).toMatch(/^Recife\/PE, \d{1,2} de [a-zç]+ de \d{4}$/);
+  });
+
+  it("proposta antiga (sem as colunas novas): padrao, proposta, sem parcelas, sem contrato", async () => {
+    await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1,
+      ano: 2026,
+      t: (texto: string) => texto,
+    });
+    const input = mocks.renderDocumentoPdf.mock.calls[0][0];
+    expect(input).toMatchObject({ tipoDocumento: "proposta", visual: "padrao", parcelas: [], contrato: null, cidadeData: null });
+  });
 });

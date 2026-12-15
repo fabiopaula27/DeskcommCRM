@@ -21,6 +21,8 @@ import {
   type PropostaParaDocumento,
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
+import { dataIsoNoFuso } from "./data-no-fuso";
+import { lerContrato, lerParcelas, lerTipoDocumento, lerVisual, type DadosDoContrato } from "./estrutura";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
@@ -30,6 +32,24 @@ export interface PropostaParaPdf extends PropostaParaDocumento {
   titulo: string;
   versao: number;
   condicoes: string | null;
+  /** Colunas da migration 9125 — opcionais: o leitor tolerante cobre ausência e lixo. */
+  tipo_documento?: unknown;
+  visual_slug?: unknown;
+  parcelas?: unknown;
+  contrato?: unknown;
+}
+
+const MESES = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+/** "Cidade/UF, 15 de dezembro de 2026" — a cidade do Contratado, senão a do Contratante. */
+export function cidadeEDataDoContrato(contrato: DadosDoContrato, hojeIso: string): string {
+  const [ano, mes, dia] = hojeIso.split("-").map(Number) as [number, number, number];
+  const data = `${dia} de ${MESES[mes - 1]} de ${ano}`;
+  const cidade = contrato.contratado.cidade_uf.trim() || contrato.contratante.cidade_uf.trim();
+  return cidade ? `${cidade}, ${data}` : data;
 }
 
 export interface OpcoesDoPdfDaProposta {
@@ -161,6 +181,11 @@ export async function montarPdfDaProposta(
     imagemUrl: it.product_id ? (imagensPorProduto.get(it.product_id) ?? null) : null,
   }));
 
+  const tipoDocumento = lerTipoDocumento(proposta.tipo_documento);
+  const contrato = tipoDocumento === "contrato" ? lerContrato(proposta.contrato) : null;
+  // O fuso de Brasília é o do produto; a data é a da emissão do arquivo.
+  const cidadeData = contrato ? cidadeEDataDoContrato(contrato, dataIsoNoFuso(new Date(), "America/Sao_Paulo")) : null;
+
   const buffer = await renderDocumentoPdf({
     titulo: proposta.titulo,
     numero: opcoes.numero,
@@ -174,6 +199,11 @@ export async function montarPdfDaProposta(
     validUntil: proposta.valid_until,
     condicoes: proposta.condicoes,
     marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
+    tipoDocumento,
+    visual: lerVisual(proposta.visual_slug),
+    parcelas: lerParcelas(proposta.parcelas),
+    contrato,
+    cidadeData,
     ...(opcoes.previa ? { previa: true } : {}),
   });
   return { ok: true, buffer };

@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
 
+import type { DadosDoContrato, VisualSlug } from "../estrutura";
+import { VISUAIS_PDF } from "./visuais";
 import { blocosDoDocumento, renderDocumentoPdf, type DocumentoPdfInput } from "./pdf-do-documento";
 
 const secao = (id: string) => ({ id, title: id, body: `corpo ${id}`, faltantes: [] });
@@ -78,5 +80,94 @@ describe("renderDocumentoPdf", () => {
     const texto = await extractPdfText(buf);
     expect(texto).not.toContain("Prévia — sem número");
     expect(texto).not.toContain("Proposta 0000");
+  });
+});
+
+// Task 4 (spec de 15/12): registro de visuais, parcelas e contrato.
+
+const SLUGS: VisualSlug[] = ["padrao", "classico", "moderno", "corporativo", "elegante", "contrato_verde"];
+
+const parte = (nome: string) => ({
+  nome,
+  documento: "12.345.678/0001-90",
+  endereco: "Rua A, 1",
+  cidade_uf: "São Paulo/SP",
+  cep: "01000-000",
+  telefone: "11 99999-0000",
+  email: "x@y.com",
+});
+const CONTRATO: DadosDoContrato = {
+  contratante: parte("Cliente SA"),
+  contratado: parte("Fornecedor LTDA"),
+  inicio: "2026-01-02",
+  termino: "2026-12-31",
+};
+const PARCELAS = [
+  { vencimento: "2026-01-02", valor_cents: 175000, forma: "boleto" as const, observacao: "Entrada" },
+  { vencimento: "2026-02-02", valor_cents: 175000, forma: "pix" as const, observacao: null },
+];
+
+describe("visuais do PDF", () => {
+  it("o registro tem exatamente os 6 slugs", () => {
+    expect(Object.keys(VISUAIS_PDF).sort()).toEqual([...SLUGS].sort());
+  });
+
+  for (const visual of SLUGS) {
+    it(`${visual}: gera um %PDF, com parcelas e como contrato`, async () => {
+      const proposta = await renderDocumentoPdf({ ...BASE, visual, parcelas: PARCELAS });
+      expect(proposta.subarray(0, 4).toString()).toBe("%PDF");
+      const contrato = await renderDocumentoPdf({
+        ...BASE,
+        visual,
+        tipoDocumento: "contrato",
+        contrato: CONTRATO,
+        cidadeData: "São Paulo/SP, 15 de dezembro de 2026",
+        marca: { app_name: "Acme", accent_hex: "#ff0000", logoUrl: null },
+      });
+      expect(contrato.subarray(0, 4).toString()).toBe("%PDF");
+    });
+  }
+
+  it("com 2 parcelas aparece DADOS DO PAGAMENTO e o vencimento DD/MM/AAAA", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "moderno", parcelas: PARCELAS }));
+    expect(texto).toContain("DADOS DO PAGAMENTO");
+    expect(texto).toContain("02/02/2026");
+    expect(texto).toContain("Boleto Bancário");
+  });
+
+  it("padrao também mostra as parcelas quando existem", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, parcelas: PARCELAS }));
+    expect(texto).toContain("DADOS DO PAGAMENTO");
+  });
+
+  it("contrato nº 18: título, partes e cláusulas numeradas", async () => {
+    const texto = await extractPdfText(
+      await renderDocumentoPdf({
+        ...BASE,
+        numero: 18,
+        visual: "contrato_verde",
+        tipoDocumento: "contrato",
+        contrato: CONTRATO,
+        cidadeData: "São Paulo/SP, 15 de dezembro de 2026",
+      }),
+    );
+    expect(texto).toContain("CONTRATO Nº 18");
+    expect(texto).toContain("CONTRATANTE");
+    expect(texto).toContain("CONTRATADO");
+    expect(texto).toContain("1. ");
+    expect(texto).toContain("Cliente SA");
+  });
+
+  it("proposta num visual novo tem o título PROPOSTA COMERCIAL", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "corporativo" }));
+    expect(texto).toContain("PROPOSTA COMERCIAL");
+  });
+
+  it("visual desconhecido cai no padrao", async () => {
+    const texto = await extractPdfText(
+      await renderDocumentoPdf({ ...BASE, visual: "inexistente" as VisualSlug }),
+    );
+    expect(texto).toContain("Proposta 0012/2026");
+    expect(texto).not.toContain("PROPOSTA COMERCIAL");
   });
 });
