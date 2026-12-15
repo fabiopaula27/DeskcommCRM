@@ -84,6 +84,11 @@ export interface DocumentoCanvasProps {
    * continuar mostrando a proposta como se não tivesse.
    */
   onModeloConfirmado?: (slug: string) => void;
+  /**
+   * A proposta usa seções livres (`secoes` não nula): o documento existe sem
+   * modelo, e o seletor de modelo não pode tomar o lugar dele.
+   */
+  usaSecoesLivres?: boolean;
 }
 
 const DICA_POR_ONDE: Record<Exclude<Onde, "briefing">, string> = {
@@ -141,9 +146,11 @@ function EditorDeSecao({
   ocupado,
   onSalvar,
   onRestaurar,
+  podeRestaurar,
   t,
 }: {
   secao: SecaoDocumento;
+  podeRestaurar: boolean;
   ocupado: boolean;
   onSalvar: (texto: string) => void;
   onRestaurar: () => void;
@@ -167,7 +174,7 @@ function EditorDeSecao({
         <Button size="sm" disabled={ocupado || !mudou || texto.trim().length === 0} onClick={() => onSalvar(texto.trim())}>
           {t("Salvar seção")}
         </Button>
-        {secao.editada ? (
+        {secao.editada && podeRestaurar ? (
           <Button size="sm" variant="outline" disabled={ocupado} onClick={onRestaurar}>
             {t("Voltar ao texto do modelo")}
           </Button>
@@ -177,7 +184,7 @@ function EditorDeSecao({
   );
 }
 
-export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = false, versao = 0, onModeloConfirmado }: DocumentoCanvasProps) {
+export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = false, versao = 0, onModeloConfirmado, usaSecoesLivres = false }: DocumentoCanvasProps) {
   const t = useT();
   const [doc, setDoc] = useState<Documento | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -270,7 +277,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
   const totalDePendencias = camposFaltando.length > 0 ? camposFaltando.length : (doc.variaveisFaltando ?? []).length;
   const editavel = podeRevisar && emRascunho;
 
-  if (!doc.modeloSlug) {
+  if (!doc.modeloSlug && !usaSecoesLivres) {
     const rotuloSugerido = doc.modeloSlugSugerido ? opcoesDeModelo.find(([s]) => s === doc.modeloSlugSugerido)?.[1] : null;
     return (
       <div className="rounded-lg border border-dashed p-4 text-sm text-gray-600 space-y-3">
@@ -324,7 +331,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
 
   return (
     <div className="rounded-lg border p-4 space-y-4">
-      {editavel && (
+      {editavel && doc.modeloSlug && (
         <div className="flex items-center gap-2 text-sm">
           <span>{t("Modelo do documento")}</span>
           <select
@@ -386,6 +393,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
               key={`${s.id}:${s.body}`}
               secao={s}
               ocupado={ocupado}
+              podeRestaurar={!usaSecoesLivres}
               t={t}
               onSalvar={(texto) =>
                 executar(() => apiClient.patch(`/api/v1/proposals/${propostaId}/documento`, { secaoId: s.id, texto }))

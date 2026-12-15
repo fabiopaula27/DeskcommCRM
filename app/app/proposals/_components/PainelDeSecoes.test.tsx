@@ -1,0 +1,65 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PainelDeSecoes } from "./PainelDeSecoes";
+
+const patch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch } }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
+vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+
+const DO_MODELO = [
+  { id: "escopo", titulo: "Escopo", texto: "texto do escopo" },
+  { id: "obs", titulo: "OBSERVAÇÕES", texto: "texto das observações do modelo" },
+];
+
+beforeEach(() => {
+  patch.mockReset();
+  patch.mockResolvedValue({ data: {} });
+});
+
+describe("PainelDeSecoes", () => {
+  it("com secoes nula, clicar OBSERVAÇÕES manda o snapshot e depois a lista com observacoes no fim", async () => {
+    const onAlterado = vi.fn();
+    render(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={null}
+        carregarSecoesAtuais={async () => DO_MODELO}
+        onAlterado={onAlterado}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /OBSERVAÇÕES/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(patch.mock.calls[0]).toEqual(["/api/v1/proposals/p1/documento", { secoes: DO_MODELO }]);
+    const final = (patch.mock.calls[1]![1] as { secoes: Array<{ id: string; texto: string }> }).secoes;
+    expect(final.map((s) => s.id)).toEqual(["escopo", "obs", "observacoes"]);
+    // texto vem da seção do modelo de mesmo título
+    expect(final.at(-1)!.texto).toBe("texto das observações do modelo");
+    expect(onAlterado).toHaveBeenCalledWith(final);
+  });
+
+  it("↑ troca a ordem", async () => {
+    const atuais = [
+      { id: "a", titulo: "A", texto: "" },
+      { id: "b", titulo: "B", texto: "" },
+    ];
+    render(<PainelDeSecoes propostaId="p1" secoes={atuais} carregarSecoesAtuais={async () => []} onAlterado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Subir B" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect((patch.mock.calls[0]![1] as { secoes: Array<{ id: string }> }).secoes.map((s) => s.id)).toEqual(["b", "a"]);
+  });
+
+  it("item já presente aparece marcado com o botão remover", () => {
+    render(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={[{ id: "resumo", titulo: "Resumo da proposta", texto: "" }]}
+        carregarSecoesAtuais={async () => []}
+        onAlterado={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Já no documento")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Remover Resumo da proposta" }).length).toBeGreaterThan(0);
+  });
+});

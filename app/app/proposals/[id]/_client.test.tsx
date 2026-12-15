@@ -413,3 +413,56 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+describe("ProposalEditorClient — tipo do documento e contrato", () => {
+  it("escolher Contrato mostra os campos de Contratante, e Proposta os esconde", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: "site_institucional", secoes: [] },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const tipo = await screen.findByLabelText("Tipo do documento");
+    expect(screen.queryByLabelText(/Contratante — Nome/)).not.toBeInTheDocument();
+    fireEvent.change(tipo, { target: { value: "contrato" } });
+    expect(await screen.findByLabelText(/Contratante — Nome/)).toBeInTheDocument();
+    fireEvent.change(tipo, { target: { value: "proposta" } });
+    await waitFor(() => expect(screen.queryByLabelText(/Contratante — Nome/)).not.toBeInTheDocument());
+  });
+
+  it("com contrato incompleto, Enviar fica desabilitado com o motivo", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        template_slug: "site_institucional",
+        tipo_documento: "contrato",
+        contrato: { contratante: { nome: "Cliente" }, contratado: { nome: "Nós" } },
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    expect(await screen.findByText("Preencha nome e CNPJ/CPF do contratante e o nome do contratado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enviar ao cliente" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Contratante — CNPJ\/CPF/), { target: { value: "12.345.678/0001-90" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviar ao cliente" })).toBeEnabled());
+  });
+
+  it("escolher Contrato com secoes nula grava primeiro o snapshot das seções atuais", async () => {
+    const secoesDoc = [{ id: "escopo", title: "Escopo", body: "corpo", faltantes: [] }];
+    get.mockImplementation(async (url: string) =>
+      url.includes("/settings/proposal-templates")
+        ? { data: [] }
+        : url.endsWith("/documento")
+          ? { data: { modeloSlug: "site_institucional", modeloSlugSugerido: null, secoes: secoesDoc, variaveisFaltando: [], prontidao: null, resumoComercial: null } }
+          : { data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: "site_institucional", secoes: null } },
+    );
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: {} });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    fireEvent.change(await screen.findByLabelText("Tipo do documento"), { target: { value: "contrato" } });
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith("/api/v1/proposals/p1/documento", {
+        secoes: [{ id: "escopo", titulo: "Escopo", texto: "corpo" }],
+      }),
+    );
+    expect(await screen.findByLabelText(/Contratante — Nome/)).toBeInTheDocument();
+  });
+});

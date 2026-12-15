@@ -30,6 +30,8 @@ import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import type { Parcela } from "@/lib/propostas/estrutura";
+import { ParcelamentoEditor } from "../_components/ParcelamentoEditor";
 
 export interface LeadOption {
   id: string;
@@ -80,6 +82,7 @@ export function NewProposalClient({
   const [titulo, setTitulo] = useState("");
   const [validUntil, setValidUntil] = useState(dataValidadePadrao);
   const [condicoes, setCondicoes] = useState("");
+  const [parcelas, setParcelas] = useState<Parcela[]>([]);
   const [criando, setCriando] = useState(false);
 
   // Filtro de leads para facilitar busca caso haja muitos negócios
@@ -127,6 +130,7 @@ export function NewProposalClient({
         valid_until: validUntil || undefined,
         condicoes: condicoes.trim() || undefined,
         itens: [],
+        ...(parcelas.length > 0 ? { parcelas } : {}),
       });
 
       // Redireciona para o editor da proposta recém-criada
@@ -274,6 +278,16 @@ export function NewProposalClient({
                 disabled={criando}
               />
             </div>
+
+            {/* Parcelamento: o total ainda não existe aqui (os itens entram no
+                editor), então o aviso de soma diferente só aparece lá. */}
+            <ParcelamentoEditor
+              totalCents={0}
+              parcelas={parcelas}
+              onChange={setParcelas}
+              desabilitado={criando}
+              avisarDiferenca={false}
+            />
           </CardContent>
 
           <CardFooter className="flex items-center justify-between border-t p-6">

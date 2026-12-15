@@ -9,7 +9,25 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { formatCents } from "@/lib/money";
+import {
+  VISUAIS,
+  lerContrato,
+  lerParcelas,
+  lerSecoesLivres,
+  lerTipoDocumento,
+  lerVisual,
+  parteVazia,
+  type DadosDoContrato,
+  type Parcela,
+  type SecaoLivre,
+  type TipoDocumento,
+  type VisualSlug,
+} from "@/lib/propostas/estrutura";
+import { MOTIVO_CONTRATO_INCOMPLETO, contratoEstaCompleto } from "@/lib/propostas/prontidao-da-proposta";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
+import { DadosDoContratoForm } from "../_components/DadosDoContratoForm";
+import { PainelDeSecoes } from "../_components/PainelDeSecoes";
+import { ParcelamentoEditor } from "../_components/ParcelamentoEditor";
 import { AssistantPanel } from "./_components/AssistantPanel";
 import { DocumentoCanvas } from "./_components/DocumentoCanvas";
 
@@ -40,7 +58,28 @@ interface Proposta {
   ultima_falha_envio: string | null;
   /** C1 — modelo CONFIRMADO. Nulo/vazio: a rota de envio recusa com 422. */
   template_slug: string | null;
+  tipo_documento: TipoDocumento;
+  visual_slug: VisualSlug;
+  parcelas: Parcela[];
+  /** `null` = usa as seções do modelo. */
+  secoes: SecaoLivre[] | null;
+  contrato: DadosDoContrato | null;
 }
+
+/** O GET devolve jsonb cru; a tela só trabalha com a forma lida pelos leitores tolerantes. */
+function normalizar(d: Proposta): Proposta {
+  const bruto = d as unknown as Record<string, unknown>;
+  return {
+    ...d,
+    tipo_documento: lerTipoDocumento(bruto.tipo_documento),
+    visual_slug: lerVisual(bruto.visual_slug),
+    parcelas: lerParcelas(bruto.parcelas),
+    secoes: lerSecoesLivres(bruto.secoes),
+    contrato: lerContrato(bruto.contrato),
+  };
+}
+
+const CONTRATO_VAZIO: DadosDoContrato = { contratante: parteVazia(), contratado: parteVazia(), inicio: null, termino: null };
 
 interface Produto {
   id: string;
@@ -68,6 +107,10 @@ function assinaturaDoRascunho(p: Proposta): string {
     valid_until: p.valid_until,
     prazo_dias_uteis: p.prazo_dias_uteis,
     pagamento: p.pagamento,
+    tipo_documento: p.tipo_documento,
+    visual_slug: p.visual_slug,
+    parcelas: p.parcelas,
+    contrato: p.contrato,
     itens: p.itens.map((it) => [
       it.product_id,
       it.descricao,
@@ -159,8 +202,9 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       .get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
-        ultimaGravacao.current = assinaturaDoRascunho(res.data);
-        setProposta(res.data);
+        const dado = normalizar(res.data);
+        ultimaGravacao.current = assinaturaDoRascunho(dado);
+        setProposta(dado);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -287,9 +331,24 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           valid_until: proposta.valid_until,
           prazo_dias_uteis: proposta.prazo_dias_uteis,
           pagamento: proposta.pagamento,
+          tipo_documento: proposta.tipo_documento,
+          visual_slug: proposta.visual_slug,
+          parcelas: proposta.parcelas,
+          // Contrato nulo não vai: o servidor preenche as partes na 1ª troca
+          // para contrato. As seções são do painel (PATCH de /documento).
+          ...(proposta.contrato ? { contrato: proposta.contrato } : {}),
           itens,
         },
       );
+      if (proposta.tipo_documento === "contrato" && !proposta.contrato) {
+        // As partes que o servidor congelou só existem lá: relê.
+        const atual = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
+        const dado = normalizar(atual.data);
+        ultimaGravacao.current = assinaturaDoRascunho(dado);
+        setProposta(dado);
+        setVersaoDoDocumento((n) => n + 1);
+        return true;
+      }
       // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
       // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
       ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
@@ -371,8 +430,9 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         {},
       );
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
-      ultimaGravacao.current = assinaturaDoRascunho(res.data);
-      setProposta(res.data);
+      const dado = normalizar(res.data);
+      ultimaGravacao.current = assinaturaDoRascunho(dado);
+      setProposta(dado);
     } catch (e) {
       setErro(t("Não foi possível enviar. Confira se você tem papel de gestor."));
       showApiError(e);
@@ -413,14 +473,48 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
     try {
       await apiClient.post(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
-      ultimaGravacao.current = assinaturaDoRascunho(res.data);
-      setProposta(res.data);
+      const dado = normalizar(res.data);
+      ultimaGravacao.current = assinaturaDoRascunho(dado);
+      setProposta(dado);
     } catch (e) {
       showApiError(e);
     }
   }
 
   const editavel = podeEditar && proposta.status === "rascunho";
+  const contratoOk = contratoEstaCompleto(proposta.tipo_documento, proposta.contrato);
+  const temDocumento = Boolean(proposta.template_slug) || proposta.secoes !== null;
+
+  /** As seções que o documento mostra agora, no formato de seção livre. */
+  async function carregarSecoesAtuais(): Promise<SecaoLivre[]> {
+    const res = await apiClient.get<ApiSuccess<{ secoes: Array<{ id: string; title: string; body: string }> }>>(
+      `/api/v1/proposals/${id}/documento`,
+    );
+    const vistos = new Set<string>();
+    return (res.data.secoes ?? [])
+      .filter((s) => (vistos.has(s.id) ? false : (vistos.add(s.id), true)))
+      .map((s) => ({ id: s.id, titulo: s.title.slice(0, 120), texto: s.body.slice(0, 20000) }));
+  }
+
+  /**
+   * Contrato com `secoes` nula: as seções atuais viram as cláusulas. O
+   * snapshot é gravado ANTES de trocar o tipo, para o documento não mudar de
+   * conteúdo debaixo da pessoa.
+   */
+  async function trocarTipo(tipo: TipoDocumento) {
+    if (tipo === "contrato" && proposta?.secoes === null && temDocumento) {
+      try {
+        const atuais = await carregarSecoesAtuais();
+        await apiClient.patch(`/api/v1/proposals/${id}/documento`, { secoes: atuais });
+        setProposta((p) => p && { ...p, secoes: atuais });
+        setVersaoDoDocumento((n) => n + 1);
+      } catch (e) {
+        showApiError(e);
+        return;
+      }
+    }
+    setProposta((p) => p && { ...p, tipo_documento: tipo });
+  }
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 p-6">
@@ -440,13 +534,67 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       )}
 
-      <DocumentoCanvas
-        propostaId={id}
-        podeRevisar={podeRevisar}
-        emRascunho={proposta.status === "rascunho"}
-        versao={versaoDoDocumento}
-        onModeloConfirmado={(slug) => setProposta((p) => p && { ...p, template_slug: slug })}
-      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <label htmlFor="tipo-documento" className="block text-sm font-medium">{t("Tipo do documento")}</label>
+          <select
+            id="tipo-documento"
+            className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+            value={proposta.tipo_documento}
+            disabled={!editavel}
+            onChange={(e) => void trocarTipo(e.target.value as TipoDocumento)}
+          >
+            <option value="proposta">{t("Proposta")}</option>
+            <option value="contrato">{t("Contrato")}</option>
+          </select>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="visual-pdf" className="block text-sm font-medium">{t("Visual do PDF")}</label>
+          <select
+            id="visual-pdf"
+            className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+            value={proposta.visual_slug}
+            disabled={!editavel}
+            onChange={(e) => setProposta((p) => p && { ...p, visual_slug: e.target.value as VisualSlug })}
+          >
+            {VISUAIS.map((v) => (
+              <option key={v.slug} value={v.slug}>
+                {t(v.nome)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {proposta.tipo_documento === "contrato" && (
+        <DadosDoContratoForm
+          contrato={proposta.contrato ?? CONTRATO_VAZIO}
+          desabilitado={!editavel}
+          onChange={(c) => setProposta((p) => p && { ...p, contrato: c })}
+        />
+      )}
+
+      <div className={editavel ? "grid gap-4 lg:grid-cols-[1fr_18rem]" : undefined}>
+        <DocumentoCanvas
+          propostaId={id}
+          podeRevisar={podeRevisar}
+          emRascunho={proposta.status === "rascunho"}
+          versao={versaoDoDocumento}
+          usaSecoesLivres={proposta.secoes !== null}
+          onModeloConfirmado={(slug) => setProposta((p) => p && { ...p, template_slug: slug })}
+        />
+        {editavel && (
+          <PainelDeSecoes
+            propostaId={id}
+            secoes={proposta.secoes}
+            carregarSecoesAtuais={carregarSecoesAtuais}
+            onAlterado={(novas) => {
+              setProposta((p) => p && { ...p, secoes: novas });
+              setVersaoDoDocumento((n) => n + 1);
+            }}
+          />
+        )}
+      </div>
 
       <div className="space-y-2">
         <label className="block text-sm font-medium">{t("Condições")}</label>
@@ -501,6 +649,17 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             placeholder={t("Ex: 50% no aceite e 50% na entrega")}
           />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <span className="block text-sm font-medium">{t("Parcelamento")}</span>
+        <ParcelamentoEditor
+          totalCents={total}
+          moeda={proposta.moeda}
+          parcelas={proposta.parcelas}
+          desabilitado={!editavel}
+          onChange={(parcelas) => setProposta((p) => p && { ...p, parcelas })}
+        />
       </div>
 
       {editavel && itensComDrift.length > 0 && !driftIgnorado && (
@@ -639,8 +798,9 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`).then((res) => {
               // O assistente grava no servidor: o que voltou É o que está
               // gravado, e `sujo` precisa saber disso.
-              ultimaGravacao.current = assinaturaDoRascunho(res.data);
-              setProposta(res.data);
+              const dado = normalizar(res.data);
+              ultimaGravacao.current = assinaturaDoRascunho(dado);
+              setProposta(dado);
             });
           }}
         />
@@ -701,12 +861,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       {/* C1 — o envio exige modelo confirmado: o botão desliga com o motivo
           escrito ao lado, em vez de devolver 422 depois de a pessoa ter
           preenchido a proposta inteira. */}
-      {proposta.status === "rascunho" && !proposta.template_slug && (
+      {proposta.status === "rascunho" && !temDocumento && (
         <p className="text-sm text-warning-fg">{t("Escolha e confirme o modelo da proposta antes de enviar.")}</p>
+      )}
+      {proposta.status === "rascunho" && !contratoOk && (
+        <p className="text-sm text-warning-fg">{t(MOTIVO_CONTRATO_INCOMPLETO)}</p>
       )}
       {proposta.status === "rascunho" && (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={enviar} disabled={salvando || !proposta.template_slug} className="flex-1">
+          <Button onClick={enviar} disabled={salvando || !temDocumento || !contratoOk} className="flex-1">
             {t("Enviar ao cliente")}
           </Button>
           <Button onClick={descartar} disabled={salvando} variant="outline">
