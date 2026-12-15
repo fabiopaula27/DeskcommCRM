@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { resumirHome, type LeadDaHome } from "@/lib/home/resumo";
+import { nomeDaSaudacao } from "@/lib/home/saudacao";
 import { createClient } from "@/lib/supabase/server";
 
 import { PainelDaHome } from "./_components/PainelDaHome";
@@ -36,7 +37,7 @@ export default async function HomePage() {
   return (
     <PainelDaHome
       resumo={resumirHome(leads, new Date(), fuso)}
-      nomeEmpresa={org.name}
+      nomeDaPessoa={nomeDaSaudacao(user)}
       moeda={org.currency || "BRL"}
       fuso={fuso}
       escopo={daEmpresa ? "empresa" : "meus"}

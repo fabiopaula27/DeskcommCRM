@@ -57,14 +57,14 @@ function rotuloDoDia(chave: string): string {
 
 export function PainelDaHome({
   resumo,
-  nomeEmpresa,
+  nomeDaPessoa,
   moeda,
   fuso,
   escopo,
   parcial,
 }: {
   resumo: ResumoDaHome;
-  nomeEmpresa: string;
+  nomeDaPessoa: string;
   moeda: string;
   fuso: string;
   escopo: "empresa" | "meus";
@@ -110,7 +110,7 @@ export function PainelDaHome({
             <CalendarBlank size={14} aria-hidden /> {hoje}
           </p>
           <h1 className="mt-1 truncate text-3xl font-semibold tracking-tight text-text md:text-4xl">
-            {t("Olá")}, {nomeEmpresa}
+            {t("Olá")}, {nomeDaPessoa}
           </h1>
           <p className="mt-1 text-sm text-text-muted">
             {escopo === "meus"
