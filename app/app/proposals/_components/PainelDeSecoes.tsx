@@ -42,6 +42,12 @@ const mesmoTitulo = (a: string, b: string) => a.trim().toLocaleLowerCase("pt-BR"
  * snapshot do que a pessoa está vendo — sem isso o documento trocaria de
  * conteúdo debaixo dela.
  */
+/** A Aprovação dos modelos antigos tem id `approval`; a do painel, `aprovacao`. São a mesma seção. */
+const IDS_EQUIVALENTES: Record<string, string> = { approval: "aprovacao" };
+function mesmaSecao(a: string, b: string): boolean {
+  return (IDS_EQUIVALENTES[a] ?? a) === (IDS_EQUIVALENTES[b] ?? b);
+}
+
 export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carregarSecoesDoModelo, desabilitado = false, onAlterado }: PainelDeSecoesProps) {
   const t = useT();
   const [ocupado, setOcupado] = useState(false);
@@ -78,7 +84,7 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carre
 
   function adicionarPadrao(id: string, titulo: string, textoPadrao?: string) {
     void aplicar((base, doModelo) => {
-      if (base.some((s) => s.id === id) || base.length >= MAX_SECOES) return base;
+      if (base.some((s) => mesmaSecao(s.id, id)) || base.length >= MAX_SECOES) return base;
       const texto = doModelo.find((s) => mesmoTitulo(s.titulo, titulo))?.texto ?? textoPadrao ?? "";
       return [...base, { id, titulo, texto }];
     }, true);
@@ -160,7 +166,7 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carre
         <h4 className="mb-2 font-medium">{t("Adicionar seção")}</h4>
         <ul className="space-y-1">
           {SECOES_PADRAO.map((p) => {
-            const presente = atuais.some((s) => s.id === p.id);
+            const presente = atuais.some((s) => mesmaSecao(s.id, p.id));
             return (
               <li key={p.id} className="flex items-center gap-1">
                 {presente ? (

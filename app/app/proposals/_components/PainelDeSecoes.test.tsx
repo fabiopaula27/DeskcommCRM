@@ -141,4 +141,21 @@ describe("PainelDeSecoes", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect((patch.mock.calls[0]![1] as { secoes: Array<{ texto: string }> }).secoes[0]!.texto).toBe("texto do modelo");
   });
+
+  it("não duplica Aprovação quando a lista já tem a seção antiga approval", async () => {
+    render(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={[{ id: "approval", titulo: "Aprovação", texto: "antigo" }]}
+        carregarSecoesAtuais={async () => []}
+        carregarSecoesDoModelo={async () => []}
+        onAlterado={vi.fn()}
+      />,
+    );
+    const botoes = screen.queryAllByRole("button", { name: /^Aprovação/ });
+    for (const b of botoes) fireEvent.click(b);
+    await new Promise((r) => setTimeout(r, 50));
+    const chamadas = patch.mock.calls.map((c) => (c[1] as { secoes: Array<{ titulo: string }> }).secoes);
+    for (const lista of chamadas) expect(lista.filter((s) => s.titulo === "Aprovação")).toHaveLength(1);
+  });
 });

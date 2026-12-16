@@ -36,11 +36,10 @@ describe("MODELOS_BASE — catálogo de modelos da plataforma (código, não ban
   });
 });
 
-describe("Aprovação não é fixa nos modelos", () => {
-  it("nenhum modelo base traz a seção approval/Aprovação", async () => {
-    const mod = await import("./catalogo-base");
-    const texto = JSON.stringify(mod.MODELOS_BASE);
-    expect(texto).not.toContain('"approval"');
-    expect(texto).not.toContain("Aprovação");
+describe("Aprovação continua nos modelos (propostas existentes)", () => {
+  it("todo modelo base ainda traz a seção approval, para propostas antigas não perderem o bloco", () => {
+    for (const modelo of Object.values(MODELOS_BASE)) {
+      expect(modelo.sections.some((s) => s.id === "approval")).toBe(true);
+    }
   });
 });
