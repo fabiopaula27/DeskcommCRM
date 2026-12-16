@@ -8,7 +8,6 @@
 import {
   Document,
   type DocumentProps,
-  Image,
   Page,
   StyleSheet,
   Text,
@@ -18,7 +17,6 @@ import React from "react";
 
 import { formatarMoeda } from "../../moeda";
 import {
-  blocosDoDocumento,
   corDeDestaque,
   dataBR,
   ehContrato,
@@ -54,6 +52,8 @@ const s = StyleSheet.create({
     paddingBottom: 12,
   },
   logo: { width: 96, height: 36, objectFit: "contain", objectPosition: "left" },
+  logoFicticia: { width: 96, height: 36, backgroundColor: "#E5E7EB", alignItems: "center", justifyContent: "center" },
+  logoFicticiaTexto: { fontFamily: "Helvetica-Bold", fontSize: 8, color: "#6B7280" },
   empresa: { fontFamily: "Helvetica-Bold", fontSize: 10, textAlign: "right" },
   dadoEmpresa: { fontSize: 8, color: CINZA, textAlign: "right", marginTop: 2 },
   titulo: { fontSize: 26, color: TINTA, marginTop: 32 },
@@ -242,7 +242,10 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
     <Document title={tituloDoDocumento(d)}>
       <Page size="A4" style={s.page}>
         <View style={s.cabecalho}>
-          <View>{d.marca.logoUrl ? <Image src={d.marca.logoUrl} style={s.logo} /> : null}</View>
+          {/* Logo fictícia por decisão do usuário (16/12): a logo real da Marca fica para depois. */}
+          <View style={s.logoFicticia}>
+            <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
+          </View>
           <View>
             {d.marca.app_name || empresa?.nome ? (
               <Text style={s.empresa}>{empresa?.nome || d.marca.app_name}</Text>
@@ -267,16 +270,9 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
           ))}
         </View>
 
-        {blocosDoDocumento(d.secoes).map((bloco, i) =>
-          bloco.tipo === "itens" ? (
-            <Itens key={`itens-${i}`} d={d} cor={cor} />
-          ) : (
-            <View key={bloco.secao.id} wrap={bloco.secao.body.length > CURTA}>
-              <TituloDeSecao n={++n} texto={bloco.secao.title} cor={cor} />
-              <Text style={s.corpo}>{bloco.secao.body}</Text>
-            </View>
-          ),
-        )}
+        {/* Serviços e pagamento vêm primeiro; as seções preenchidas depois (modelo do contrato nº 18). */}
+        {d.itens.length > 0 ? <TituloDeSecao n={++n} texto="SERVIÇOS" cor={cor} /> : null}
+        <Itens d={d} cor={cor} />
 
         {/* A tabela de parcelas quebra entre páginas, linha a linha; condições e validade andam juntas. */}
         <View>
@@ -309,6 +305,13 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
             ) : null}
           </View>
         </View>
+
+        {d.secoes.map((secao) => (
+          <View key={secao.id} wrap={secao.body.length > CURTA}>
+            <TituloDeSecao n={++n} texto={secao.title} cor={cor} />
+            <Text style={s.corpo}>{secao.body}</Text>
+          </View>
+        ))}
 
         {c ? (
           <View wrap={false}>

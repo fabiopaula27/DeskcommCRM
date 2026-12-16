@@ -19,7 +19,6 @@ import React from "react";
 import type { Parte } from "../../estrutura";
 import { formatarMoeda } from "../../moeda";
 import {
-  blocosDoDocumento,
   corDeDestaque,
   dataBR,
   ehContrato,
@@ -63,6 +62,8 @@ const s = StyleSheet.create({
   marca: { flexDirection: "row", alignItems: "center", maxWidth: "55%" },
   logoFundo: { backgroundColor: "#FFFFFF", borderRadius: 3, padding: 4, marginRight: 10 },
   logo: { width: 72, height: 32, objectFit: "contain" },
+  logoFicticia: { width: 80, height: 40, backgroundColor: "#E5E7EB", alignItems: "center", justifyContent: "center" },
+  logoFicticiaTexto: { fontFamily: "Helvetica-Bold", fontSize: 8, color: "#6B7280" },
   empresa: { color: "#FFFFFF", fontSize: 13, fontFamily: "Helvetica-Bold" },
   titulo: {
     color: "#FFFFFF",
@@ -350,11 +351,10 @@ export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<Docume
       <Page size="A4" style={s.page}>
         <View style={s.faixa}>
           <View style={s.marca}>
-            {d.marca.logoUrl ? (
-              <View style={s.logoFundo}>
-                <Image src={d.marca.logoUrl} style={s.logo} />
-              </View>
-            ) : null}
+            {/* Logo fictícia por decisão do usuário (16/12): a logo real da Marca fica para depois. */}
+            <View style={[s.logoFundo, s.logoFicticia]}>
+              <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
+            </View>
             {d.marca.app_name ? <Text style={s.empresa}>{d.marca.app_name}</Text> : null}
           </View>
           <View>
@@ -369,16 +369,9 @@ export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<Docume
 
         <Partes d={d} />
 
-        {blocosDoDocumento(d.secoes).map((bloco, i) =>
-          bloco.tipo === "itens" ? (
-            <Itens key={`itens-${i}`} d={d} />
-          ) : (
-            <View key={bloco.secao.id} wrap={bloco.secao.body.length > CURTA}>
-              <TituloDeSecao n={++n} texto={bloco.secao.title} cor={cor} />
-              <Text style={s.corpo}>{bloco.secao.body}</Text>
-            </View>
-          ),
-        )}
+        {/* Serviços e pagamento vêm primeiro; as seções preenchidas depois (modelo do contrato nº 18). */}
+        {d.itens.length > 0 ? <TituloDeSecao n={++n} texto="SERVIÇOS" cor={cor} /> : null}
+        <Itens d={d} />
 
         {/* A tabela de parcelas quebra entre páginas, linha a linha; condições e validade andam juntas. */}
         <View>
@@ -398,6 +391,13 @@ export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<Docume
             ) : null}
           </View>
         </View>
+
+        {d.secoes.map((secao) => (
+          <View key={secao.id} wrap={secao.body.length > CURTA}>
+            <TituloDeSecao n={++n} texto={secao.title} cor={cor} />
+            <Text style={s.corpo}>{secao.body}</Text>
+          </View>
+        ))}
 
         {contrato && d.contrato ? (
           <View wrap={false}>

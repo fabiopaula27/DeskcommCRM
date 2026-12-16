@@ -176,7 +176,8 @@ describe("visuais do PDF", () => {
     expect(texto).toContain("CONTRATANTE");
     expect(texto).toContain("CONTRATADO");
     // No Executivo o número da cláusula vem numa etiqueta antes do título.
-    expect(texto).toMatch(/\b1\s+summary/);
+    expect(texto).toMatch(/\b1\s+SERVIÇOS/);
+    expect(texto).toMatch(/\b2\s+summary/);
     expect(texto).toContain("Cliente SA");
   });
 
@@ -368,3 +369,49 @@ function expandir(no: unknown): unknown {
   const { children, render: _render, ...resto } = el.props;
   return { tipo: String(el.type), props: resto, filhos: expandir(children) };
 }
+
+describe("ordem do documento e logo fictícia (spec de 16/12)", () => {
+  for (const visual of ["executivo", "minimalista"] as const) {
+    it(`${visual}: serviços → pagamento → seções → assinaturas`, async () => {
+      const texto = await extractPdfText(
+        await renderDocumentoPdf({
+          ...BASE,
+          visual,
+          numero: 18,
+          tipoDocumento: "contrato",
+          contrato: CONTRATO,
+          parcelas: PARCELAS,
+          secoes: [{ id: "observacoes", title: "OBSERVAÇÕES", body: "Texto da observação", faltantes: [] }],
+          marca: { app_name: "Acme", accent_hex: null, logoUrl: "https://exemplo.invalid/logo.png" },
+        }),
+      );
+      const iServicos = texto.indexOf("SERVIÇOS");
+      const iItem = texto.indexOf("Site");
+      const iPag = texto.indexOf("DADOS DO PAGAMENTO");
+      const iObs = texto.indexOf("Texto da observação");
+      const iAss = texto.lastIndexOf("Fornecedor LTDA");
+      expect(iServicos).toBeGreaterThanOrEqual(0);
+      expect(iServicos).toBeLessThan(iItem);
+      expect(iItem).toBeLessThan(iPag);
+      expect(iPag).toBeLessThan(iObs);
+      expect(iObs).toBeLessThan(iAss);
+      expect(texto).toContain("SUA LOGO");
+    });
+
+    it(`${visual}: sem itens e sem parcelas não mostra as tabelas e a seção aparece`, async () => {
+      const texto = await extractPdfText(
+        await renderDocumentoPdf({ ...BASE, visual, itens: [], parcelas: [], secoes: [secao("obs")] }),
+      );
+      expect(texto).not.toContain("DADOS DO PAGAMENTO");
+      expect(texto).not.toContain("SERVIÇOS");
+      expect(texto).toContain("corpo obs");
+    });
+
+    it(`${visual}: seção de investimento não reinsere os itens no meio`, async () => {
+      const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }));
+      const ocorrencias = texto.split("Site").length - 1;
+      expect(ocorrencias).toBe(1);
+      expect(texto.indexOf("Site")).toBeLessThan(texto.indexOf("corpo summary"));
+    });
+  }
+});
