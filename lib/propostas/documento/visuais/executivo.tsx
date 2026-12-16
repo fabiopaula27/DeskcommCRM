@@ -60,7 +60,7 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   marca: { flexDirection: "row", alignItems: "center", maxWidth: "55%" },
-  logoFundo: { backgroundColor: "#FFFFFF", borderRadius: 3, padding: 4, marginRight: 10 },
+  logoFundo: { marginRight: 10 },
   logo: { width: 72, height: 32, objectFit: "contain" },
   logoFicticia: { width: 80, height: 40, backgroundColor: "#E5E7EB", alignItems: "center", justifyContent: "center" },
   logoFicticiaTexto: { fontFamily: "Helvetica-Bold", fontSize: 8, color: "#6B7280" },
