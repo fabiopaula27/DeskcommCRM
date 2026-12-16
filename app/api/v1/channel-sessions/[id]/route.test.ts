@@ -23,6 +23,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
 import { logger } from "@/lib/logger";
+import { consolidarPorTelefone } from "@/lib/channels/transferir-servicos";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 // `orgAtivaDaApi` REAL (sobre o `orgAtivaSemPortao` mockado): é ela que decide o 403 da org suspensa.
@@ -46,6 +47,8 @@ vi.mock("@/lib/waha/client", () => ({
 // interessa que a rota PEÇA para apagar antes de mexer na linha — apagar de
 // verdade é do módulo, coberto em `lib/channels/social/apagar-assinatura.test.ts`.
 vi.mock("@/lib/channels/social/store", () => ({ apagarAssinaturaSocial: vi.fn() }));
+// Número principal: aqui só interessa SE o GET pede a consolidação, não o que ela faz.
+vi.mock("@/lib/channels/transferir-servicos", () => ({ consolidarPorTelefone: vi.fn(async () => 0) }));
 // A credencial da linha chega CIFRADA: aqui só interessa que a rota peça para
 // decifrar a coluna intacta — decifrar de verdade é do módulo, não desta rota.
 vi.mock("@/lib/webhooks/secrets", async (importOriginal) => {
@@ -1072,5 +1075,52 @@ describe("#1334 — a conexão oficial devolve o webhook do número à Meta", ()
         metadata: expect.objectContaining({ webhook_override: "sem_credencial" }),
       }),
     );
+  });
+});
+
+describe("GET /api/v1/channel-sessions/[id] — consolidação por telefone (número principal)", () => {
+  const AO_VIVO = "5531999998888";
+
+  it("telefone gravado agora (antes vazio) dispara a consolidação", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: null })] });
+    wahaOk(db);
+    const { GET } = await import("./route");
+    expect((await GET(reqGet(), ctx())).status).toBe(200);
+    expect(consolidarPorTelefone).toHaveBeenCalledTimes(1);
+    expect(consolidarPorTelefone).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ orgId: ORG, novoId: CANAL, telefone: AO_VIVO, actorUserId: USER }),
+    );
+  });
+
+  it("telefone já igual não chama a consolidação", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: AO_VIVO })] });
+    wahaOk(db);
+    const { GET } = await import("./route");
+    expect((await GET(reqGet(), ctx())).status).toBe(200);
+    expect(consolidarPorTelefone).not.toHaveBeenCalled();
+  });
+
+  it("mesmo telefone com formatação diferente não chama", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: "+55 (31) 99999-8888" })] });
+    wahaOk(db);
+    const { GET } = await import("./route");
+    await GET(reqGet(), ctx());
+    expect(consolidarPorTelefone).not.toHaveBeenCalled();
+  });
+
+  it("conflito de número (23505) não chama", async () => {
+    authOk();
+    const db = makeDb({
+      sessions: [canal({ phone_number: null })],
+      writeError: (n) => (n === 1 ? { code: "23505", message: "duplicate key" } : null),
+    });
+    wahaOk(db);
+    const { GET } = await import("./route");
+    await GET(reqGet(), ctx());
+    expect(consolidarPorTelefone).not.toHaveBeenCalled();
   });
 });

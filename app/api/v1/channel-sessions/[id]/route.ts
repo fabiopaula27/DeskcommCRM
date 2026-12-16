@@ -218,6 +218,7 @@ export async function GET(
   }
 
   // Sincroniza o DB: sempre carimba o health check; atualiza status/telefone só se válido.
+  const telefoneAnterior = String(session.phone_number ?? "").replace(/\D/g, "");
   const checkedAt = new Date().toISOString();
   const patch: Record<string, unknown> = { last_health_check_at: checkedAt };
   if (isChannelStatus(liveStatus) && liveStatus !== session.status) {
@@ -258,7 +259,7 @@ export async function GET(
   if (
     !phoneConflict &&
     typeof patch.phone_number === "string" &&
-    patch.phone_number.replace(/\D/g, "") !== String(session.phone_number ?? "").replace(/\D/g, "")
+    patch.phone_number.replace(/\D/g, "") !== telefoneAnterior
   ) {
     await consolidarPorTelefone(createAdminClient(), {
       orgId: activeOrg.orgId,
