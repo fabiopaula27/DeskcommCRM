@@ -33,15 +33,24 @@ export async function transferirServicos(
       return { ok: false, motivo };
     }
     const contagens = (data && typeof data === "object" ? data : {}) as Record<string, number>;
-    await audit({
-      action: "channel.services_transferred",
-      actorUserId: input.actorUserId,
-      organizationId: input.orgId,
-      resourceType: "channel_session",
-      resourceId: input.para,
-      requestId: input.requestId ?? null,
-      metadata: { de: input.de, para: input.para, contagens },
-    });
+    // A transferência já aconteceu: audit que falha não a desfaz nem a desmente.
+    try {
+      await audit({
+        action: "channel.services_transferred",
+        actorUserId: input.actorUserId,
+        organizationId: input.orgId,
+        resourceType: "channel_session",
+        resourceId: input.para,
+        requestId: input.requestId ?? null,
+        metadata: { de: input.de, para: input.para, contagens },
+      });
+    } catch (err) {
+      logger.error("[numero-principal] audit da transferência falhou", {
+        orgId: input.orgId,
+        para: input.para,
+        motivo: err instanceof Error ? err.message : "erro_desconhecido",
+      });
+    }
     return { ok: true, contagens };
   } catch (err) {
     const motivo = err instanceof Error ? err.message : "erro_desconhecido";

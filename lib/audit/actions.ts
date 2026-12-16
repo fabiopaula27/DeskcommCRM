@@ -318,6 +318,7 @@ export const AUDIT_ACTIONS = [
   "channel.acervo_updated",
   // Número principal: os serviços da conexão arquivada passaram para a nova.
   "channel.services_transferred",
+  "channel.principal_changed",
   // A importação do histórico do número (#999): prévia, início, cancelamento e
   // retomada depois de erro (rotas), e o fim, concluída ou em erro (cron). A
   // rodada que só anda o cursor não audita.

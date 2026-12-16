@@ -52,6 +52,13 @@ describe("transferirServicos", () => {
     expect(entrada.metadata).toEqual({ de: A1, para: NOVO, contagens: { conversations: 2 } });
   });
 
+  it("audit que falha não transforma transferência feita em ok:false", async () => {
+    vi.mocked(audit).mockRejectedValueOnce(new Error("audit fora do ar"));
+    const { admin } = fake([]);
+    const r = await transferirServicos(admin, { orgId: ORG, de: A1, para: NOVO, actorUserId: USER });
+    expect(r).toEqual({ ok: true, contagens: { conversations: 2 } });
+  });
+
   it("erro da RPC vira ok:false e não audita", async () => {
     const { admin } = fake([], () => ({ data: null, error: { code: "PT400", message: "origem_nao_arquivada" } }));
     const r = await transferirServicos(admin, { orgId: ORG, de: A1, para: NOVO, actorUserId: null });
