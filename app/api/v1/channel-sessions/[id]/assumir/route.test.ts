@@ -33,6 +33,7 @@ function adminFalso() {
   q.not = (c: string, _o: string, v: unknown) => (filtros.push([`not:${c}`, v]), q);
   q.neq = (c: string, v: unknown) => (filtros.push([`neq:${c}`, v]), q);
   q.in = () => q;
+  q.is = (c: string, v: unknown) => (filtros.push([`is:${c}`, v]), q);
   q.order = () => q;
   q.limit = (n: number) => (filtros.push(["limit", n]), q);
   q.maybeSingle = async () => ({ data: linhas[0] ?? null, error: null });
@@ -113,6 +114,12 @@ describe("GET channel-sessions/[id]/assumir", () => {
     });
     expect(filtros).toContainEqual(["organization_id", ORG]);
     expect(filtros).toContainEqual(["limit", 20]);
+  });
+
+  it("não oferece de novo conexão cujos serviços já foram transferidos", async () => {
+    linhas = [];
+    await GET(new NextRequest("http://localhost/x"), ctx);
+    expect(filtros).toContainEqual(["is:metadata->>servicos_transferidos_para", null]);
   });
 
   it("sem apelido, o rótulo é o telefone", async () => {

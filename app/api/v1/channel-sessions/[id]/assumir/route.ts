@@ -38,6 +38,7 @@ export async function GET(_req: NextRequest, { params }: Context): Promise<Respo
     .eq("organization_id", authz.org.orgId)
     .not("archived_at", "is", null)
     .not("phone_number", "is", null)
+    .is("metadata->>servicos_transferidos_para", null)
     .neq("id", id)
     .order("archived_at", { ascending: false })
     .limit(20);

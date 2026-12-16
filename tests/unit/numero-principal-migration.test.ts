@@ -55,4 +55,8 @@ describe("migration 9126 · número principal", () => {
     expect(corpo).toContain("new.system_prompt          is distinct from old.system_prompt");
     expect(corpo).toContain("new.reply_min_interval_ms  is distinct from old.reply_min_interval_ms");
   });
+  it("marca a conexão de origem como já transferida", () => {
+    expect(MIGRATION).toContain("servicos_transferidos_para");
+    expect(BASELINE).toContain("servicos_transferidos_para");
+  });
 });

@@ -274,6 +274,13 @@ begin
     v_contagens := v_contagens || jsonb_build_object('channel_sessions.is_principal', 1);
   end if;
 
+  -- Marca a origem como já transferida: a tela não volta a oferecer "Assumir" dela.
+  update public.channel_sessions
+     set metadata = coalesce(metadata, '{}'::jsonb)
+                    || jsonb_build_object('servicos_transferidos_para', p_para::text,
+                                          'servicos_transferidos_em', now())
+   where organization_id = p_org and id = p_de;
+
   perform set_config('deskcomm.transferencia_de_canal', '', true);
 
   return v_contagens;
