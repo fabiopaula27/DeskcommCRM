@@ -35,3 +35,12 @@ describe("MODELOS_BASE — catálogo de modelos da plataforma (código, não ban
     expect(idsDaOrdem).toEqual(idsDasSecoes);
   });
 });
+
+describe("Aprovação não é fixa nos modelos", () => {
+  it("nenhum modelo base traz a seção approval/Aprovação", async () => {
+    const mod = await import("./catalogo-base");
+    const texto = JSON.stringify(mod.MODELOS_BASE);
+    expect(texto).not.toContain('"approval"');
+    expect(texto).not.toContain("Aprovação");
+  });
+});

@@ -19936,6 +19936,7 @@ export const DICIONARIO: Traducoes = {
   "Garantia e suporte": { es: "Garantía y soporte" },
   "Condições comerciais": { es: "Condiciones comerciales" },
   "OBSERVAÇÕES": { es: "OBSERVACIONES" },
+  "Aprovação": { es: "Aprobación" },
   "Nome / Razão social": { es: "Nombre / Razón social" },
   "CNPJ/CPF": { es: "CNPJ/CPF" },
   "Contratante": { es: "Contratante" },

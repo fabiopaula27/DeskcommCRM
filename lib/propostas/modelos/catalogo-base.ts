@@ -172,15 +172,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -200,8 +191,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "excluded",
       "responsibilities",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "landing_page": {
@@ -360,15 +350,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -388,8 +369,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "included",
       "excluded",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "ecommerce": {
@@ -575,15 +555,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -606,8 +577,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "excluded",
       "third_party_costs",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "catalogo_imobiliario": {
@@ -793,15 +763,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -824,8 +785,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "excluded",
       "responsibilities",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "site_profissional": {
@@ -1011,15 +971,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -1042,8 +993,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "excluded",
       "responsibilities",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "sistema_web": {
@@ -1220,15 +1170,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -1250,8 +1191,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "included",
       "excluded",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "automacao": {
@@ -1428,15 +1368,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -1458,8 +1389,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "maintenance",
       "third_party",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   },
   "projeto_personalizado": {
@@ -1636,15 +1566,6 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
         "bodyEs": null,
         "required": true,
         "conditional": false
-      },
-      {
-        "id": "approval",
-        "title": "Aprovação",
-        "titleEs": null,
-        "body": "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
-        "bodyEs": null,
-        "required": true,
-        "conditional": false
       }
     ],
     "sectionOrder": [
@@ -1666,8 +1587,7 @@ export const MODELOS_BASE: Readonly<Record<string, ModeloBase>> = Object.freeze(
       "excluded",
       "responsibilities",
       "support",
-      "terms",
-      "approval"
+      "terms"
     ]
   }
 } as Record<string, ModeloBase>,

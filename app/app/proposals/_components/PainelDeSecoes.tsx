@@ -76,10 +76,10 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carre
     }
   }
 
-  function adicionarPadrao(id: string, titulo: string) {
+  function adicionarPadrao(id: string, titulo: string, textoPadrao?: string) {
     void aplicar((base, doModelo) => {
       if (base.some((s) => s.id === id) || base.length >= MAX_SECOES) return base;
-      const texto = doModelo.find((s) => mesmoTitulo(s.titulo, titulo))?.texto ?? "";
+      const texto = doModelo.find((s) => mesmoTitulo(s.titulo, titulo))?.texto ?? textoPadrao ?? "";
       return [...base, { id, titulo, texto }];
     }, true);
   }
@@ -187,7 +187,7 @@ export function PainelDeSecoes({ propostaId, secoes, carregarSecoesAtuais, carre
                     variant="ghost"
                     className="h-auto flex-1 justify-start px-1 py-1"
                     disabled={travado}
-                    onClick={() => adicionarPadrao(p.id, p.titulo)}
+                    onClick={() => adicionarPadrao(p.id, p.titulo, p.textoPadrao)}
                   >
                     <Plus className="mr-1 h-4 w-4" />
                     {t(p.titulo)}

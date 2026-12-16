@@ -32,7 +32,7 @@ export const VISUAIS: ReadonlyArray<{ slug: VisualSlug; nome: string }> = [
   { slug: "minimalista", nome: "Minimalista" },
 ];
 
-export const SECOES_PADRAO: ReadonlyArray<{ id: string; titulo: string }> = [
+export const SECOES_PADRAO: ReadonlyArray<{ id: string; titulo: string; textoPadrao?: string }> = [
   { id: "resumo", titulo: "Resumo da proposta" },
   { id: "contexto", titulo: "Contexto" },
   { id: "objetivos", titulo: "Objetivos" },
@@ -50,6 +50,12 @@ export const SECOES_PADRAO: ReadonlyArray<{ id: string; titulo: string }> = [
   { id: "responsabilidades", titulo: "Responsabilidades do cliente" },
   { id: "garantia", titulo: "Garantia e suporte" },
   { id: "condicoes_comerciais", titulo: "Condições comerciais" },
+  {
+    id: "aprovacao",
+    titulo: "Aprovação",
+    textoPadrao:
+      "Ao aprovar esta proposta, o cliente declara concordância com escopo, investimento e condições. Cliente: {{client.name}} | Empresa: {{client.company}} | Data: {{approval.date}} | Assinatura: ____________________",
+  },
   { id: "observacoes", titulo: "OBSERVAÇÕES" },
 ];
 

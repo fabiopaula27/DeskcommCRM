@@ -110,7 +110,7 @@ describe("catálogos", () => {
     expect(SECOES_PADRAO.map((s) => s.id)).toEqual([
       "resumo", "contexto", "objetivos", "solucao", "escopo_funcional", "escopo_tecnico", "premissas",
       "limitacoes", "testes", "etapas", "prazo", "investimento", "incluido", "nao_incluido",
-      "responsabilidades", "garantia", "condicoes_comerciais", "observacoes",
+      "responsabilidades", "garantia", "condicoes_comerciais", "aprovacao", "observacoes",
     ]);
     expect(SECOES_PADRAO.at(-1)!.titulo).toBe("OBSERVAÇÕES");
   });
@@ -118,5 +118,16 @@ describe("catálogos", () => {
     expect(VISUAIS.map((v) => v.slug)).toEqual(["padrao", "executivo", "minimalista"]);
     expect(VISUAIS[0]!.nome).toBe("Padrão (atual)");
     expect(FORMAS_DE_PAGAMENTO.map((f) => f.valor)).toEqual(["boleto", "pix", "cartao", "transferencia", "dinheiro", "outro"]);
+  });
+});
+
+describe("SECOES_PADRAO — Aprovação opcional", () => {
+  it("tem Aprovação com texto padrão, antes de OBSERVAÇÕES", async () => {
+    const { SECOES_PADRAO } = await import("./estrutura");
+    const i = SECOES_PADRAO.findIndex((s) => s.id === "aprovacao");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(SECOES_PADRAO[i]!.titulo).toBe("Aprovação");
+    expect((SECOES_PADRAO[i]!.textoPadrao ?? "").length).toBeGreaterThan(0);
+    expect(SECOES_PADRAO[i + 1]!.id).toBe("observacoes");
   });
 });

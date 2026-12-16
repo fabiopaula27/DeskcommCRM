@@ -115,4 +115,30 @@ describe("PainelDeSecoes", () => {
     ]);
     vi.doUnmock("@/hooks/i18n/useT");
   });
+
+  it("Aprovação sem modelo nasce com o texto padrão; com modelo do mesmo título, o do modelo vence", async () => {
+    const { unmount } = render(
+      <PainelDeSecoes propostaId="p1" secoes={[]} carregarSecoesAtuais={async () => []} carregarSecoesDoModelo={async () => []} onAlterado={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Aprovação/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    const s1 = (patch.mock.calls[0]![1] as { secoes: Array<{ id: string; texto: string }> }).secoes;
+    expect(s1).toHaveLength(1);
+    expect(s1[0]!.id).toBe("aprovacao");
+    expect(s1[0]!.texto).toContain("Ao aprovar esta proposta");
+    unmount();
+    patch.mockClear();
+    render(
+      <PainelDeSecoes
+        propostaId="p1"
+        secoes={[]}
+        carregarSecoesAtuais={async () => []}
+        carregarSecoesDoModelo={async () => [{ id: "approval", titulo: "Aprovação", texto: "texto do modelo" }]}
+        onAlterado={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Aprovação/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect((patch.mock.calls[0]![1] as { secoes: Array<{ texto: string }> }).secoes[0]!.texto).toBe("texto do modelo");
+  });
 });
