@@ -1,7 +1,7 @@
 // app/app/proposals/[id]/_components/DocumentoCanvas.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import { GRUPOS_DE_CAMPOS, inserirVariavel } from "@/lib/propostas/documento/campos-inseriveis";
 import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 
 interface SecaoDocumento {
@@ -18,9 +19,11 @@ interface SecaoDocumento {
   body: string;
   faltantes: string[];
   editada?: boolean;
+  /** Seção livre: o texto com as `{{variáveis}}`, que é o que se edita. */
+  bruto?: string;
 }
 
-type Onde = "briefing" | "campo_prazo" | "itens" | "contato" | "sistema";
+type Onde = "briefing" | "campo_prazo" | "itens" | "contato" | "sistema" | "contrato";
 
 interface ModeloDisponivel {
   slug: string;
@@ -96,6 +99,7 @@ const DICA_POR_ONDE: Record<Exclude<Onde, "briefing">, string> = {
   itens: "Vem do total dos itens da proposta.",
   contato: "Vem do cadastro do contato.",
   sistema: "Calculado pelo sistema.",
+  contrato: "Preencha nos dados do contrato, acima.",
 };
 
 function CampoQueFalta({
@@ -156,15 +160,51 @@ function EditorDeSecao({
   onRestaurar: () => void;
   t: Traduz;
 }) {
-  const [texto, setTexto] = useState(secao.body);
+  const original = secao.bruto ?? secao.body;
+  const [texto, setTexto] = useState(original);
+  const caixa = useRef<HTMLTextAreaElement>(null);
   const idDaCaixa = `secao-${secao.id}`;
-  const mudou = texto.trim() !== secao.body.trim();
+  const mudou = texto.trim() !== original.trim();
+  function inserir(caminho: string) {
+    const el = caixa.current;
+    const r = inserirVariavel(texto, el?.selectionStart ?? texto.length, el?.selectionEnd ?? texto.length, caminho);
+    setTexto(r.texto);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(r.cursor, r.cursor);
+    });
+  }
   return (
     <div className="space-y-1">
-      <label htmlFor={idDaCaixa} className="block text-sm font-semibold">
-        {secao.title}
-      </label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={idDaCaixa} className="block text-sm font-semibold">
+          {secao.title}
+        </label>
+        {secao.bruto !== undefined ? (
+          <select
+            aria-label={`${t("Inserir campo em")} ${secao.title}`}
+            className="rounded-md border bg-background p-1 text-xs"
+            value=""
+            disabled={ocupado}
+            onChange={(e) => {
+              if (e.target.value) inserir(e.target.value);
+            }}
+          >
+            <option value="">{t("+ Inserir campo")}</option>
+            {GRUPOS_DE_CAMPOS.map((g) => (
+              <optgroup key={g.grupo} label={t(g.grupo)}>
+                {g.campos.map((c) => (
+                  <option key={c.caminho} value={c.caminho}>
+                    {t(c.rotulo)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        ) : null}
+      </div>
       <Textarea
+        ref={caixa}
         id={idDaCaixa}
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
@@ -401,7 +441,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
         {secoes.map((s) =>
           editavel ? (
             <EditorDeSecao
-              key={`${s.id}:${s.body}`}
+              key={`${s.id}:${s.bruto ?? s.body}`}
               secao={s}
               ocupado={ocupado}
               podeRestaurar={!usaSecoesLivres}

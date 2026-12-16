@@ -294,4 +294,23 @@ describe("DocumentoCanvas — P1 (edição)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preencher com a conversa" }));
     await waitFor(() => expect(screen.getByText("A conversa não respondeu nenhum dos campos que faltam.")).toBeInTheDocument());
   });
+
+  it("seção livre: edita o texto bruto e Inserir campo põe a variável no cursor", async () => {
+    patch.mockResolvedValue({ data: {} });
+    responderDocumento(docBase({
+      secoes: [{ id: "obs", title: "OBSERVAÇÕES", body: "CNPJ 60.363.026/0001-26 fim", bruto: "CNPJ  fim", faltantes: [] }],
+    }));
+    render(<DocumentoCanvas propostaId="p1" podeRevisar emRascunho usaSecoesLivres />);
+    const caixa = (await screen.findByLabelText("OBSERVAÇÕES")) as HTMLTextAreaElement;
+    expect(caixa.value).toBe("CNPJ  fim");
+    caixa.focus();
+    caixa.setSelectionRange(5, 5);
+    fireEvent.select(caixa);
+    fireEvent.change(screen.getByLabelText("Inserir campo em OBSERVAÇÕES"), { target: { value: "contratante.documento" } });
+    expect(caixa.value).toBe("CNPJ {{contratante.documento}} fim");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar seção" }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/api/v1/proposals/p1/documento", { secaoId: "obs", texto: "CNPJ {{contratante.documento}} fim" }),
+    );
+  });
 });
