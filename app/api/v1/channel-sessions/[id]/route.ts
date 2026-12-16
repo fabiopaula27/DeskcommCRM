@@ -35,6 +35,7 @@ import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { sincronizarAvisoDePausa } from "@/lib/channels/central-de-pausa";
 import { desfazerWebhookDoNumero } from "@/lib/channels/meta/webhook-override";
 import { numeroObservadoDaSessao } from "@/lib/channels/numero-observado";
+import { consolidarPorTelefone } from "@/lib/channels/transferir-servicos";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
 import { isChannelStatus } from "@/lib/schemas/channels";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -248,6 +249,23 @@ export async function GET(
     const { phone_number: _descartado, ...semTelefone } = patch;
     const { error: retryErr } = await gravar(semTelefone);
     if (retryErr) return fail("internal_error", retryErr.message, 500, { requestId });
+  }
+
+  // Número principal: o telefone ACABOU de ser gravado (antes vazio ou outro) e a
+  // gravação deu certo — os serviços de conexões arquivadas do mesmo telefone
+  // passam para esta. O GET roda a cada poucos segundos: com o telefone já
+  // igual, `patch.phone_number` nem existe e nada é chamado. Não muda a resposta.
+  if (
+    !phoneConflict &&
+    typeof patch.phone_number === "string" &&
+    patch.phone_number.replace(/\D/g, "") !== String(session.phone_number ?? "").replace(/\D/g, "")
+  ) {
+    await consolidarPorTelefone(createAdminClient(), {
+      orgId: activeOrg.orgId,
+      novoId: id,
+      telefone: patch.phone_number,
+      actorUserId: user.id,
+    });
   }
 
   return ok(

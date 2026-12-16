@@ -34,6 +34,7 @@ import { audit } from "@/lib/audit";
 import { lerLimiteEstourado } from "@/lib/cobranca/limites";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { consolidarPorTelefone } from "./transferir-servicos";
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 import { CHANNEL_PROVIDER_EVOLUTION } from "./capabilities";
@@ -340,6 +341,7 @@ export async function atualizarConexaoEvolution(
     if ((outros ?? []).length > 0) return numeroEmUso(admin, input, linha.evolution_instance_name);
   }
 
+  let telefoneNovo = false;
   if (linha.status !== "WORKING") {
     const { error } = await admin
       .from("channel_sessions")
@@ -354,6 +356,7 @@ export async function atualizarConexaoEvolution(
       .neq("status", "WORKING");
     // 23505 = trava de número único por organização (0106).
     if (error?.code === "23505") return numeroEmUso(admin, input, linha.evolution_instance_name);
+    if (!error && telefone && telefone !== linha.phone_number) telefoneNovo = true;
   } else if (telefone && telefone !== linha.phone_number) {
     const { error } = await admin
       .from("channel_sessions")
@@ -361,9 +364,15 @@ export async function atualizarConexaoEvolution(
       .eq("organization_id", org)
       .eq("id", id);
     if (error?.code === "23505") return numeroEmUso(admin, input, linha.evolution_instance_name);
+    if (!error) telefoneNovo = true;
   }
   if (telefone && (await perdeuACorrida(admin, id, formas))) {
     return numeroEmUso(admin, input, linha.evolution_instance_name);
+  }
+  // Número principal: telefone gravado agora (e a corrida foi ganha) — os serviços
+  // de conexões arquivadas do mesmo telefone passam para esta. Nunca lança.
+  if (telefone && telefoneNovo) {
+    await consolidarPorTelefone(admin, { orgId: org, novoId: id, telefone, actorUserId: null });
   }
   return { status: "WORKING", motivo: null };
 }
