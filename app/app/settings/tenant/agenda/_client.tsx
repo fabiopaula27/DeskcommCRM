@@ -19,7 +19,6 @@ import { toast } from "sonner";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { LOCAIS_DE_ATENDIMENTO } from "@/lib/agenda/locais";
-import { escolhaInicialDoCanal } from "@/lib/channels/principal";
 import {
   TETO_DE_LEMBRETES_EXTRAS,
   deMinutos,
@@ -127,8 +126,6 @@ type CartaoDeLembrete = {
 export interface CanalParaLembrete {
   id: string;
   nome: string;
-  /** A conexão principal: vem pré-selecionada quando o tipo não tem canal salvo. */
-  isPrincipal?: boolean;
 }
 
 /**
@@ -222,7 +219,7 @@ function LembreteDoCompromisso({
         <select
           name="reminder_channel_session_id"
           disabled={!ligado || Boolean(erroCanais)}
-          defaultValue={escolhaInicialDoCanal(tipo.reminder_channel_session_id, canais)}
+          defaultValue={tipo.reminder_channel_session_id ?? ""}
           data-testid={`editar-lembrete-canal-${tipo.id}`}
           className="w-full min-w-0 rounded-md border border-border bg-surface p-2 text-sm text-text disabled:opacity-50 max-md:min-h-11"
         >

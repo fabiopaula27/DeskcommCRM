@@ -1,5 +1,5 @@
 /**
- * Seletores de conexão da agenda: sem escolha salva, vem a conexão principal.
+ * Aviso de agendamento (onde vazio = não configurado): sem escolha salva, vem a conexão principal.
  * Nunca grava sozinho, e nunca sobrepõe o que já estava salvo.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

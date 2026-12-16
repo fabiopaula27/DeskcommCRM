@@ -34,7 +34,7 @@ export async function GET(_req: NextRequest, { params }: Context): Promise<Respo
 
   const { data, error } = await createAdminClient()
     .from("channel_sessions")
-    .select("id, phone_number, display_name, waha_session_name")
+    .select("id, phone_number, display_name")
     .eq("organization_id", authz.org.orgId)
     .not("archived_at", "is", null)
     .not("phone_number", "is", null)
@@ -47,11 +47,10 @@ export async function GET(_req: NextRequest, { params }: Context): Promise<Respo
     id: string;
     phone_number: string | null;
     display_name: string | null;
-    waha_session_name: string | null;
   }[]).map((l) => ({
     id: l.id,
     phone_number: l.phone_number,
-    label: l.display_name || l.waha_session_name || l.phone_number || l.id,
+    label: l.display_name || l.phone_number || l.id,
   }));
   return ok({ assumiveis }, { requestId });
 }

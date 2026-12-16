@@ -105,7 +105,7 @@ describe("POST channel-sessions/[id]/assumir", () => {
 
 describe("GET channel-sessions/[id]/assumir", () => {
   it("lista arquivadas da org com telefone, filtrando pela org da sessão", async () => {
-    linhas = [{ id: VELHO, phone_number: "5516999990000", display_name: "Loja", waha_session_name: "s1" }];
+    linhas = [{ id: VELHO, phone_number: "5516999990000", display_name: "Loja" }];
     const r = await GET(new NextRequest("http://localhost/x"), ctx);
     expect(r.status).toBe(200);
     expect((await r.json()).data).toEqual({
@@ -113,5 +113,11 @@ describe("GET channel-sessions/[id]/assumir", () => {
     });
     expect(filtros).toContainEqual(["organization_id", ORG]);
     expect(filtros).toContainEqual(["limit", 20]);
+  });
+
+  it("sem apelido, o rótulo é o telefone", async () => {
+    linhas = [{ id: VELHO, phone_number: "5516999990000", display_name: null }];
+    const r = await GET(new NextRequest("http://localhost/x"), ctx);
+    expect((await r.json()).data.assumiveis[0].label).toBe("5516999990000");
   });
 });
