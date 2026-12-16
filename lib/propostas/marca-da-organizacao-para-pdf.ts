@@ -7,6 +7,16 @@ export interface MarcaDaOrganizacaoParaPdf {
   appName: string | null;
   accentHex: string | null;
   logoUrl: string | null;
+  /** URL colada em Organização (`settings.documentos.logo_url`); vence a da Marca. Ainda não baixada. */
+  logoUrlColada: string | null;
+}
+
+/** A URL da logo colada em Organização, ou null. */
+export function logoColadaDe(settings: unknown): string | null {
+  if (!settings || typeof settings !== "object") return null;
+  const doc = (settings as Record<string, unknown>).documentos;
+  const url = doc && typeof doc === "object" ? (doc as Record<string, unknown>).logo_url : null;
+  return typeof url === "string" && url.trim().length > 0 ? url.trim() : null;
 }
 
 /**
@@ -24,12 +34,15 @@ export async function marcaDaOrganizacaoParaPdf(
   organizationId: string,
 ): Promise<MarcaDaOrganizacaoParaPdf> {
   const { data } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
-  const marca = marcaDaOrganizacaoDeSettings((data as { settings?: unknown } | null)?.settings);
-  if (!marca) return { appName: null, accentHex: null, logoUrl: null };
+  const settings = (data as { settings?: unknown } | null)?.settings;
+  const logoUrlColada = logoColadaDe(settings);
+  const marca = marcaDaOrganizacaoDeSettings(settings);
+  if (!marca) return { appName: null, accentHex: null, logoUrl: null, logoUrlColada };
   const hex = (marca.accent_hex ?? "").trim();
   return {
     appName: marca.app_name ?? null,
     accentHex: hex.length > 0 ? hex : null,
     logoUrl: logoDaCamada(marca.logo_path, null),
+    logoUrlColada,
   };
 }

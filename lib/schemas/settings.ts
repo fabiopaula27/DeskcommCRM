@@ -141,6 +141,19 @@ export const tenantSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal("").transform(() => null)),
+  /**
+   * Logo que aparece no PDF de proposta e contrato. Mora em
+   * `organizations.settings.documentos.logo_url` (sem coluna nova). Só https:
+   * quem baixa a imagem é o servidor (`lib/propostas/logo-para-pdf.ts`).
+   */
+  logo_url: z
+    .string()
+    .url()
+    .max(2048)
+    .refine((u) => u.startsWith("https://"), { message: "Use um endereço https." })
+    .nullable()
+    .optional()
+    .or(z.literal("").transform(() => null)),
 });
 export type TenantInput = z.infer<typeof tenantSchema>;
 

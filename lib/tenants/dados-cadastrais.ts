@@ -47,6 +47,16 @@ export async function gravarDadosCadastrais(
   // #3696: nome, idioma, fuso, moeda e país viajam no snapshot de cada membro.
   // Aqui, e não em quem chama: a tela do tenant e a gestão da plataforma passam por este ponto.
   invalidarOrg(orgId);
+  if (!error && dados.logo_url !== undefined) {
+    // A URL da logo mora em `settings.documentos` (sem coluna nova). Ler e
+    // regravar preserva as outras chaves de `settings`; a janela de corrida é
+    // a de qualquer gravação de configuração da organização por um administrador.
+    const { data: atual } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
+    const settings = { ...((atual?.settings as Record<string, unknown> | null) ?? {}) };
+    const documentos = { ...((settings.documentos as Record<string, unknown> | undefined) ?? {}), logo_url: dados.logo_url };
+    const { error: e2 } = await admin.from("organizations").update({ settings: { ...settings, documentos } }).eq("id", orgId);
+    if (e2) return { ok: false, erro: e2.message };
+  }
   if (error) {
     // CNPJ é único na instalação: dois tenants com o mesmo documento é erro de
     // cadastro, e a mensagem precisa dizer isso em vez do texto do Postgres.

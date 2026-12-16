@@ -6,6 +6,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { alineasDoArt15Visiveis, art15DoControlador } from "@/lib/legal/art15";
 import { moedaServidaOu } from "@/lib/money";
+import { logoColadaDe } from "@/lib/propostas/marca-da-organizacao-para-pdf";
 import { createClient } from "@/lib/supabase/server";
 import { Art15Form } from "./_art15";
 import { ZonaDePerigoDaOrganizacao } from "./_danger-zone";
@@ -96,6 +97,7 @@ export default async function TenantSettingsPage() {
             media_retention_enforced: row.media_retention_enforced,
             dpo_email: row.dpo_email,
             privacy_policy_url: row.privacy_policy_url,
+            logo_url: logoColadaDe(row.settings),
           }}
         />
       )}

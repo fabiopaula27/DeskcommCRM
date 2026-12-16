@@ -351,10 +351,16 @@ export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<Docume
       <Page size="A4" style={s.page}>
         <View style={s.faixa}>
           <View style={s.marca}>
-            {/* Logo fictícia por decisão do usuário (16/12): a logo real da Marca fica para depois. */}
-            <View style={[s.logoFundo, s.logoFicticia]}>
-              <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
-            </View>
+            {/* Logo da organização; sem ela, o quadro fictício "SUA LOGO". */}
+            {d.marca.logoUrl ? (
+              <View style={s.logoFundo}>
+                <Image src={d.marca.logoUrl} style={s.logo} />
+              </View>
+            ) : (
+              <View style={[s.logoFundo, s.logoFicticia]}>
+                <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
+              </View>
+            )}
             {d.marca.app_name ? <Text style={s.empresa}>{d.marca.app_name}</Text> : null}
           </View>
           <View>

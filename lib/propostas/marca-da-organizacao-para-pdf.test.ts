@@ -14,7 +14,7 @@ function montarSupabase(settings: unknown) {
 describe("marcaDaOrganizacaoParaPdf", () => {
   it("organização SEM marca configurada: tudo null (nunca cai para instalação/produto)", async () => {
     const db = montarSupabase(null);
-    expect(await marcaDaOrganizacaoParaPdf(db, "org-1")).toEqual({ appName: null, accentHex: null, logoUrl: null });
+    expect(await marcaDaOrganizacaoParaPdf(db, "org-1")).toEqual({ appName: null, accentHex: null, logoUrl: null, logoUrlColada: null });
   });
 
   it("organização com app_name e accent_hex configurados: devolve os dois", async () => {
@@ -32,6 +32,18 @@ describe("marcaDaOrganizacaoParaPdf", () => {
 
   it("settings malformado: degrada para tudo null, nunca lança", async () => {
     const db = montarSupabase("string-invalida");
-    await expect(marcaDaOrganizacaoParaPdf(db, "org-1")).resolves.toEqual({ appName: null, accentHex: null, logoUrl: null });
+    await expect(marcaDaOrganizacaoParaPdf(db, "org-1")).resolves.toEqual({ appName: null, accentHex: null, logoUrl: null, logoUrlColada: null });
+  });
+});
+
+describe("marcaDaOrganizacaoParaPdf — URL da logo da tela Organização", () => {
+  it("documentos.logo_url vence a logo da Marca e vem em logoUrlColada", async () => {
+    const db = montarSupabase({ documentos: { logo_url: "https://exemplo.com/logo.png" }, branding: { app_name: "X", accent_hex: null, logo_path: null } });
+    const r = await marcaDaOrganizacaoParaPdf(db, "org-1");
+    expect(r.logoUrlColada).toBe("https://exemplo.com/logo.png");
+  });
+  it("sem marca mas com a URL: a URL ainda chega", async () => {
+    const db = montarSupabase({ documentos: { logo_url: "https://exemplo.com/l.png" } });
+    expect((await marcaDaOrganizacaoParaPdf(db, "org-1")).logoUrlColada).toBe("https://exemplo.com/l.png");
   });
 });

@@ -263,3 +263,18 @@ describe("pipelineConfigPatchSchema — entrada do Inbox por funil (#3011)", () 
     expect(r.success && r.data.entrada_do_inbox).toBeUndefined();
   });
 });
+
+describe("tenantSchema — URL da logo (propostas e contratos)", () => {
+  const base = {
+    display_name: "Acme", legal_name: "Acme LTDA", timezone: "America/Sao_Paulo", locale: "pt-BR",
+    currency: "BRL", media_retention_days: 90, media_retention_enforced: true,
+  };
+  it("aceita https, vazio vira null", () => {
+    expect(tenantSchema.parse({ ...base, logo_url: "https://acme.com/logo.png" }).logo_url).toBe("https://acme.com/logo.png");
+    expect(tenantSchema.parse({ ...base, logo_url: "" }).logo_url).toBeNull();
+  });
+  it("recusa http e texto que não é URL", () => {
+    expect(tenantSchema.safeParse({ ...base, logo_url: "http://acme.com/logo.png" }).success).toBe(false);
+    expect(tenantSchema.safeParse({ ...base, logo_url: "logo" }).success).toBe(false);
+  });
+});

@@ -256,6 +256,19 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               onChange={(e) => set("privacy_policy_url", e.target.value || null)}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="logo_url">{t("URL da logo (propostas e contratos)")}</Label>
+            <Input
+              id="logo_url"
+              type="url"
+              placeholder="https://..."
+              value={form.logo_url ?? ""}
+              onChange={(e) => set("logo_url", e.target.value || null)}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("Aparece no cabeçalho do PDF. Use um endereço https de imagem (PNG ou JPG).")}
+            </p>
+          </div>
         </div>
 
         <div className="flex sm:justify-end">

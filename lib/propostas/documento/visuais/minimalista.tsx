@@ -7,6 +7,7 @@
 // e o total com o valor na cor da marca. Ritmo de espaçamento em 4/8 pt.
 import {
   Document,
+  Image,
   type DocumentProps,
   Page,
   StyleSheet,
@@ -242,10 +243,14 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
     <Document title={tituloDoDocumento(d)}>
       <Page size="A4" style={s.page}>
         <View style={s.cabecalho}>
-          {/* Logo fictícia por decisão do usuário (16/12): a logo real da Marca fica para depois. */}
-          <View style={s.logoFicticia}>
-            <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
-          </View>
+          {/* Logo da organização; sem ela, o quadro fictício "SUA LOGO". */}
+          {d.marca.logoUrl ? (
+            <Image src={d.marca.logoUrl} style={s.logo} />
+          ) : (
+            <View style={s.logoFicticia}>
+              <Text style={s.logoFicticiaTexto}>SUA LOGO</Text>
+            </View>
+          )}
           <View>
             {d.marca.app_name || empresa?.nome ? (
               <Text style={s.empresa}>{empresa?.nome || d.marca.app_name}</Text>

@@ -23,6 +23,7 @@ import {
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
 import { dataIsoNoFuso } from "./data-no-fuso";
 import { lerContrato, lerParcelas, lerTipoDocumento, lerVisual, type DadosDoContrato } from "./estrutura";
+import { baixarLogoParaPdf } from "./logo-para-pdf";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
@@ -198,7 +199,7 @@ export async function montarPdfDaProposta(
     moeda: proposta.moeda,
     validUntil: proposta.valid_until,
     condicoes: proposta.condicoes,
-    marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
+    marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: (await baixarLogoParaPdf(marca.logoUrlColada)) ?? marca.logoUrl },
     tipoDocumento,
     visual: lerVisual(proposta.visual_slug),
     parcelas: lerParcelas(proposta.parcelas),

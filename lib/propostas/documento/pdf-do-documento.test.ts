@@ -382,7 +382,7 @@ describe("ordem do documento e logo fictícia (spec de 16/12)", () => {
           contrato: CONTRATO,
           parcelas: PARCELAS,
           secoes: [{ id: "observacoes", title: "OBSERVAÇÕES", body: "Texto da observação", faltantes: [] }],
-          marca: { app_name: "Acme", accent_hex: null, logoUrl: "https://exemplo.invalid/logo.png" },
+          marca: { app_name: "Acme", accent_hex: null, logoUrl: null },
         }),
       );
       const iServicos = texto.indexOf("SERVIÇOS");
@@ -412,6 +412,24 @@ describe("ordem do documento e logo fictícia (spec de 16/12)", () => {
       const ocorrencias = texto.split("Site").length - 1;
       expect(ocorrencias).toBe(1);
       expect(texto.indexOf("Site")).toBeLessThan(texto.indexOf("corpo summary"));
+    });
+  }
+});
+
+const PNG_1X1 =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+describe("logo da organização no PDF", () => {
+  for (const visual of ["executivo", "minimalista"] as const) {
+    it(`${visual}: com logo, mostra a imagem e não o quadro SUA LOGO`, async () => {
+      const texto = await extractPdfText(
+        await renderDocumentoPdf({ ...BASE, visual, marca: { app_name: "Acme", accent_hex: null, logoUrl: PNG_1X1 } }),
+      );
+      expect(texto).not.toContain("SUA LOGO");
+    });
+    it(`${visual}: sem logo, mostra o quadro SUA LOGO`, async () => {
+      const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }));
+      expect(texto).toContain("SUA LOGO");
     });
   }
 });
