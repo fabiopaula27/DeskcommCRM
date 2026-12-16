@@ -4,7 +4,7 @@ import { baixarLogoParaPdf } from "./logo-para-pdf";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const resposta = (corpo: Uint8Array, tipo: string, ok = true) =>
-  ({ ok, headers: new Headers({ "content-type": tipo }), arrayBuffer: async () => corpo.buffer }) as unknown as Response;
+  new Response(corpo, { status: ok ? 200 : 500, headers: { "content-type": tipo } });
 const seguro = vi.fn(async () => {});
 
 describe("baixarLogoParaPdf", () => {
@@ -31,5 +31,21 @@ describe("baixarLogoParaPdf", () => {
   it("vazio ou nulo: null", async () => {
     expect(await baixarLogoParaPdf(null)).toBeNull();
     expect(await baixarLogoParaPdf("   ")).toBeNull();
+  });
+  it("corpo sem fim para de ler ao passar de 2 MB, sem acumular tudo", async () => {
+    let lidos = 0;
+    const infinito = new ReadableStream<Uint8Array>({
+      pull(c) { lidos += 1; c.enqueue(new Uint8Array(500_000)); if (lidos > 100) c.close(); },
+    });
+    const f = (async () => new Response(infinito, { headers: { "content-type": "image/png" } })) as unknown as typeof fetch;
+    expect(await baixarLogoParaPdf("https://x.com/l.png", { fetch: f, validarDestino: async () => {} })).toBeNull();
+    expect(lidos).toBeLessThan(10);
+  });
+  it("content-length acima do limite: null sem ler o corpo", async () => {
+    let lido = false;
+    const corpo = new ReadableStream<Uint8Array>({ pull(c) { lido = true; c.close(); } }, { highWaterMark: 0 });
+    const f = (async () => new Response(corpo, { headers: { "content-type": "image/png", "content-length": "9000000" } })) as unknown as typeof fetch;
+    expect(await baixarLogoParaPdf("https://x.com/l.png", { fetch: f, validarDestino: async () => {} })).toBeNull();
+    expect(lido).toBe(false);
   });
 });

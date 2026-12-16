@@ -26,10 +26,32 @@ export async function baixarLogoParaPdf(url: string | null | undefined, deps: De
     if (!resp.ok) return null;
     const tipo = (resp.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     if (!TIPOS.has(tipo)) return null;
-    const bytes = Buffer.from(await resp.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) return null;
+    const declarado = Number(resp.headers.get("content-length") ?? "0");
+    if (declarado > MAX_BYTES) return null;
+    const bytes = await lerAteOLimite(resp);
+    if (!bytes || bytes.byteLength === 0) return null;
     return `data:${tipo === "image/jpg" ? "image/jpeg" : tipo};base64,${bytes.toString("base64")}`;
   } catch {
     return null;
   }
+}
+
+// Lê o corpo em pedaços e desiste ao passar do limite: um servidor que manda
+// bytes sem parar não consegue encher a memória do processo.
+async function lerAteOLimite(resp: Response): Promise<Buffer | null> {
+  if (!resp.body) return null;
+  const leitor = resp.body.getReader();
+  const pedacos: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await leitor.cancel().catch(() => {});
+      return null;
+    }
+    pedacos.push(value);
+  }
+  return Buffer.concat(pedacos);
 }
