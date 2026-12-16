@@ -300,7 +300,7 @@ describe("DocumentoCanvas — P1 (edição)", () => {
     responderDocumento(docBase({
       secoes: [{ id: "obs", title: "OBSERVAÇÕES", body: "CNPJ 60.363.026/0001-26 fim", bruto: "CNPJ  fim", faltantes: [] }],
     }));
-    render(<DocumentoCanvas propostaId="p1" podeRevisar emRascunho usaSecoesLivres />);
+    render(<DocumentoCanvas propostaId="p1" podeRevisar emRascunho usaSecoesLivres ehContrato />);
     const caixa = (await screen.findByLabelText("OBSERVAÇÕES")) as HTMLTextAreaElement;
     expect(caixa.value).toBe("CNPJ  fim");
     caixa.focus();

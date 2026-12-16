@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
-import { GRUPOS_DE_CAMPOS, inserirVariavel } from "@/lib/propostas/documento/campos-inseriveis";
+import { gruposDeCampos, inserirVariavel } from "@/lib/propostas/documento/campos-inseriveis";
 import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 
 interface SecaoDocumento {
@@ -92,6 +92,8 @@ export interface DocumentoCanvasProps {
    * modelo, e o seletor de modelo não pode tomar o lugar dele.
    */
   usaSecoesLivres?: boolean;
+  /** Documento do tipo contrato: só nele o "Inserir campo" oferece Contratante, Contratado e Contrato. */
+  ehContrato?: boolean;
 }
 
 const DICA_POR_ONDE: Record<Exclude<Onde, "briefing">, string> = {
@@ -152,6 +154,7 @@ function EditorDeSecao({
   onRestaurar,
   podeRestaurar,
   t,
+  ehContrato,
 }: {
   secao: SecaoDocumento;
   podeRestaurar: boolean;
@@ -159,6 +162,7 @@ function EditorDeSecao({
   onSalvar: (texto: string) => void;
   onRestaurar: () => void;
   t: Traduz;
+  ehContrato: boolean;
 }) {
   const original = secao.bruto ?? secao.body;
   const [texto, setTexto] = useState(original);
@@ -191,7 +195,7 @@ function EditorDeSecao({
             }}
           >
             <option value="">{t("+ Inserir campo")}</option>
-            {GRUPOS_DE_CAMPOS.map((g) => (
+            {gruposDeCampos(ehContrato).map((g) => (
               <optgroup key={g.grupo} label={t(g.grupo)}>
                 {g.campos.map((c) => (
                   <option key={c.caminho} value={c.caminho}>
@@ -224,7 +228,7 @@ function EditorDeSecao({
   );
 }
 
-export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = false, versao = 0, onModeloConfirmado, usaSecoesLivres = false }: DocumentoCanvasProps) {
+export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = false, versao = 0, onModeloConfirmado, usaSecoesLivres = false, ehContrato = false }: DocumentoCanvasProps) {
   const t = useT();
   const [doc, setDoc] = useState<Documento | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -445,6 +449,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
               secao={s}
               ocupado={ocupado}
               podeRestaurar={!usaSecoesLivres}
+              ehContrato={ehContrato}
               t={t}
               onSalvar={(texto) =>
                 executar(() => apiClient.patch(`/api/v1/proposals/${propostaId}/documento`, { secaoId: s.id, texto }))

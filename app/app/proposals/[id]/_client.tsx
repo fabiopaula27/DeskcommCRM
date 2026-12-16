@@ -23,6 +23,7 @@ import {
   type TipoDocumento,
   type VisualSlug,
 } from "@/lib/propostas/estrutura";
+import { secoesDoDocumentoComoLivres } from "@/lib/propostas/documento/campos-inseriveis";
 import { MOTIVO_CONTRATO_INCOMPLETO, contratoEstaCompleto } from "@/lib/propostas/prontidao-da-proposta";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
 import { DadosDoContratoForm } from "../_components/DadosDoContratoForm";
@@ -488,13 +489,10 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
   /** As seções que o documento mostra agora, no formato de seção livre. */
   async function carregarSecoesAtuais(): Promise<SecaoLivre[]> {
-    const res = await apiClient.get<ApiSuccess<{ secoes: Array<{ id: string; title: string; body: string }> }>>(
+    const res = await apiClient.get<ApiSuccess<{ secoes: Array<{ id: string; title: string; body: string; bruto?: string }> }>>(
       `/api/v1/proposals/${id}/documento`,
     );
-    const vistos = new Set<string>();
-    return (res.data.secoes ?? [])
-      .filter((s) => (vistos.has(s.id) ? false : (vistos.add(s.id), true)))
-      .map((s) => ({ id: s.id, titulo: s.title.slice(0, 120), texto: s.body.slice(0, 20000) }));
+    return secoesDoDocumentoComoLivres(res.data.secoes ?? []);
   }
 
   /** As seções do MODELO (ignora seções livres e reescritas): texto de seção adicionada. */
@@ -593,6 +591,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           emRascunho={proposta.status === "rascunho"}
           versao={versaoDoDocumento}
           usaSecoesLivres={proposta.secoes !== null}
+          ehContrato={proposta.tipo_documento === "contrato"}
           onModeloConfirmado={(slug) => setProposta((p) => p && { ...p, template_slug: slug })}
         />
         {editavel && (
