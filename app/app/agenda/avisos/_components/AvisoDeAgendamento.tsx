@@ -59,6 +59,7 @@ import {
   type StatusDaEntregaDeAgendamento,
 } from "@/lib/agenda/vocabulario-do-aviso-de-agendamento";
 import { ApiError } from "@/lib/api/types";
+import { escolhaInicialDoCanal } from "@/lib/channels/principal";
 import { normalizarTelefoneDeAviso, telefoneDeAvisoValido } from "@/lib/escalacao/estado-do-aviso";
 import { FRASE_DO_ERRO_DO_AVISO } from "@/lib/escalacao/vocabulario-do-aviso";
 import { CheckCircle, PaperPlaneTilt, WarningOctagon } from "@/lib/ui/icons";
@@ -76,7 +77,17 @@ type Rascunho = RascunhoDoAvisoDeAgendamento;
 
 function rascunhoDoEstado(estado: EstadoDaTelaDoAvisoDeAgendamento): Rascunho {
   if (!estado.config) {
-    return { usaNumeroDoCaso: estado.aviso_de_caso !== null, canal: "", telefone: "", grupo: SEM_GRUPO, ligado: false };
+    return {
+      usaNumeroDoCaso: estado.aviso_de_caso !== null,
+      // Sem nada salvo, vem a conexão principal — pré-seleção, não gravação.
+      canal: escolhaInicialDoCanal(
+        null,
+        estado.conexoes.filter((c) => c.aceitaMensagemLivre),
+      ),
+      telefone: "",
+      grupo: SEM_GRUPO,
+      ligado: false,
+    };
   }
   return {
     usaNumeroDoCaso: estado.config.usa_numero_do_aviso_de_caso,

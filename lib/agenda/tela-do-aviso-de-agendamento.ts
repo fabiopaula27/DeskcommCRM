@@ -34,6 +34,8 @@ export interface ConexaoDoAvisoDeAgendamento {
   status: string;
   /** Capacidade, nunca provedor (`lib/channels/selectable.ts`). */
   aceitaMensagemLivre: boolean;
+  /** A conexão principal: vem pré-selecionada quando nada foi salvo. */
+  isPrincipal: boolean;
 }
 
 export interface ConfigDoAvisoDeAgendamentoNaTela {
@@ -163,6 +165,7 @@ async function lerConexoes(db: SupabaseClient, orgId: string): Promise<ConexaoDo
       nome: c.display_name,
       status: c.status,
       aceitaMensagemLivre: c.aceitaMensagemLivre,
+      isPrincipal: c.isPrincipal,
     }));
   } catch (err) {
     logger.warn("[aviso-de-agendamento] conexões não lidas", {

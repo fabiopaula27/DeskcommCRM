@@ -897,6 +897,13 @@ export const DICIONARIO: Traducoes = {
   "Telefone": { es: "Teléfono" },
   // Spec 31 (B1): os telefones da ficha. "Fixo", "Celular" e "Outro" já existem acima.
   "Principal": { es: "Principal" },
+  "Marcar como principal": { es: "Marcar como principal" },
+  "Assumir os serviços de": { es: "Asumir los servicios de" },
+  "Serviços transferidos.": { es: "Servicios transferidos." },
+  "passam a usar este número.": { es: "pasan a usar este número." },
+  "Os lembretes da agenda, avisos, automações, campanhas, agentes e conversas de": { es: "Los recordatorios de la agenda, avisos, automatizaciones, campañas, agentes y conversaciones de" },
+  "Não foi possível marcar como principal.": { es: "No se pudo marcar como principal." },
+  "Não foi possível transferir os serviços.": { es: "No se pudieron transferir los servicios." },
   "Tem WhatsApp": { es: "Tiene WhatsApp" },
   "Sem WhatsApp": { es: "Sin WhatsApp" },
   "WhatsApp: não sabemos": { es: "WhatsApp: no sabemos" },

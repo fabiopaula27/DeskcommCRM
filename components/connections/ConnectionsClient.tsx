@@ -320,6 +320,21 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
     [invalidate, t],
   );
 
+  const handleMarcarPrincipal = useCallback(
+    async (c: ChannelSession) => {
+      setBusyId(c.id);
+      try {
+        await apiClient.post(`/api/v1/channel-sessions/${c.id}/principal`, { principal: true });
+        invalidate();
+      } catch (err) {
+        toast.error(errMsg(err, "Não foi possível marcar como principal.", t));
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [invalidate, t],
+  );
+
   const forcePair = useCallback(
     async (sessionId: string) => {
       await apiClient.post(`/api/v1/channel-sessions/${sessionId}/reconnect`, { force: true });
@@ -585,6 +600,11 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
                       <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
+                      {c.is_principal && (
+                        <Badge variant="success" className="shrink-0">
+                          {t("Principal")}
+                        </Badge>
+                      )}
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
                           {t("API oficial")}
@@ -609,6 +629,9 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                 {dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
                 {dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
+                {c.status === "WORKING" && !pausado && (
+                  <AssumirServicos canal={c} onDone={invalidate} />
+                )}
                 <div className="mt-auto flex flex-wrap gap-2">
                   <RenomearConexao
                     channelId={c.id}
@@ -632,6 +655,17 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                         <ArrowsClockwise size={14} aria-hidden />
                       )}
                       {t("Reconectar")}
+                    </Button>
+                  )}
+                  {!c.is_principal && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === c.id}
+                      aria-label={`${t("Marcar como principal")} ${channelLabel(c, t)}`}
+                      onClick={() => void handleMarcarPrincipal(c)}
+                    >
+                      {t("Marcar como principal")}
                     </Button>
                   )}
                   <Button variant="outline" size="sm" onClick={() => setAntiBanId(c.id)}>
@@ -720,6 +754,82 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
           onForcePair={forcePair}
         />
       )}
+    </div>
+  );
+}
+
+interface ConexaoAssumivel {
+  id: string;
+  phone_number: string | null;
+  label: string | null;
+}
+
+/**
+ * "Assumir os serviços de {número}" — numa conexão que envia, move para ela o que
+ * ficou preso a uma conexão ARQUIVADA (lembretes, avisos, automações, campanhas,
+ * agentes e conversas). Só aparece quando a rota lista alguma arquivada; a rota
+ * é só de admin, então o 403 (ou qualquer falha da consulta) apenas esconde o
+ * bloco — nunca vira erro na tela.
+ */
+function AssumirServicos({ canal, onDone }: { canal: ChannelSession; onDone: () => void }) {
+  const t = useT();
+  const [alvo, setAlvo] = useState<ConexaoAssumivel | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const consulta = useQuery({
+    queryKey: ["channel-session-assumiveis", canal.id],
+    queryFn: () =>
+      apiClient.get<{ data: { assumiveis: ConexaoAssumivel[] } }>(
+        `/api/v1/channel-sessions/${canal.id}/assumir`,
+      ),
+    retry: false,
+  });
+  const assumiveis = consulta.data?.data?.assumiveis ?? [];
+  if (assumiveis.length === 0) return null;
+  const rotulo = (a: ConexaoAssumivel) => a.phone_number || a.label || t("Número sem nome");
+
+  async function confirmar() {
+    if (!alvo) return;
+    setEnviando(true);
+    try {
+      await apiClient.post(`/api/v1/channel-sessions/${canal.id}/assumir`, { de: alvo.id });
+      toast.success(t("Serviços transferidos."));
+      setAlvo(null);
+      onDone();
+      void consulta.refetch();
+    } catch (err) {
+      toast.error(errMsg(err, "Não foi possível transferir os serviços.", t));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2">
+      {assumiveis.map((a) => (
+        <Button key={a.id} variant="outline" size="sm" onClick={() => setAlvo(a)}>
+          {`${t("Assumir os serviços de")} ${rotulo(a)}`}
+        </Button>
+      ))}
+      <Dialog open={alvo !== null} onOpenChange={(aberto) => !aberto && !enviando && setAlvo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{alvo ? `${t("Assumir os serviços de")} ${rotulo(alvo)}` : ""}</DialogTitle>
+            <DialogDescription>
+              {alvo
+                ? `${t("Os lembretes da agenda, avisos, automações, campanhas, agentes e conversas de")} ${rotulo(alvo)} ${t("passam a usar este número.")}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" disabled={enviando} onClick={() => setAlvo(null)}>
+              {t("Cancelar")}
+            </Button>
+            <Button size="sm" disabled={enviando} onClick={() => void confirmar()}>
+              {t("Assumir")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

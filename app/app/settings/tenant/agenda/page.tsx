@@ -123,6 +123,7 @@ export default async function TiposDeAgendamentoPage() {
         erroCanais={erroCanais ? erroCanais.message : null}
         canais={canais.map((c) => ({
           id: c.id,
+          isPrincipal: c.isPrincipal,
           nome: `${t(c.display_name)}${c.phone_number && c.display_name !== c.phone_number ? ` · ${c.phone_number}` : ""}${c.status === "WORKING" ? "" : ` · ${rotuloDoEstadoDoCanal(c.status, t)}`}`,
         }))}
         erroModelos={erroModelos ? erroModelos.message : null}

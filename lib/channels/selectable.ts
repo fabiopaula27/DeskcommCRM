@@ -46,11 +46,13 @@ export interface SelectableChannel {
    * quem já consumia `SelectableChannel` não muda uma linha.
    */
   aceitaMensagemLivre: boolean;
+  /** A conexão principal da organização (migration 9126). Só PRÉ-seleciona seletores. */
+  isPrincipal: boolean;
 }
 
 // `provider` entra no `select` por causa de `aceitaMensagemLivre`. Ele é lido
 // aqui e MORRE aqui: o DTO leva a capacidade, nunca o nome do provedor.
-const COLUNAS = "id, display_name, status, phone_number, waha_session_name, provider";
+const COLUNAS = "id, display_name, status, phone_number, waha_session_name, provider, is_principal";
 
 interface LinhaCanal {
   id: string;
@@ -59,6 +61,7 @@ interface LinhaCanal {
   phone_number: string | null;
   waha_session_name: string | null;
   provider: string | null;
+  is_principal?: boolean | null;
 }
 
 /**
@@ -123,5 +126,6 @@ export async function listSelectableChannels(
     status: c.status,
     phone_number: c.phone_number ?? null,
     aceitaMensagemLivre: aceitaMensagemLivre(c.provider),
+    isPrincipal: c.is_principal === true,
   }));
 }

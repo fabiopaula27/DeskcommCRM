@@ -24,6 +24,8 @@ export interface ChannelSession {
   /** `metadata.disabled === true` = canal pausado pelo operador (quarentena). Ausente em respostas antigas em cache. */
   metadata?: Record<string, unknown> | null;
   created_at: string;
+  /** O número principal da organização (migration 9126). Ausente em respostas antigas em cache. */
+  is_principal?: boolean;
 }
 
 export type ConnectionHealth = "connected" | "connecting" | "down" | "none" | "unknown";
