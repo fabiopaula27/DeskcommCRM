@@ -43,7 +43,7 @@ const estruturaSchema = z.object({
   secoes: z
     .array(secaoLivreSchema)
     .max(MAX_SECOES)
-    .refine((l) => new Set(l.map((s) => s.id)).size === l.length),
+    .refine((l) => new Set(l.map((s) => s.id)).size === l.length, { message: "IDs de seção repetidos." }),
 });
 const patchSchema = z.union([secaoSchema, campoSchema, estruturaSchema]);
 
@@ -92,6 +92,29 @@ async function buscarContato(admin: Admin, orgId: string, contactId: string | nu
     .maybeSingle();
   return (data as ContatoParaDocumento | null) ?? null;
 }
+
+/**
+ * UPDATE de rascunho com a trava NO WHERE: a checagem de status na leitura não
+ * vale se a proposta foi enviada entre a leitura e a escrita. `atualizou` é
+ * falso quando nenhuma linha casou (virou não-rascunho no meio).
+ */
+async function atualizarRascunho(
+  admin: Admin,
+  orgId: string,
+  id: string,
+  mudanca: Record<string, unknown>,
+): Promise<{ error: boolean; atualizou: boolean }> {
+  const { data, error } = await admin
+    .from("crm_proposals")
+    .update(mudanca)
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .eq("status", "rascunho")
+    .select("id");
+  return { error: Boolean(error), atualizou: (data ?? []).length > 0 };
+}
+
+const MSG_NAO_RASCUNHO = "Só é possível editar o documento de uma proposta em rascunho.";
 
 function comoObjeto(valor: unknown): Record<string, unknown> {
   return valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
@@ -193,7 +216,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
 
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
+  if (!parsed.success) {
+    const repetidos = parsed.error.issues.some((i) => i.message === "IDs de seção repetidos.");
+    return fail("validation_failed", t(repetidos ? "IDs de seção repetidos." : "Campos inválidos."), 422, { requestId });
+  }
 
   const admin = createAdminClient();
   const proposta = await buscarProposta(admin, authz.org.orgId, id);
@@ -201,9 +227,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // Achado do plano M6 que ficou sem dono: editar uma proposta já enviada
   // mudava a tela sem mudar o que o cliente recebeu.
   if (proposta.status !== "rascunho") {
-    return fail("proposal_context_stale", t("Só é possível editar o documento de uma proposta em rascunho."), 409, {
-      requestId,
-    });
+    return fail("proposal_context_stale", t(MSG_NAO_RASCUNHO), 409, { requestId });
   }
 
   if ("campo" in parsed.data) {
@@ -222,12 +246,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
 
     const briefing = definirCaminho(comoObjeto(proposta.briefing_json), campo, valor);
-    const { error } = await admin
-      .from("crm_proposals")
-      .update({ briefing_json: briefing })
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", id);
-    if (error) return fail("internal_error", t("Falha ao salvar o campo."), 500, { requestId });
+    const r = await atualizarRascunho(admin, authz.org.orgId, id, { briefing_json: briefing });
+    if (r.error) return fail("internal_error", t("Falha ao salvar o campo."), 500, { requestId });
+    if (!r.atualizou) return fail("proposal_context_stale", t(MSG_NAO_RASCUNHO), 409, { requestId });
 
     void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
     void audit({
@@ -244,12 +265,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   if ("secoes" in parsed.data) {
     const lista = parsed.data.secoes;
-    const { error } = await admin
-      .from("crm_proposals")
-      .update({ secoes: lista })
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", id);
-    if (error) return fail("internal_error", t("Falha ao salvar as seções."), 500, { requestId });
+    const r = await atualizarRascunho(admin, authz.org.orgId, id, { secoes: lista });
+    if (r.error) return fail("internal_error", t("Falha ao salvar as seções."), 500, { requestId });
+    if (!r.atualizou) return fail("proposal_context_stale", t(MSG_NAO_RASCUNHO), 409, { requestId });
 
     void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
     void audit({
@@ -275,12 +293,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       return fail("not_found", t("Seção não encontrada."), 404, { requestId });
     }
     const novas = livres.map((s) => (s.id === secaoId ? { ...s, texto } : s));
-    const { error } = await admin
-      .from("crm_proposals")
-      .update({ secoes: novas })
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", id);
-    if (error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+    const r = await atualizarRascunho(admin, authz.org.orgId, id, { secoes: novas });
+    if (r.error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+    if (!r.atualizou) return fail("proposal_context_stale", t(MSG_NAO_RASCUNHO), 409, { requestId });
 
     void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
     void audit({
@@ -300,12 +315,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   else editadas[secaoId] = texto;
   const secoesEditadas = Object.keys(editadas).length > 0 ? editadas : null;
 
-  const { error } = await admin
-    .from("crm_proposals")
-    .update({ secoes_editadas: secoesEditadas })
-    .eq("organization_id", authz.org.orgId)
-    .eq("id", id);
-  if (error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+  const r = await atualizarRascunho(admin, authz.org.orgId, id, { secoes_editadas: secoesEditadas });
+  if (r.error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+  if (!r.atualizou) return fail("proposal_context_stale", t(MSG_NAO_RASCUNHO), 409, { requestId });
 
   void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
   void audit({

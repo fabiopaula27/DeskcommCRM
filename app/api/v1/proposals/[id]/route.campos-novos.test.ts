@@ -24,7 +24,7 @@ const CONTACT_ID = "77777777-7777-4777-8777-777777777777";
 
 type Linha = Record<string, unknown>;
 
-function montarMundo(opts: { status?: string; contrato?: Linha | null } = {}) {
+function montarMundo(opts: { status?: string; contrato?: Linha | null; extra?: Linha } = {}) {
   const proposta: Linha = {
     id: PROPOSAL_ID,
     organization_id: ORG_ID,
@@ -34,6 +34,7 @@ function montarMundo(opts: { status?: string; contrato?: Linha | null } = {}) {
     moeda: "BRL",
     tipo_documento: "proposta",
     contrato: opts.contrato ?? null,
+    ...opts.extra,
   };
   const tabelas: Record<string, Linha[]> = {
     crm_proposals: [proposta],
@@ -107,6 +108,29 @@ describe("PATCH /api/v1/proposals/[id] — campos novos", () => {
       action: "proposal.edited",
       metadata: expect.objectContaining({ campos: expect.arrayContaining(["parcelas", "visual_slug"]) }),
     }));
+  });
+
+  it("auditoria lista só o que mudou frente à linha gravada", async () => {
+    const mundo = montarMundo({
+      extra: { visual_slug: "moderno", parcelas: [parcela], titulo: "Igual", contrato: { b: 1, a: { y: 2, x: 1 } } },
+    });
+    const res = await mundo.PATCH({
+      revision: 1,
+      itens: [],
+      titulo: "Igual",
+      visual_slug: "moderno",
+      parcelas: [{ ...parcela, valor_cents: 900 }],
+      tipo_documento: "proposta",
+    });
+    expect(res.status).toBe(200);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: { campos: ["parcelas"] } }));
+  });
+
+  it("jsonb igual em outra ordem de chaves não conta como alteração", async () => {
+    const mundo = montarMundo({ extra: { secoes: [{ texto: "t", titulo: "T", id: "a" }] } });
+    const res = await mundo.PATCH({ revision: 1, itens: [], secoes: [{ id: "a", titulo: "T", texto: "t" }] });
+    expect(res.status).toBe(200);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: { campos: [] } }));
   });
 
   it("61 parcelas: 422 validation_failed", async () => {

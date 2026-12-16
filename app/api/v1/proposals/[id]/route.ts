@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
@@ -46,6 +47,20 @@ const CAMPOS_EDITAVEIS = [
   "titulo", "condicoes", "valid_until", "prazo_dias_uteis", "pagamento",
   "tipo_documento", "visual_slug", "parcelas", "secoes", "contrato",
 ] as const;
+
+/** Serialização canônica (chaves ordenadas): o jsonb do Postgres não preserva a ordem. */
+function canonico(v: unknown): string {
+  if (v === undefined || v === null) return "null";
+  if (Array.isArray(v)) return `[${v.map(canonico).join(",")}]`;
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonico(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+function mesmoValor(a: unknown, b: unknown): boolean {
+  return canonico(a) === canonico(b);
+}
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -132,7 +147,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // outra organização"), não o 404 do plano, de propósito.
   const { data: propostaAtual } = await supabase
     .from("crm_proposals")
-    .select("moeda, contact_id, contrato")
+    .select("moeda, contact_id, contrato, " + CAMPOS_EDITAVEIS.filter((c) => c !== "contrato").join(", "))
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
@@ -152,12 +167,22 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // do contato da proposta (Contratante) e da organização (Contratado), ambos
   // filtrados pela organização da SESSÃO — nunca do body.
   let contratoInicial: DadosDoContrato | undefined;
-  const atual = propostaAtual as { moeda: string; contact_id: string | null; contrato: unknown };
+  const atual = propostaAtual as unknown as { moeda: string; contact_id: string | null; contrato: unknown } & Record<string, unknown>;
   if (input.tipo_documento === "contrato" && input.contrato === undefined && atual.contrato == null) {
     contratoInicial = await snapshotDoContrato(supabase, authz.org.orgId, atual.contact_id);
   }
-  const camposAlterados: string[] = CAMPOS_EDITAVEIS.filter((campo) => input[campo] !== undefined);
-  if (contratoInicial && !camposAlterados.includes("contrato")) camposAlterados.push("contrato");
+  // Só o que de fato mudou frente à linha lida (jsonb comparado por valor, não
+  // por ordem de chaves): reenviar o formulário inteiro não polui a auditoria.
+  const novoValor = (campo: (typeof CAMPOS_EDITAVEIS)[number]): unknown => {
+    if (campo === "contrato" && contratoInicial) return contratoInicial;
+    if (campo === "pagamento" && input.pagamento === "") return null;
+    return input[campo];
+  };
+  const camposAlterados: string[] = CAMPOS_EDITAVEIS.filter(
+    (campo) =>
+      (input[campo] !== undefined || (campo === "contrato" && contratoInicial !== undefined)) &&
+      !mesmoValor(novoValor(campo), atual[campo]),
+  );
 
   const { data: proposta, error } = await supabase
     .from("crm_proposals")
@@ -232,6 +257,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
 }
 
+/** Razão social primeiro, depois o nome de exibição; vazio quando não há nenhum. */
+function nomeDaOrganizacao(o: { legal_name: string | null; display_name: string | null }): string {
+  for (const bruto of [o.legal_name, o.display_name]) {
+    const v = (bruto ?? "").trim();
+    if (v !== "") return v;
+  }
+  return "";
+}
+
 async function snapshotDoContrato(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
@@ -246,7 +280,7 @@ async function snapshotDoContrato(
     .maybeSingle();
   if (org) {
     const o = org as { legal_name: string | null; display_name: string | null; cnpj: string | null };
-    contratado.nome = (o.legal_name?.trim() || o.display_name?.trim() || "").slice(0, 200);
+    contratado.nome = nomeDaOrganizacao(o).slice(0, 200);
     contratado.documento = (o.cnpj ?? "").slice(0, 40);
   }
   if (contactId) {
@@ -258,7 +292,7 @@ async function snapshotDoContrato(
       .maybeSingle();
     if (contato) {
       const c = contato as { name: string | null; display_name: string | null; phone_number: string | null; email: string | null };
-      contratante.nome = (c.name?.trim() || c.display_name?.trim() || "").slice(0, 200);
+      contratante.nome = (nomeDoContato(c) ?? "").slice(0, 200);
       contratante.telefone = (c.phone_number ?? "").slice(0, 40);
       contratante.email = (c.email ?? "").slice(0, 200);
     }

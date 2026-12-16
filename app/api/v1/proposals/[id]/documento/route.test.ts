@@ -36,6 +36,8 @@ interface MundoOpts {
   briefingJson?: Record<string, unknown> | null;
   contato?: { name: string | null; display_name: string | null } | null;
   secoes?: unknown;
+  /** A proposta virou não-rascunho entre a leitura e o UPDATE: nenhuma linha casa. */
+  corridaPerdida?: boolean;
 }
 
 function montarMundo(opts: MundoOpts = {}) {
@@ -89,7 +91,8 @@ function montarMundo(opts: MundoOpts = {}) {
             }
             if ("secoes" in payload) secoesCapturadas = payload.secoes;
             if ("briefing_json" in payload) briefingCapturado = payload.briefing_json as Record<string, unknown>;
-            return { eq: () => ({ eq: () => Promise.resolve({ error: null }) }) };
+            const resultado = Promise.resolve({ error: null, data: opts.corridaPerdida ? [] : [{ id: PROPOSTA_ID }] });
+            return { eq: () => ({ eq: () => ({ eq: () => ({ select: () => resultado }) }) }) };
           },
         };
       }
@@ -361,5 +364,40 @@ describe("seções livres (estrutura)", () => {
   it("PATCH {secoes} fora de rascunho dá 409", async () => {
     montarMundo({ status: "enviada" });
     expect((await patch({ secoes: SECOES })).status).toBe(409);
+  });
+});
+
+describe("PATCH /documento — trava de rascunho no UPDATE (corrida de envio)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const ctx = { params: Promise.resolve({ id: PROPOSTA_ID }) };
+  const patch = (body: unknown) =>
+    PATCH(new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as never, ctx);
+  const SECOES = [{ id: "resumo", titulo: "Resumo", texto: "velho" }];
+
+  it("seção livre: nenhuma linha atualizada dá 409 e não audita", async () => {
+    montarMundo({ templateSlug: null, secoes: SECOES, corridaPerdida: true });
+    const res = await patch({ secaoId: "resumo", texto: "novo" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("proposal_context_stale");
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("estrutura inteira: nenhuma linha atualizada dá 409 e não audita", async () => {
+    montarMundo({ templateSlug: null, corridaPerdida: true });
+    expect((await patch({ secoes: SECOES })).status).toBe(409);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("reescrita de seção do modelo: nenhuma linha atualizada dá 409", async () => {
+    montarMundo({ templateSlug: "web", corridaPerdida: true });
+    expect((await patch({ secaoId: "resumo", texto: "novo" })).status).toBe(409);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("ids de seção repetidos: 422 com a mensagem própria", async () => {
+    montarMundo({ templateSlug: null });
+    const res = await patch({ secoes: [SECOES[0], { ...SECOES[0] }] });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toBe("IDs de seção repetidos.");
   });
 });
