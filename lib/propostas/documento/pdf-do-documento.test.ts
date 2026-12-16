@@ -24,7 +24,15 @@ const BASE: DocumentoPdfInput = {
   versao: 1,
   destinatario: { nome: "Maria" },
   secoes: [secao("summary"), secao("investment"), secao("terms")],
-  itens: [{ descricao: "Site", quantidade: 1, precoUnitarioCents: 350000, descontoCents: 0, imagemUrl: null }],
+  itens: [
+    {
+      descricao: "Site",
+      quantidade: 1,
+      precoUnitarioCents: 350000,
+      descontoCents: 0,
+      imagemUrl: null,
+    },
+  ],
   totalCents: 350000,
   moeda: "BRL",
   validUntil: "2026-10-16",
@@ -34,20 +42,17 @@ const BASE: DocumentoPdfInput = {
 
 describe("blocosDoDocumento", () => {
   it("os itens entram logo depois da seção de investimento (§6.2 da spec de 21/09)", () => {
-    expect(blocosDoDocumento(BASE.secoes).map((b) => (b.tipo === "itens" ? "itens" : b.secao.id))).toEqual([
-      "summary",
-      "investment",
-      "itens",
-      "terms",
-    ]);
+    expect(
+      blocosDoDocumento(BASE.secoes).map((b) => (b.tipo === "itens" ? "itens" : b.secao.id)),
+    ).toEqual(["summary", "investment", "itens", "terms"]);
   });
 
   it("modelo sem seção de investimento: itens no fim", () => {
-    expect(blocosDoDocumento([secao("a"), secao("b")]).map((b) => (b.tipo === "itens" ? "itens" : b.secao.id))).toEqual([
-      "a",
-      "b",
-      "itens",
-    ]);
+    expect(
+      blocosDoDocumento([secao("a"), secao("b")]).map((b) =>
+        b.tipo === "itens" ? "itens" : b.secao.id,
+      ),
+    ).toEqual(["a", "b", "itens"]);
   });
 
   it("zero seções: só os itens", () => {
@@ -62,7 +67,14 @@ describe("renderDocumentoPdf", () => {
   });
 
   it("gera mesmo com ZERO seções e sem número (rascunho), sem lançar", async () => {
-    const buf = await renderDocumentoPdf({ ...BASE, secoes: [], numero: null, ano: null, condicoes: null, validUntil: null });
+    const buf = await renderDocumentoPdf({
+      ...BASE,
+      secoes: [],
+      numero: null,
+      ano: null,
+      condicoes: null,
+      validUntil: null,
+    });
     expect(buf.byteLength).toBeGreaterThan(0);
   });
 
@@ -104,7 +116,12 @@ const CONTRATO: DadosDoContrato = {
   termino: "2026-12-31",
 };
 const PARCELAS = [
-  { vencimento: "2026-01-02", valor_cents: 175000, forma: "boleto" as const, observacao: "Entrada" },
+  {
+    vencimento: "2026-01-02",
+    valor_cents: 175000,
+    forma: "boleto" as const,
+    observacao: "Entrada",
+  },
   { vencimento: "2026-02-02", valor_cents: 175000, forma: "pix" as const, observacao: null },
 ];
 
@@ -130,7 +147,9 @@ describe("visuais do PDF", () => {
   }
 
   it("com 2 parcelas aparece DADOS DO PAGAMENTO e o vencimento DD/MM/AAAA", async () => {
-    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "minimalista", parcelas: PARCELAS }));
+    const texto = await extractPdfText(
+      await renderDocumentoPdf({ ...BASE, visual: "minimalista", parcelas: PARCELAS }),
+    );
     expect(texto).toContain("DADOS DO PAGAMENTO");
     expect(texto).toContain("02/02/2026");
     expect(texto).toContain("Boleto Bancário");
@@ -155,15 +174,17 @@ describe("visuais do PDF", () => {
     expect(texto).toContain("CONTRATO Nº 18");
     expect(texto).toContain("CONTRATANTE");
     expect(texto).toContain("CONTRATADO");
-    expect(texto).toContain("1. ");
+    // No Executivo o número da cláusula vem numa etiqueta antes do título.
+    expect(texto).toMatch(/\b1\s+summary/);
     expect(texto).toContain("Cliente SA");
   });
 
-  // TODO Task 2: reativar quando o Executivo tiver layout próprio.
-  it.skip("proposta num visual novo tem o título PROPOSTA COMERCIAL", async () => {
-    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "executivo" }));
-    expect(texto).toContain("PROPOSTA COMERCIAL");
-  });
+  for (const visual of ["executivo", "minimalista"] as const) {
+    it(`${visual}: proposta tem o título PROPOSTA COMERCIAL`, async () => {
+      const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }));
+      expect(texto.toUpperCase()).toContain("PROPOSTA COMERCIAL");
+    });
+  }
 
   it("visual desconhecido cai no padrao", async () => {
     const texto = await extractPdfText(
@@ -193,17 +214,87 @@ describe("visuais do PDF", () => {
     });
   }
 
-  // TODO Task 2: reativar com o layout próprio do Executivo.
-  it.skip("proposta segue mostrando a validade", async () => {
-    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual: "executivo" }));
-    expect(texto).toContain("Válida até 16/10/2026");
-  });
+  for (const visual of SLUGS) {
+    it(`${visual}: proposta segue mostrando a validade`, async () => {
+      const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }));
+      expect(texto).toContain("Válida até");
+      // O padrao imprime a data como sempre imprimiu (ISO); os novos, DD/MM/AAAA.
+      expect(texto).toContain(
+        visual === "padrao" ? "Válida até 2026-10-16" : "Válida até 16/10/2026",
+      );
+    });
+  }
 
-  // TODO Task 2: reativar quando executivo/minimalista tiverem layout próprio.
   for (const visual of SLUGS.filter((v) => v !== "padrao")) {
-    it.skip(`${visual}: a página tem margem de topo (vale para a 2ª página em diante)`, () => {
-      const doc = VISUAIS_PDF[visual](BASE) as React.ReactElement<{ children: React.ReactElement<{ style: { paddingTop?: number } }> }>;
+    it(`${visual}: a página tem margem de topo (vale para a 2ª página em diante)`, () => {
+      const doc = VISUAIS_PDF[visual](BASE) as React.ReactElement<{
+        children: React.ReactElement<{ style: { paddingTop?: number } }>;
+      }>;
       expect(doc.props.children.props.style.paddingTop ?? 0).toBeGreaterThanOrEqual(28);
     });
   }
+
+  const CONTRATO_18 = (visual: VisualSlug): DocumentoPdfInput => ({
+    ...BASE,
+    numero: 18,
+    visual,
+    tipoDocumento: "contrato",
+    contrato: CONTRATO,
+    secoes: [secao("Objeto"), secao("investment"), secao("Prazo"), secao("Foro")],
+    itens: [
+      { descricao: "Campanha", quantidade: 1, precoUnitarioCents: 265000, descontoCents: 0 },
+      { descricao: "Vídeo", quantidade: 1, precoUnitarioCents: 75000, descontoCents: 0 },
+    ],
+    totalCents: 340000,
+    parcelas: [1, 2, 3, 4, 5].map((m) => ({
+      vencimento: `2026-0${m}-02`,
+      valor_cents: 68000,
+      forma: "boleto" as const,
+      observacao: null,
+    })),
+    cidadeData: "São Paulo/SP, 15 de dezembro de 2026",
+  });
+
+  for (const visual of ["executivo", "minimalista"] as const) {
+    it(`${visual}: contrato nº 18 com 5 parcelas — título, partes, pagamento e assinaturas por último`, async () => {
+      const buf = await renderDocumentoPdf(CONTRATO_18(visual));
+      expect(buf.subarray(0, 4).toString()).toBe("%PDF");
+      const texto = await extractPdfText(buf);
+      const plano = texto.toUpperCase();
+      expect(plano).toContain("CONTRATO Nº 18");
+      expect(plano).toContain("CONTRATANTE");
+      expect(plano).toContain("DADOS DO PAGAMENTO");
+      expect(texto).toContain("02/05/2026");
+      const assinatura = texto.lastIndexOf("Fornecedor LTDA");
+      expect(texto.lastIndexOf("02/05/2026")).toBeLessThan(assinatura);
+      expect(texto.lastIndexOf("corpo Foro")).toBeLessThan(assinatura);
+    });
+
+    it(`${visual}: o accent_hex da organização substitui o azul #2E6BD8`, () => {
+      const com = JSON.stringify(
+        expandir(
+          VISUAIS_PDF[visual]({
+            ...CONTRATO_18(visual),
+            marca: { app_name: "Acme", accent_hex: "#ff0000", logoUrl: null },
+          }),
+        ),
+      );
+      expect(com).toContain("#ff0000");
+      expect(com.toLowerCase()).not.toContain("#2e6bd8");
+      const sem = JSON.stringify(expandir(VISUAIS_PDF[visual](CONTRATO_18(visual))));
+      expect(sem.toLowerCase()).toContain("#2e6bd8");
+    });
+  }
 });
+
+/** Expande componentes-função (puros, sem hooks) para que as cores apareçam na árvore. */
+function expandir(no: unknown): unknown {
+  if (Array.isArray(no)) return no.map(expandir);
+  if (no === null || typeof no !== "object" || !("props" in no)) return no;
+  const el = no as React.ReactElement<Record<string, unknown>>;
+  if (typeof el.type === "function") {
+    return expandir((el.type as (p: unknown) => unknown)(el.props));
+  }
+  const { children, render: _render, ...resto } = el.props;
+  return { tipo: String(el.type), props: resto, filhos: expandir(children) };
+}
