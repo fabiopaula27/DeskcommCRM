@@ -101,9 +101,9 @@ beforeEach(() => {
 describe("PATCH /api/v1/proposals/[id] — campos novos", () => {
   it("grava parcelas e lista os campos alterados no audit", async () => {
     const mundo = montarMundo();
-    const res = await mundo.PATCH({ revision: 1, itens: [], parcelas: [parcela], visual_slug: "moderno" });
+    const res = await mundo.PATCH({ revision: 1, itens: [], parcelas: [parcela], visual_slug: "minimalista" });
     expect(res.status).toBe(200);
-    expect(mundo.atualizacao).toMatchObject({ parcelas: [parcela], visual_slug: "moderno" });
+    expect(mundo.atualizacao).toMatchObject({ parcelas: [parcela], visual_slug: "minimalista" });
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
       action: "proposal.edited",
       metadata: expect.objectContaining({ campos: expect.arrayContaining(["parcelas", "visual_slug"]) }),
@@ -112,13 +112,13 @@ describe("PATCH /api/v1/proposals/[id] — campos novos", () => {
 
   it("auditoria lista só o que mudou frente à linha gravada", async () => {
     const mundo = montarMundo({
-      extra: { visual_slug: "moderno", parcelas: [parcela], titulo: "Igual", contrato: { b: 1, a: { y: 2, x: 1 } } },
+      extra: { visual_slug: "minimalista", parcelas: [parcela], titulo: "Igual", contrato: { b: 1, a: { y: 2, x: 1 } } },
     });
     const res = await mundo.PATCH({
       revision: 1,
       itens: [],
       titulo: "Igual",
-      visual_slug: "moderno",
+      visual_slug: "minimalista",
       parcelas: [{ ...parcela, valor_cents: 900 }],
       tipo_documento: "proposta",
     });
@@ -139,6 +139,12 @@ describe("PATCH /api/v1/proposals/[id] — campos novos", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("validation_failed");
     expect(mundo.atualizacao).toBeNull();
+  });
+
+  it("visual_slug aposentado (classico): 422", async () => {
+    const mundo = montarMundo();
+    const res = await mundo.PATCH({ revision: 1, itens: [], visual_slug: "classico" });
+    expect(res.status).toBe(422);
   });
 
   it("visual_slug desconhecido: 422", async () => {

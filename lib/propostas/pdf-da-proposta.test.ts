@@ -168,7 +168,7 @@ describe("montarPdfDaProposta", () => {
       {
         ...propostaBase("site"),
         tipo_documento: "contrato",
-        visual_slug: "moderno",
+        visual_slug: "minimalista",
         parcelas: [{ vencimento: "2026-02-02", valor_cents: 350000, forma: "pix", observacao: null }, { lixo: true }],
         contrato,
       },
@@ -177,7 +177,7 @@ describe("montarPdfDaProposta", () => {
     expect(resultado.ok).toBe(true);
     const input = mocks.renderDocumentoPdf.mock.calls[0][0];
     expect(input.tipoDocumento).toBe("contrato");
-    expect(input.visual).toBe("moderno");
+    expect(input.visual).toBe("minimalista");
     expect(input.parcelas).toHaveLength(1);
     expect(input.contrato.contratante.nome).toBe("Maria");
     expect(input.cidadeData).toMatch(/^Recife\/PE, \d{1,2} de [a-zç]+ de \d{4}$/);

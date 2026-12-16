@@ -4,18 +4,12 @@ import type React from "react";
 
 import type { VisualSlug } from "../../estrutura";
 import type { DocumentoPdfInput } from "./blocos";
-import { VisualClassico } from "./classico";
-import { VisualContratoVerde } from "./contrato-verde";
-import { VisualCorporativo } from "./corporativo";
-import { VisualElegante } from "./elegante";
-import { VisualModerno } from "./moderno";
 import { VisualPadrao } from "./padrao";
 
+// TEMPORÁRIO (Task 2): executivo e minimalista usam o layout padrao até seus
+// próprios layouts existirem.
 export const VISUAIS_PDF: Record<VisualSlug, (i: DocumentoPdfInput) => React.ReactElement<DocumentProps>> = {
   padrao: VisualPadrao,
-  classico: VisualClassico,
-  moderno: VisualModerno,
-  corporativo: VisualCorporativo,
-  elegante: VisualElegante,
-  contrato_verde: VisualContratoVerde,
+  executivo: VisualPadrao,
+  minimalista: VisualPadrao,
 };

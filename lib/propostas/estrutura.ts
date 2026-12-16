@@ -24,15 +24,12 @@ export const FORMAS_DE_PAGAMENTO: ReadonlyArray<{ valor: FormaDePagamento; rotul
 ];
 
 export type TipoDocumento = "proposta" | "contrato";
-export type VisualSlug = "padrao" | "classico" | "moderno" | "corporativo" | "elegante" | "contrato_verde";
+export type VisualSlug = "padrao" | "executivo" | "minimalista";
 
 export const VISUAIS: ReadonlyArray<{ slug: VisualSlug; nome: string }> = [
   { slug: "padrao", nome: "Padrão (atual)" },
-  { slug: "classico", nome: "Clássico" },
-  { slug: "moderno", nome: "Moderno" },
-  { slug: "corporativo", nome: "Corporativo" },
-  { slug: "elegante", nome: "Elegante" },
-  { slug: "contrato_verde", nome: "Contrato verde" },
+  { slug: "executivo", nome: "Executivo" },
+  { slug: "minimalista", nome: "Minimalista" },
 ];
 
 export const SECOES_PADRAO: ReadonlyArray<{ id: string; titulo: string }> = [
@@ -221,7 +218,11 @@ export function lerContrato(v: unknown): DadosDoContrato | null {
   };
 }
 
+// Slugs de visuais aposentados: a proposta antiga abre no Executivo, sem erro.
+const VISUAIS_LEGADOS: ReadonlySet<unknown> = new Set(["classico", "moderno", "corporativo", "elegante", "contrato_verde"]);
+
 export function lerVisual(v: unknown): VisualSlug {
+  if (VISUAIS_LEGADOS.has(v)) return "executivo";
   const achado = VISUAIS.find((x) => x.slug === v);
   return achado ? achado.slug : "padrao";
 }

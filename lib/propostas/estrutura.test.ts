@@ -86,7 +86,10 @@ describe("lerSecoesLivres", () => {
 describe("leitores simples", () => {
   it("visual e tipo desconhecidos caem no padrão", () => {
     expect(lerVisual("xyz")).toBe("padrao");
-    expect(lerVisual("moderno")).toBe("moderno");
+    expect(lerVisual("minimalista")).toBe("minimalista");
+    for (const antigo of ["classico", "moderno", "corporativo", "elegante", "contrato_verde"]) {
+      expect(lerVisual(antigo)).toBe("executivo");
+    }
     expect(lerTipoDocumento(undefined)).toBe("proposta");
     expect(lerTipoDocumento("contrato")).toBe("contrato");
   });
@@ -112,7 +115,7 @@ describe("catálogos", () => {
     expect(SECOES_PADRAO.at(-1)!.titulo).toBe("OBSERVAÇÕES");
   });
   it("visuais e formas", () => {
-    expect(VISUAIS.map((v) => v.slug)).toEqual(["padrao", "classico", "moderno", "corporativo", "elegante", "contrato_verde"]);
+    expect(VISUAIS.map((v) => v.slug)).toEqual(["padrao", "executivo", "minimalista"]);
     expect(VISUAIS[0]!.nome).toBe("Padrão (atual)");
     expect(FORMAS_DE_PAGAMENTO.map((f) => f.valor)).toEqual(["boleto", "pix", "cartao", "transferencia", "dinheiro", "outro"]);
   });

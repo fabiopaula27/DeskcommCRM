@@ -145,6 +145,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       pricing_status: resolvido.pricingStatus,
       moeda,
       status: "rascunho",
+      // Proposta nova nasce sem seções: quem monta o texto é o usuário.
+      secoes: [],
+      visual_slug: "executivo",
       ...(input.parcelas !== undefined ? { parcelas: input.parcelas } : {}),
       ...(input.tipo_documento !== undefined ? { tipo_documento: input.tipo_documento } : {}),
     })

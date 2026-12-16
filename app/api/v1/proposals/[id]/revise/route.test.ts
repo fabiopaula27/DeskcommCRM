@@ -289,7 +289,7 @@ describe("POST /api/v1/proposals/[id]/revise", () => {
   it("a v2 herda tipo_documento, visual_slug, parcelas, secoes e contrato da v1", async () => {
     const extras = {
       tipo_documento: "contrato",
-      visual_slug: "elegante",
+      visual_slug: "executivo",
       parcelas: [{ vencimento: "2026-02-02", valor_cents: 500, forma: "pix", observacao: null }],
       secoes: [{ id: "observacoes", titulo: "OBSERVAÇÕES", texto: "x" }],
       contrato: { contratante: { nome: "Maria" }, contratado: {}, inicio: null, termino: null },

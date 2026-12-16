@@ -297,6 +297,22 @@ describe("POST /api/v1/proposals", () => {
     }
   });
 
+  it("a proposta nova nasce sem seções, no visual executivo e sem template_slug", async () => {
+    const mundo = montarMundoDeProposta();
+    const res = await mundo.POST({
+      lead_id: mundo.leadId,
+      titulo: "Sem seções",
+      itens: [
+        { product_id: null, descricao: "Site", quantidade: 1, preco_unitario_cents: 800000, desconto_cents: 0, position: 1000 },
+      ],
+    });
+    expect(res.status).toBe(201);
+    const criada = mundo.propostasCriadas.at(-1);
+    expect(criada?.secoes).toEqual([]);
+    expect(criada?.visual_slug).toBe("executivo");
+    expect(criada).not.toHaveProperty("template_slug");
+  });
+
   it("rejeita lead de OUTRA organização (422/404, nunca 500 silencioso)", async () => {
     const mundo = montarMundoDeProposta({ leadPertenceAOutraOrg: true });
     const res = await mundo.POST({ lead_id: mundo.leadId, titulo: "x", itens: [] });
