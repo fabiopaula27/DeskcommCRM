@@ -159,7 +159,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       { requestId },
     );
   }
-  const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, (propostaAtual as { moeda: string }).moeda);
+  const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, (propostaAtual as unknown as { moeda: string }).moeda);
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
