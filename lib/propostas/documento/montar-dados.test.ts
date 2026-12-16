@@ -98,3 +98,29 @@ describe("montarDadosDoDocumento — aprovação (D2 da spec de 26/09)", () => {
     expect(dados.approval).toEqual({ date: LINHA_EM_BRANCO });
   });
 });
+
+describe("montarDadosDoDocumento — campos do contrato (spec de 16/12)", () => {
+  const parte = (nome: string, documento: string) => ({
+    nome, documento, endereco: "Rua A, 1", cidade_uf: "Brodowski/SP", cep: "14340-000", telefone: "16 9999-0000", email: "a@b.com",
+  });
+  it("contratante, contratado e datas viram variáveis", () => {
+    const dados = montarDadosDoDocumento(
+      { ...PROPOSTA_BASE, contrato: { contratante: parte("Nova Marmitaria", "60.363.026/0001-26"), contratado: parte("Agência", "16.907.328/0001-26"), inicio: "2026-01-02", termino: "2026-06-28" } },
+      null,
+    ) as Record<string, Record<string, unknown>>;
+    expect(dados.contratante!.documento).toBe("60.363.026/0001-26");
+    expect(dados.contratado!.nome).toBe("Agência");
+    expect(dados.contrato!.inicio).toBe("02/01/2026");
+    expect(dados.contrato!.termino).toBe("28/06/2026");
+  });
+  it("sem contrato, ou campo vazio, a variável fica nula (vira pendência)", () => {
+    const sem = montarDadosDoDocumento(PROPOSTA_BASE, null) as Record<string, Record<string, unknown> | undefined>;
+    expect(sem.contratante?.documento ?? null).toBeNull();
+    const vazio = montarDadosDoDocumento(
+      { ...PROPOSTA_BASE, contrato: { contratante: parte("X", ""), contratado: parte("", ""), inicio: null, termino: null } },
+      null,
+    ) as Record<string, Record<string, unknown>>;
+    expect(vazio.contratante!.documento ?? null).toBeNull();
+    expect(vazio.contrato!.inicio ?? null).toBeNull();
+  });
+});

@@ -2,6 +2,8 @@
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
 
+import { lerContrato, type Parte } from "../estrutura";
+
 export interface DadosDaPropostaParaDocumento {
   briefing_json: unknown;
   total_cents: number;
@@ -9,6 +11,8 @@ export interface DadosDaPropostaParaDocumento {
   prazo_dias_uteis: number | null;
   valid_until: string | null;
   created_at: string;
+  /** Dados do contrato (jsonb nulo em proposta comum): viram `{{contratante.*}}`, `{{contratado.*}}` e `{{contrato.*}}`. */
+  contrato?: unknown;
 }
 
 export interface ContatoParaDocumento {
@@ -25,6 +29,21 @@ function diasEntre(inicio: string, fim: string): number {
  * envio. Sem valor ela virava pendência em todos os 8 modelos, e a trava de
  * envio recusava toda proposta com modelo (spec de 26/09, §1.5).
  */
+/** Campo vazio vira `null`, para a troca de variáveis tratá-lo como pendência. */
+function parteComoVariaveis(p: Parte | undefined): Record<string, string | null> {
+  const v = (x: string | undefined) => (x && x.trim().length > 0 ? x.trim() : null);
+  return {
+    nome: v(p?.nome), documento: v(p?.documento), endereco: v(p?.endereco), cidade_uf: v(p?.cidade_uf),
+    cep: v(p?.cep), telefone: v(p?.telefone), email: v(p?.email),
+  };
+}
+
+function dataBR(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const [a, m, d] = iso.split("-");
+  return a && m && d ? `${d}/${m}/${a}` : null;
+}
+
 export const LINHA_EM_BRANCO = "____/____/______";
 
 /**
@@ -54,6 +73,7 @@ export function montarDadosDoDocumento(
   ) as Record<string, unknown>;
 
   const nomeApresentavel = nomeDoContato(contato);
+  const contrato = lerContrato(proposta.contrato) ?? undefined;
   const company = (briefingClient.company as string | undefined) ?? null;
   const nomeDoBriefing = (briefingClient.name as string | undefined) ?? null;
 
@@ -73,5 +93,8 @@ export function montarDadosDoDocumento(
       validity_days: proposta.valid_until ? diasEntre(proposta.created_at, proposta.valid_until) : null,
     },
     approval: { date: LINHA_EM_BRANCO },
+    contratante: parteComoVariaveis(contrato?.contratante),
+    contratado: parteComoVariaveis(contrato?.contratado),
+    contrato: { inicio: dataBR(contrato?.inicio), termino: dataBR(contrato?.termino) },
   };
 }

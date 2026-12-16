@@ -17,6 +17,8 @@ export interface PropostaParaDocumento extends DadosDaPropostaParaDocumento {
 
 export interface SecaoDoDocumento extends SecaoRenderizada {
   editada: boolean;
+  /** Só em seção livre: o texto como foi escrito, com as `{{variáveis}}` — é o que o editor mostra e salva. */
+  bruto?: string;
 }
 
 export interface CampoFaltando {
@@ -87,7 +89,7 @@ export async function montarDocumentoDaProposta(
     const dados = montarDadosDoDocumento(proposta, contato);
     const secoes: SecaoDoDocumento[] = livres.map((s) => {
       const { textoRenderizado, faltantes } = substituirVariaveis(s.texto, dados);
-      return { id: s.id, title: s.titulo, body: textoRenderizado, faltantes, editada: false };
+      return { id: s.id, title: s.titulo, body: textoRenderizado, bruto: s.texto, faltantes, editada: false };
     });
     return {
       modelo: null,

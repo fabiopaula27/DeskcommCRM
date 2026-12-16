@@ -8,6 +8,22 @@
 export const ROTULO_DA_VARIAVEL: Readonly<Record<string, string>> = Object.freeze({
   "approval.date": "Data da aprovação",
   "client.company": "Empresa do cliente",
+  "contratante.nome": "Nome do contratante",
+  "contratante.documento": "CNPJ/CPF do contratante",
+  "contratante.endereco": "Endereço do contratante",
+  "contratante.cidade_uf": "Cidade/UF do contratante",
+  "contratante.cep": "CEP do contratante",
+  "contratante.telefone": "Telefone do contratante",
+  "contratante.email": "E-mail do contratante",
+  "contratado.nome": "Nome do contratado",
+  "contratado.documento": "CNPJ/CPF do contratado",
+  "contratado.endereco": "Endereço do contratado",
+  "contratado.cidade_uf": "Cidade/UF do contratado",
+  "contratado.cep": "CEP do contratado",
+  "contratado.telefone": "Telefone do contratado",
+  "contratado.email": "E-mail do contratado",
+  "contrato.inicio": "Data de início do contrato",
+  "contrato.termino": "Data de término do contrato",
   "client.company_or_name": "Empresa ou nome do cliente",
   "client.name": "Nome do cliente",
   "commercial_terms.validity_days": "Validade da proposta (dias)",
@@ -48,7 +64,7 @@ export function rotuloDaVariavel(caminho: string): string {
   return texto.length === 0 ? caminho : texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
-export type OndePreencher = "briefing" | "campo_prazo" | "itens" | "contato" | "sistema";
+export type OndePreencher = "briefing" | "campo_prazo" | "itens" | "contato" | "sistema" | "contrato";
 
 /**
  * `montarDadosDoDocumento` calcula `client.name`, `client.company_or_name`,
@@ -58,6 +74,7 @@ export type OndePreencher = "briefing" | "campo_prazo" | "itens" | "contato" | "
  */
 export function ondePreencher(caminho: string): OndePreencher {
   if (caminho === "schedule.estimated_days") return "campo_prazo";
+  if (/^(contratante|contratado|contrato)\./.test(caminho)) return "contrato";
   if (caminho === "investment" || caminho.startsWith("investment.")) return "itens";
   if (caminho === "client.name" || caminho === "client.company_or_name") return "contato";
   if (

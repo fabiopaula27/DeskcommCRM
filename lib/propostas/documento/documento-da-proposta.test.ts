@@ -119,8 +119,40 @@ describe("montarDocumentoDaProposta com seções livres", () => {
     );
     expect(doc?.modelo).toBeNull();
     expect(doc?.secoes).toEqual([
-      { id: "resumo", title: "Resumo da proposta", body: "Olá Maria", faltantes: [], editada: false },
+      { id: "resumo", title: "Resumo da proposta", body: "Olá Maria", bruto: "Olá {{client.company_or_name}}", faltantes: [], editada: false },
     ]);
     expect(resolverModelo).not.toHaveBeenCalled();
+  });
+});
+
+describe("seções livres guardam o texto bruto", () => {
+  it("bruto mantém {{…}} e body traz o valor", async () => {
+    const doc = await montarDocumentoDaProposta(
+      db,
+      ORG,
+      proposta({
+        template_slug: null,
+        secoes: [{ id: "observacoes", titulo: "OBSERVAÇÕES", texto: "CNPJ {{contratante.documento}}" }],
+        contrato: {
+          contratante: { nome: "N", documento: "60.363.026/0001-26", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
+          contratado: { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
+          inicio: null,
+          termino: null,
+        },
+      }),
+      null,
+    );
+    expect(doc!.secoes[0]!.body).toBe("CNPJ 60.363.026/0001-26");
+    expect(doc!.secoes[0]!.bruto).toBe("CNPJ {{contratante.documento}}");
+  });
+  it("variável de contrato sem valor vira pendência com onde = contrato", async () => {
+    const doc = await montarDocumentoDaProposta(
+      db, ORG,
+      proposta({ template_slug: null, secoes: [{ id: "obs", titulo: "OBS", texto: "CNPJ {{contratante.documento}}" }] }),
+      null,
+    );
+    expect(doc!.camposFaltando).toEqual([
+      expect.objectContaining({ caminho: "contratante.documento", rotulo: "CNPJ/CPF do contratante", onde: "contrato" }),
+    ]);
   });
 });
