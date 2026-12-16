@@ -50,6 +50,20 @@ describe("DocumentoCanvas", () => {
     await waitFor(() => expect(screen.getByText(/nenhum modelo escolhido/i)).toBeInTheDocument());
   });
 
+  it("secoes livres vazias e sem modelo: só o estado vazio, sem seletor de modelo nem pendências", async () => {
+    responderDocumento(docBase({
+      camposFaltando: [{ caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: [] }],
+      variaveisFaltando: ["project.name"],
+    }));
+    render(<DocumentoCanvas propostaId="p1" podeRevisar emRascunho usaSecoesLivres />);
+    await waitFor(() =>
+      expect(screen.getByText("Nenhuma seção. Adicione pelo painel ao lado.")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Modelo do documento")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/nenhum modelo escolhido/i)).not.toBeInTheDocument();
+  });
+
   it("com seções, mostra o título e o corpo de cada uma", async () => {
     responderDocumento(docBase({
         modeloSlug: "site_institucional",

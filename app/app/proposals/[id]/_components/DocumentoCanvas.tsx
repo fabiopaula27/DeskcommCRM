@@ -319,6 +319,17 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
     );
   }
 
+  // Proposta nova: seções livres, nenhuma ainda e nenhum modelo. O documento
+  // é só o convite para o painel — sem seletor de modelo nem pendências de
+  // um texto que ainda não existe.
+  if (usaSecoesLivres && !doc.modeloSlug && secoes.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        {t("Nenhuma seção. Adicione pelo painel ao lado.")}
+      </div>
+    );
+  }
+
   const trocarModelo = (slug: string) => {
     if (!slug || slug === doc.modeloSlug) return;
     if (doc.temSecaoEditada) {

@@ -23,10 +23,7 @@ export interface ParcelamentoEditorProps {
   parcelas: Parcela[];
   onChange(p: Parcela[]): void;
   desabilitado?: boolean;
-  /**
-   * Na tela de Nova proposta o total ainda não existe (os itens entram no
-   * editor), e comparar a soma com zero seria um aviso falso.
-   */
+  /** Desliga o aviso de soma diferente do total (padrão: liga). */
   avisarDiferenca?: boolean;
   moeda?: string;
 }
@@ -55,6 +52,7 @@ export function ParcelamentoEditor({
   const [erro, setErro] = useState<string | null>(null);
 
   const soma = somaDasParcelas(parcelas);
+  const semTotal = totalCents <= 0;
 
   function alternar(v: boolean) {
     setLigado(v);
@@ -150,9 +148,14 @@ export function ParcelamentoEditor({
               />
             </div>
           </div>
-          <Button type="button" variant="outline" size="sm" disabled={desabilitado} onClick={gerar}>
-            {t("Gerar parcelas")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" size="sm" disabled={desabilitado || semTotal} onClick={gerar}>
+              {t("Gerar parcelas")}
+            </Button>
+            {semTotal && (
+              <p className="text-sm text-muted-foreground">{t("Adicione produtos para parcelar.")}</p>
+            )}
+          </div>
           {erro && (
             <p role="alert" className="text-sm text-destructive">
               {erro}
@@ -250,7 +253,7 @@ export function ParcelamentoEditor({
           </p>
           {avisarDiferenca && parcelas.length > 0 && soma !== totalCents && (
             <p role="status" className="rounded-md border border-warning/40 bg-warning-bg p-2 text-sm text-warning-fg">
-              {t("A soma das parcelas ({soma}) é diferente do total da proposta ({total}).")
+              {t("A soma das parcelas ({soma}) não bate com o total dos produtos ({total}).")
                 .replace("{soma}", formatCents(soma, moeda))
                 .replace("{total}", formatCents(totalCents, moeda))}
             </p>

@@ -664,17 +664,6 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       </div>
 
-      <div className="space-y-2">
-        <span className="block text-sm font-medium">{t("Parcelamento")}</span>
-        <ParcelamentoEditor
-          totalCents={total}
-          moeda={proposta.moeda}
-          parcelas={proposta.parcelas}
-          desabilitado={!editavel}
-          onChange={(parcelas) => setProposta((p) => p && { ...p, parcelas })}
-        />
-      </div>
-
       {editavel && itensComDrift.length > 0 && !driftIgnorado && (
         <div className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
           <p>
@@ -859,6 +848,17 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
         <div className="text-lg font-semibold">{t("Total")}</div>
         <div className="text-2xl font-bold tabular-nums">{formatCents(total, proposta.moeda)}</div>
+      </div>
+
+      <div className="space-y-2">
+        <span className="block text-sm font-medium">{t("Parcelamento")}</span>
+        <ParcelamentoEditor
+          totalCents={total}
+          moeda={proposta.moeda}
+          parcelas={proposta.parcelas}
+          desabilitado={!editavel}
+          onChange={(parcelas) => setProposta((p) => p && { ...p, parcelas })}
+        />
       </div>
 
       {proposta.status === "rascunho" && proposta.ultima_falha_envio && (

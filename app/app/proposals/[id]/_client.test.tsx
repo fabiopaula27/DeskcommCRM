@@ -479,3 +479,20 @@ describe("ProposalEditorClient — tipo do documento e contrato", () => {
     expect(chamadas.lastIndexOf("/api/v1/proposals/p1/documento")).toBeLessThan(chamadas.lastIndexOf("/api/v1/proposals/p1"));
   });
 });
+
+describe("ProposalEditorClient — parcelamento no fim do editor", () => {
+  it("o Parcelar vem depois do Total, na ordem do DOM", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, secoes: [] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const total = await screen.findByText("Total");
+    const parcelar = screen.getByRole("switch", { name: "Parcelar" });
+    expect(total.compareDocumentPosition(parcelar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("proposta nova (secoes vazias, sem modelo) mostra o estado vazio e nenhum seletor de modelo", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, secoes: [] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    expect(await screen.findByText("Nenhuma seção. Adicione pelo painel ao lado.")).toBeInTheDocument();
+    expect(screen.queryByText("Modelo do documento")).not.toBeInTheDocument();
+  });
+});
