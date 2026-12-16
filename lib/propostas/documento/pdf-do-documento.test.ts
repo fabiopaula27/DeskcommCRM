@@ -6,6 +6,7 @@
 // `Bad FCHECK in flate stream` — o mesmo motor que extrai o PDF do RAG na
 // produção. Nenhum caso deste arquivo toca DOM: o react-pdf renderiza igual
 // nos dois ambientes.
+import type * as PdfjsDist from "pdfjs-dist";
 import type React from "react";
 import { describe, expect, it } from "vitest";
 
@@ -329,7 +330,7 @@ describe("tabelas longas quebram entre páginas", () => {
 /** Texto desenhado fora da página, ou sobre outra linha na mesma coluna. */
 async function defeitosDeDesenho(buf: Buffer): Promise<string[]> {
   const pdfjs =
-    (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as typeof import("pdfjs-dist");
+    (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as typeof PdfjsDist;
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true }).promise;
   const defeitos: string[] = [];
   for (let p = 1; p <= doc.numPages; p++) {
