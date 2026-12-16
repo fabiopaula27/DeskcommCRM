@@ -287,6 +287,75 @@ describe("visuais do PDF", () => {
   }
 });
 
+describe("tabelas longas quebram entre páginas", () => {
+  for (const visual of ["executivo", "minimalista"] as const) {
+    it(`${visual}: contrato com 60 parcelas e 40 itens não corta a última linha`, async () => {
+      const itens = Array.from({ length: 40 }, (_, i) => ({
+        descricao: `Produto numero ${i + 1}`,
+        quantidade: 1,
+        precoUnitarioCents: 10000,
+        descontoCents: 0,
+      }));
+      const parcelas = Array.from({ length: 60 }, (_, i) => ({
+        vencimento: `${2027 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-10`,
+        valor_cents: 6667,
+        forma: "boleto" as const,
+        observacao: i === 59 ? "Ultima parcela" : null,
+      }));
+      const buf = await renderDocumentoPdf({
+        ...BASE,
+        numero: 18,
+        visual,
+        tipoDocumento: "contrato",
+        contrato: CONTRATO,
+        itens,
+        totalCents: 400000,
+        parcelas,
+        cidadeData: "São Paulo/SP, 15 de dezembro de 2026",
+      });
+      const texto = await extractPdfText(buf);
+      const assinatura = texto.lastIndexOf("Fornecedor LTDA");
+      for (const fim of ["Produto numero 40", "10/12/2031", "Ultima parcela"]) {
+        expect(texto).toContain(fim);
+        expect(texto.lastIndexOf(fim)).toBeLessThan(assinatura);
+      }
+      // Bloco `wrap={false}` maior que a página não some do texto extraído: o
+      // react-pdf o espreme e as linhas se sobrepõem (ou saem da página).
+      expect(await defeitosDeDesenho(buf)).toEqual([]);
+    });
+  }
+});
+
+/** Texto desenhado fora da página, ou sobre outra linha na mesma coluna. */
+async function defeitosDeDesenho(buf: Buffer): Promise<string[]> {
+  const pdfjs =
+    (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as typeof import("pdfjs-dist");
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true }).promise;
+  const defeitos: string[] = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const pagina = await doc.getPage(p);
+    const altura = (pagina.view as number[])[3]!;
+    const linhas: { x: number; y: number; h: number; t: string }[] = [];
+    for (const item of (await pagina.getTextContent()).items) {
+      if (!("str" in item) || !item.str.trim()) continue;
+      const [, , , h, x, y] = item.transform as number[];
+      if (y! < 0 || y! > altura) defeitos.push(`p${p} fora: ${item.str}`);
+      linhas.push({ x: x!, y: y!, h: h!, t: item.str });
+    }
+    for (let i = 0; i < linhas.length; i++) {
+      for (let j = i + 1; j < linhas.length; j++) {
+        const a = linhas[i]!;
+        const b = linhas[j]!;
+        const dy = Math.abs(a.y - b.y);
+        if (Math.abs(a.x - b.x) < 1 && dy > 0.5 && dy < Math.max(a.h, b.h)) {
+          defeitos.push(`p${p} sobreposto: "${a.t}" × "${b.t}"`);
+        }
+      }
+    }
+  }
+  return defeitos;
+}
+
 /** Expande componentes-função (puros, sem hooks) para que as cores apareçam na árvore. */
 function expandir(no: unknown): unknown {
   if (Array.isArray(no)) return no.map(expandir);

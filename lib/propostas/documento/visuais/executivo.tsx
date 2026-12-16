@@ -38,6 +38,9 @@ const TEXTO = "#1D2433";
 const MARGEM = 40;
 const TOPO = 36;
 
+/** Seção até este tamanho vai inteira para a próxima página, em vez de deixar o título órfão. */
+const CURTA = 900;
+
 const s = StyleSheet.create({
   page: {
     paddingTop: TOPO,
@@ -219,7 +222,7 @@ function TituloDeSecao({
   cor: string;
 }): React.ReactElement {
   return (
-    <View style={s.tituloSecao} minPresenceAhead={40}>
+    <View style={s.tituloSecao} minPresenceAhead={112}>
       <Text style={[s.etiqueta, { backgroundColor: cor }]}>{n}</Text>
       <Text style={s.textoTitulo}>{texto}</Text>
     </View>
@@ -235,32 +238,41 @@ interface Coluna {
 function Tabela({
   colunas,
   linhas,
+  antes,
 }: {
   colunas: Coluna[];
   linhas: React.ReactNode[][];
+  /** O que vem antes do cabeçalho, dentro da tabela (o título da seção). */
+  antes?: React.ReactNode;
 }): React.ReactElement {
-  return (
-    <View style={s.tabela}>
-      <View style={s.cab}>
-        {colunas.map((c) => (
-          <Text key={c.titulo} style={[s.th, { flex: c.flex }, c.num ? s.num : {}]}>
-            {c.titulo}
-          </Text>
-        ))}
-      </View>
-      {linhas.map((l, i) => (
-        <View key={i} style={[s.tr, i % 2 === 1 ? { backgroundColor: LISTRA } : {}]} wrap={false}>
-          {l.map((cel, j) => (
-            <View key={j} style={[s.td, { flex: colunas[j]!.flex }]}>
-              {typeof cel === "string" ? (
-                <Text style={colunas[j]!.num ? s.num : {}}>{cel}</Text>
-              ) : (
-                cel
-              )}
-            </View>
-          ))}
+  const linha = (l: (typeof linhas)[number], i: number, solta = true) => (
+    <View
+      key={i}
+      style={[s.tr, i % 2 === 1 ? { backgroundColor: LISTRA } : {}]}
+      wrap={solta ? false : undefined}
+    >
+      {l.map((cel, j) => (
+        <View key={j} style={[s.td, { flex: colunas[j]!.flex }]}>
+          {typeof cel === "string" ? <Text style={colunas[j]!.num ? s.num : {}}>{cel}</Text> : cel}
         </View>
       ))}
+    </View>
+  );
+  return (
+    <View style={s.tabela}>
+      {antes}
+      {/* Cabeçalho e 1ª linha andam juntos; o resto quebra linha a linha. */}
+      <View wrap={false}>
+        <View style={s.cab}>
+          {colunas.map((c) => (
+            <Text key={c.titulo} style={[s.th, { flex: c.flex }, c.num ? s.num : {}]}>
+              {c.titulo}
+            </Text>
+          ))}
+        </View>
+        {linhas.slice(0, 1).map((l, i) => linha(l, i, false))}
+      </View>
+      {linhas.slice(1).map((l, k) => linha(l, k + 1))}
     </View>
   );
 }
@@ -287,9 +299,9 @@ function Itens({ d }: { d: DocumentoPdfInput }): React.ReactElement {
     formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda),
   ]);
   return (
-    <View wrap={false}>
+    <View>
       {d.itens.length > 0 ? <Tabela colunas={colunas} linhas={linhas} /> : null}
-      <View style={s.total}>
+      <View style={s.total} wrap={false}>
         <Text style={s.totalTexto}>Total</Text>
         <Text style={s.totalTexto}>{formatarMoeda(d.totalCents, d.moeda)}</Text>
       </View>
@@ -297,7 +309,13 @@ function Itens({ d }: { d: DocumentoPdfInput }): React.ReactElement {
   );
 }
 
-function Parcelas({ d }: { d: DocumentoPdfInput }): React.ReactElement {
+function Parcelas({
+  d,
+  titulo,
+}: {
+  d: DocumentoPdfInput;
+  titulo: React.ReactNode;
+}): React.ReactElement {
   const colunas: Coluna[] = [
     { titulo: "Nº", flex: 0.5 },
     { titulo: "Vencimento", flex: 1.3 },
@@ -313,7 +331,7 @@ function Parcelas({ d }: { d: DocumentoPdfInput }): React.ReactElement {
     p.observacao ?? "",
     formatarMoeda(p.valor_cents, d.moeda),
   ]);
-  return <Tabela colunas={colunas} linhas={linhas} />;
+  return <Tabela colunas={colunas} linhas={linhas} antes={titulo} />;
 }
 
 export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<DocumentProps> {
@@ -355,26 +373,30 @@ export function VisualExecutivo(d: DocumentoPdfInput): React.ReactElement<Docume
           bloco.tipo === "itens" ? (
             <Itens key={`itens-${i}`} d={d} />
           ) : (
-            <View key={bloco.secao.id} wrap>
+            <View key={bloco.secao.id} wrap={bloco.secao.body.length > CURTA}>
               <TituloDeSecao n={++n} texto={bloco.secao.title} cor={cor} />
               <Text style={s.corpo}>{bloco.secao.body}</Text>
             </View>
           ),
         )}
 
-        {/* Pagamento, condições e validade andam juntos: nenhuma linha fica órfã na página seguinte. */}
-        <View wrap={false}>
+        {/* A tabela de parcelas quebra entre páginas, linha a linha; condições e validade andam juntas. */}
+        <View>
           {parcelas.length > 0 ? (
-            <View wrap={false}>
-              <TituloDeSecao n={++n} texto="DADOS DO PAGAMENTO" cor={cor} />
-              <Parcelas d={d} />
+            <View>
+              <Parcelas
+                d={d}
+                titulo={<TituloDeSecao n={++n} texto="DADOS DO PAGAMENTO" cor={cor} />}
+              />
             </View>
           ) : null}
 
-          {d.condicoes ? <Text style={s.nota}>{d.condicoes}</Text> : null}
-          {d.validUntil && !contrato ? (
-            <Text style={s.validade}>Válida até {dataBR(d.validUntil)}</Text>
-          ) : null}
+          <View wrap={false}>
+            {d.condicoes ? <Text style={s.nota}>{d.condicoes}</Text> : null}
+            {d.validUntil && !contrato ? (
+              <Text style={s.validade}>Válida até {dataBR(d.validUntil)}</Text>
+            ) : null}
+          </View>
         </View>
 
         {contrato && d.contrato ? (

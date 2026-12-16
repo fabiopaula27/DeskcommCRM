@@ -33,6 +33,9 @@ const TINTA = "#1D2433";
 const CINZA = "#8A91A1";
 const FIO = "#E1E4EA";
 
+/** Seção até este tamanho vai inteira para a próxima página, em vez de deixar o título órfão. */
+const CURTA = 900;
+
 const s = StyleSheet.create({
   page: {
     paddingTop: 48,
@@ -123,28 +126,37 @@ interface Coluna {
 function Tabela({
   colunas,
   linhas,
+  antes,
 }: {
   colunas: Coluna[];
   linhas: string[][];
+  /** O que vem antes do cabeçalho, dentro da tabela (o título da seção). */
+  antes?: React.ReactNode;
 }): React.ReactElement {
+  const linha = (l: (typeof linhas)[number], i: number, solta = true) => (
+    <View key={i} style={s.tr} wrap={solta ? false : undefined}>
+      {l.map((cel, j) => (
+        <Text key={j} style={[s.td, { flex: colunas[j]!.flex }, colunas[j]!.num ? s.num : {}]}>
+          {cel}
+        </Text>
+      ))}
+    </View>
+  );
   return (
     <View>
-      <View style={s.cab}>
-        {colunas.map((c) => (
-          <Text key={c.titulo} style={[s.th, { flex: c.flex }, c.num ? s.num : {}]}>
-            {c.titulo.toUpperCase()}
-          </Text>
-        ))}
-      </View>
-      {linhas.map((l, i) => (
-        <View key={i} style={s.tr} wrap={false}>
-          {l.map((cel, j) => (
-            <Text key={j} style={[s.td, { flex: colunas[j]!.flex }, colunas[j]!.num ? s.num : {}]}>
-              {cel}
+      {antes}
+      {/* Cabeçalho e 1ª linha andam juntos; o resto quebra linha a linha. */}
+      <View wrap={false}>
+        <View style={s.cab}>
+          {colunas.map((c) => (
+            <Text key={c.titulo} style={[s.th, { flex: c.flex }, c.num ? s.num : {}]}>
+              {c.titulo.toUpperCase()}
             </Text>
           ))}
         </View>
-      ))}
+        {linhas.slice(0, 1).map((l, i) => linha(l, i, false))}
+      </View>
+      {linhas.slice(1).map((l, k) => linha(l, k + 1))}
     </View>
   );
 }
@@ -159,7 +171,7 @@ function TituloDeSecao({
   cor: string;
 }): React.ReactElement {
   return (
-    <View style={s.tituloSecao} minPresenceAhead={40}>
+    <View style={s.tituloSecao} minPresenceAhead={112}>
       <Text style={[s.numSecao, { color: cor }]}>{String(n).padStart(2, "0")}</Text>
       <Text style={s.textoTitulo}>{texto}</Text>
     </View>
@@ -168,7 +180,7 @@ function TituloDeSecao({
 
 function Itens({ d, cor }: { d: DocumentoPdfInput; cor: string }): React.ReactElement {
   return (
-    <View wrap={false}>
+    <View>
       {d.itens.length > 0 ? (
         <Tabela
           colunas={[
@@ -185,7 +197,7 @@ function Itens({ d, cor }: { d: DocumentoPdfInput; cor: string }): React.ReactEl
           ])}
         />
       ) : null}
-      <View style={s.total}>
+      <View style={s.total} wrap={false}>
         <Text style={s.totalRotulo}>TOTAL</Text>
         <Text style={[s.totalValor, { color: cor }]}>{formatarMoeda(d.totalCents, d.moeda)}</Text>
       </View>
@@ -259,19 +271,19 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
           bloco.tipo === "itens" ? (
             <Itens key={`itens-${i}`} d={d} cor={cor} />
           ) : (
-            <View key={bloco.secao.id} wrap>
+            <View key={bloco.secao.id} wrap={bloco.secao.body.length > CURTA}>
               <TituloDeSecao n={++n} texto={bloco.secao.title} cor={cor} />
               <Text style={s.corpo}>{bloco.secao.body}</Text>
             </View>
           ),
         )}
 
-        {/* Pagamento, condições e validade andam juntos: nenhuma linha fica órfã na página seguinte. */}
-        <View wrap={false}>
+        {/* A tabela de parcelas quebra entre páginas, linha a linha; condições e validade andam juntas. */}
+        <View>
           {parcelas.length > 0 ? (
-            <View wrap={false}>
-              <TituloDeSecao n={++n} texto="DADOS DO PAGAMENTO" cor={cor} />
+            <View>
               <Tabela
+                antes={<TituloDeSecao n={++n} texto="DADOS DO PAGAMENTO" cor={cor} />}
                 colunas={[
                   { titulo: "Nº", flex: 0.5 },
                   { titulo: "Vencimento", flex: 1.3 },
@@ -290,10 +302,12 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
             </View>
           ) : null}
 
-          {d.condicoes ? <Text style={s.nota}>{d.condicoes}</Text> : null}
-          {d.validUntil && !contrato ? (
-            <Text style={s.validade}>Válida até {dataBR(d.validUntil)}</Text>
-          ) : null}
+          <View wrap={false}>
+            {d.condicoes ? <Text style={s.nota}>{d.condicoes}</Text> : null}
+            {d.validUntil && !contrato ? (
+              <Text style={s.validade}>Válida até {dataBR(d.validUntil)}</Text>
+            ) : null}
+          </View>
         </View>
 
         {c ? (
