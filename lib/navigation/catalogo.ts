@@ -641,6 +641,15 @@ export const NAV_CATALOG = [
     // menu inteiro tem de caber em 900px (e2e `navegacao.spec.ts`).
   },
   {
+    href: "/app/ai/system-agents",
+    label: "Agente do sistema",
+    description: "IA silenciosa que lê as conversas e organiza o CRM — nunca envia mensagem.",
+    icon: "ListChecks",
+    group: "ia",
+    section: "Montar o agente",
+    minRole: "manager",
+  },
+  {
     href: "/app/ai/credentials",
     label: "Credenciais",
     description: "A chave do provedor de IA que os agentes usam para pensar.",
