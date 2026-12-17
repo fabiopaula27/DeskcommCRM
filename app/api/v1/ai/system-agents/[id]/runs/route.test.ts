@@ -39,7 +39,11 @@ function admin(hojeContadas: number, limite: number, linhasDeCusto = 2, custo = 
       const temAgiu = op.filters.some((f) => f[0] === "eq" && f[1] === "outcome" && f[2] === "agiu");
       const gte = op.filters.find((f) => f[0] === "gte")?.[2] as string | undefined;
       const seteDias = gte !== undefined && Date.now() - Date.parse(gte) > 2 * 86_400_000;
-      if (op.head && temNot && !seteDias) return { count: hojeContadas };
+      // A conta de HOJE é a do limite: só agiu e nada_a_fazer (a mesma lista do worker).
+      const desfechos = op.filters.find((f) => f[0] === "in" && f[1] === "outcome")?.[2];
+      if (op.head && !seteDias && JSON.stringify(desfechos) === JSON.stringify(["agiu", "nada_a_fazer"])) {
+        return { count: hojeContadas };
+      }
       if (op.head && seteDias) return { count: temAgiu ? 1111 : 2222 };
       if (temNot && seteDias) {
         const [de, ate] = op.range ?? [0, 999];

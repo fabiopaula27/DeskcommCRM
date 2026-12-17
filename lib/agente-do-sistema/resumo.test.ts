@@ -26,6 +26,7 @@ function fakeAdmin(total: number, agiu: number, hoje: number) {
           return b;
         },
         not: () => b,
+        in: () => b,
         order: () => b,
         range(de: number, ate: number) {
           op.range = [de, ate];
@@ -56,5 +57,48 @@ describe("resumoDoAgente", () => {
   it("limite atingido hoje quando as de hoje chegam ao limite", async () => {
     const r = await resumoDoAgente(fakeAdmin(10, 1, 500), "org", "ag", { limite: 500, hoje: "HOJE", seteDias: "SETE" });
     expect(r?.limite_atingido_hoje).toBe(true);
+  });
+});
+
+describe("resumoDoAgente — o limite diário só conta agiu e nada_a_fazer", () => {
+  it("cinco erros hoje não atingem um limite de 5", async () => {
+    let filtroDoHoje: string[] | null = null;
+    const admin = {
+      from() {
+        const op: { head?: boolean; hoje?: boolean; in?: string[] } = {};
+        const b: Record<string, unknown> = {
+          select(_c: string, o?: { head?: boolean }) {
+            op.head = Boolean(o?.head);
+            return b;
+          },
+          eq: () => b,
+          gte(_c: string, v: string) {
+            if (v === "HOJE") op.hoje = true;
+            return b;
+          },
+          in(col: string, v: string[]) {
+            if (col === "outcome") op.in = v;
+            return b;
+          },
+          not: () => b,
+          order: () => b,
+          range: () => b,
+          then(res: (v: unknown) => unknown) {
+            if (op.head && op.hoje) {
+              filtroDoHoje = op.in ?? null;
+              // 5 linhas `erro` hoje: só entram se não houver filtro de desfecho.
+              const n = op.in ? op.in.filter((d) => d === "erro").length * 5 : 5;
+              return Promise.resolve({ count: n, error: null }).then(res);
+            }
+            if (op.head) return Promise.resolve({ count: 0, error: null }).then(res);
+            return Promise.resolve({ data: [], error: null }).then(res);
+          },
+        };
+        return b;
+      },
+    } as unknown as SupabaseClient;
+    const r = await resumoDoAgente(admin, "org", "ag", { limite: 5, hoje: "HOJE", seteDias: "SETE" });
+    expect(r?.limite_atingido_hoje).toBe(false);
+    expect(filtroDoHoje).toEqual(["agiu", "nada_a_fazer"]);
   });
 });

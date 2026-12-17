@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
-import { dentroDoLimite } from "./regras";
+import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite } from "./regras";
 
 const PAGINA = 1000;
 const MAX_PAGINAS = 20;
@@ -28,6 +28,17 @@ export async function resumoDoAgente(
   agentId: string,
   janela: { limite: number; hoje: string; seteDias: string },
 ): Promise<ResumoDoAgente | null> {
+  // `execucoes` (7 dias) segue contando toda execução não pulada, `erro`
+  // inclusive — é o painel de atividade. Só a conta do LIMITE de hoje usa
+  // DESFECHOS_QUE_CONTAM_NO_LIMITE, a mesma lista do worker.
+  const contarHoje = () =>
+    admin
+      .from("system_agent_runs")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("system_agent_id", agentId)
+      .gte("created_at", janela.hoje)
+      .in("outcome", [...DESFECHOS_QUE_CONTAM_NO_LIMITE]);
   const contar = (desde: string, soAgiu: boolean) => {
     let q = admin
       .from("system_agent_runs")
@@ -69,7 +80,7 @@ export async function resumoDoAgente(
   const [execucoes, agiu, deHoje, custo] = await Promise.all([
     contar(janela.seteDias, false),
     contar(janela.seteDias, true),
-    contar(janela.hoje, false),
+    contarHoje(),
     somarCusto(),
   ]);
   if (execucoes.error || agiu.error || deHoje.error || custo === null) return null;

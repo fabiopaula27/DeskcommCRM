@@ -39,6 +39,13 @@ export function ferramentasPermitidas(p: Permissoes): string[] {
   return nomes.filter((n) => !proibida(n));
 }
 
+/**
+ * Os desfechos que gastam o limite diário — no worker e no resumo da tela, a
+ * MESMA lista. `erro` fica fora: um erro sem escrita é re-tentado pela fila, e
+ * contá-lo deixaria cinco re-tentativas de uma mensagem comerem o dia.
+ */
+export const DESFECHOS_QUE_CONTAM_NO_LIMITE = ["agiu", "nada_a_fazer"] as const;
+
 export function dentroDoLimite(execucoesHoje: number, limite: number): boolean {
   return execucoesHoje < limite;
 }

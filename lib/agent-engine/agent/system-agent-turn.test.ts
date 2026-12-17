@@ -5,6 +5,7 @@ import { PERMISSOES_PADRAO, type Permissoes } from "@/lib/agente-do-sistema/conf
 import type { JobRow } from "../queue/queue";
 import { LlmBudgetExceededError } from "../edge/llm/run-model-call";
 import {
+  criarPortasDoTurno,
   executarTurnoDoAgenteDoSistema,
   type AgenteDoTurno,
   type ExecucaoDoAgente,
@@ -448,5 +449,84 @@ describe("fix round 1 — alvo, campos, mídia e orçamento", () => {
     expect(m.runs).toHaveLength(1);
     expect(m.runs[0]!.outcome).toBe("agiu");
     expect(m.runs[0]!.actions).toHaveLength(1);
+  });
+});
+
+describe("revisão final — re-tentativa e proposta de campos", () => {
+  it("exceção DEPOIS de uma nota feita → agiu, com a razão do erro, sem relançar", async () => {
+    const m = montar({
+      modelo: async (tools) => {
+        await chamar(tools, "registrar_nota", { texto: "cliente mandou medidas" });
+        throw new Error("provedor caiu no passo 2");
+      },
+    });
+    await expect(executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA)).resolves.toBeUndefined();
+    expect(m.runs).toHaveLength(1);
+    expect(m.runs[0]!.outcome).toBe("agiu");
+    expect(m.runs[0]!.actions.map((a) => a.status)).toEqual(["feita"]);
+    expect(m.runs[0]!.reason).toMatch(/provedor caiu no passo 2/);
+    expect(m.atividadesEmitidas).toHaveLength(1);
+  });
+
+  it("exceção sem nenhuma ação feita → erro e relança", async () => {
+    const m = montar({
+      modelo: async (tools) => {
+        await chamar(tools, "crm_move_lead_stage", { lead_id: "00000000-0000-4000-8000-0000000000d2", to_stage_id: "st-orcamento" });
+        throw new Error("provedor fora");
+      },
+    });
+    await expect(executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA)).rejects.toThrow("provedor fora");
+    expect(m.runs.map((r) => r.outcome)).toEqual(["erro"]);
+  });
+
+  it("crm_propose_lead_fields_from_document com lead de outro negócio é recusada", async () => {
+    let r: unknown;
+    const m = montar({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_propose_lead_fields_from_document", {
+          lead_id: "00000000-0000-4000-8000-0000000000d2",
+          campos: [{ campo: "medida", valor: "3x4", trecho: "3x4 metros" }],
+        });
+        return { texto: "ok", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(r).toMatchObject({ ok: false });
+    expect(m.runs[0]!.actions).toEqual([
+      expect.objectContaining({ ferramenta: "crm_propose_lead_fields_from_document", status: "recusada", motivo: "outro_alvo" }),
+    ]);
+  });
+
+  it("crm_propose_lead_fields_from_document sem lead_id é recusada (o alvo é obrigatório)", async () => {
+    let r: unknown;
+    const m = montar({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_propose_lead_fields_from_document", {
+          campos: [{ campo: "medida", valor: "3x4", trecho: "3x4 metros" }],
+        });
+        return { texto: "ok", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(r).toMatchObject({ ok: false });
+  });
+});
+
+describe("revisão final — a contagem do limite no worker", () => {
+  it("cinco erros hoje não atingem um limite de 5: a query só conta agiu e nada_a_fazer", async () => {
+    const linhas = ["erro", "erro", "erro", "erro", "erro"];
+    let params: unknown[] = [];
+    const pool = {
+      query: async (_sql: string, p: unknown[]) => {
+        params = p;
+        const desfechos = p.find((x) => Array.isArray(x)) as string[] | undefined;
+        const n = desfechos ? linhas.filter((o) => desfechos.includes(o)).length : linhas.length;
+        return { rows: [{ n: String(n) }] };
+      },
+    };
+    const portas = criarPortasDoTurno(pool as never, { log: { info() {}, warn() {}, error() {} } } as never);
+    const hoje = await portas.execucoesDesde(ORG, AGENTE, AGORA);
+    expect(hoje).toBe(0);
+    expect(params).toContainEqual(["agiu", "nada_a_fazer"]);
   });
 });

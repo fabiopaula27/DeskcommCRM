@@ -31,7 +31,7 @@ import type { ModelMessage, Tool } from "ai";
 import { z } from "zod";
 
 import { PERMISSOES_PADRAO, type Permissoes } from "@/lib/agente-do-sistema/config";
-import { dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
+import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
 import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
@@ -359,6 +359,25 @@ export async function executarTurnoDoAgenteDoSistema(
       return;
     }
     const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    // Escrita já feita nesta tentativa: re-tentar repetiria nota, tarefa e
+    // aviso. O turno fecha como `agiu`, com o erro na razão, e NÃO relança.
+    const feitas = acoes.filter((a) => a.status === "feita");
+    if (feitas.length > 0) {
+      await portas.registrar({
+        ...base,
+        lead_id: lead.id,
+        outcome: "agiu",
+        actions: acoes,
+        reason: `Interrompido depois de agir — ${msg}`.slice(0, 300),
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd_micros: null,
+      });
+      const resumo = feitas.map((a) => a.resumo).join("; ").slice(0, 400);
+      await portas.atividade(orgId, contactId, agente.id, job.id, `Agente do sistema: ${resumo}`);
+      return;
+    }
+    // Nada escrito: a re-tentativa da fila é segura.
     await portas.registrar({
       ...base,
       lead_id: lead.id,
@@ -450,8 +469,8 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
       const { rows } = await pool.query<{ n: string }>(
         `select count(*)::text as n from system_agent_runs
           where organization_id = $1 and system_agent_id = $2 and created_at >= $3
-            and outcome not like 'pulado:%'`,
-        [orgId, agentId, desde.toISOString()],
+            and outcome = any($4::text[])`,
+        [orgId, agentId, desde.toISOString(), [...DESFECHOS_QUE_CONTAM_NO_LIMITE]],
       );
       return Number(rows[0]?.n ?? 0);
     },
