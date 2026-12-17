@@ -112,6 +112,8 @@ function resumir(nome: string, input: Record<string, unknown>, etapas: EtapaDoEs
       const campos = Object.keys(input).filter((k) => k !== "lead_id");
       return { alvo: str(input["lead_id"]), resumo: `campos: ${campos.join(", ")}`.slice(0, 200) };
     }
+    case "crm_propose_lead_fields_from_document":
+      return { alvo: str(input["lead_id"]), resumo: "campos propostos para revisão" };
     case "registrar_nota":
       return { alvo: null, resumo: "nota registrada" };
     case "criar_tarefa":
@@ -128,6 +130,8 @@ function resumir(nome: string, input: Record<string, unknown>, etapas: EtapaDoEs
 /** A guarda de cada escrita guardada. `null` = segue para o handler. */
 /** O alvo da chamada é o do turno? `true` = sim (ou a ferramenta não tem alvo). */
 function alvoDoTurno(nome: string, input: Record<string, unknown>, ctx: ContextoDasGuardas): boolean {
+  // A proposta de campos exige o alvo: sem `lead_id` não há o que conferir.
+  if (nome === "crm_propose_lead_fields_from_document" && input["lead_id"] !== ctx.leadId) return false;
   if ("lead_id" in input && input["lead_id"] !== ctx.leadId) return false;
   if ("contact_id" in input && input["contact_id"] !== undefined && input["contact_id"] !== ctx.contactId) return false;
   if ("conversation_id" in input && input["conversation_id"] !== ctx.conversationId) return false;
