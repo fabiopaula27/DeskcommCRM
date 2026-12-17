@@ -77,4 +77,11 @@ describe("PDF do relatório", () => {
     expect(textoDoPeriodo(base.periodo)).toBe("01/11/2026 a 30/11/2026");
     expect(t).toContain("01/11/2026 a 30/11/2026");
   });
+
+  it("valores em dólar saem sem prefixo (~ ou ≈ viram lixo na Helvetica)", () => {
+    const d = { ...base, rastreador: null, templates: { enviados: 900, respondidos: 310, gasto_usd: 42.5 }, ia: { tokens: 1, custo_cents: 2390, turnos: 1 } };
+    const t = textos(montarRelatorio(d, op));
+    expect(t.join("|")).not.toMatch(/[~≈]/);
+    expect(t.some((x) => /^US\$\s42,50$/.test(x))).toBe(true);
+  });
 });

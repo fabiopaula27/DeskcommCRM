@@ -253,7 +253,7 @@ function Relatorio({ d, empresa, sistema, moeda }: { d: DadosDoPdf; empresa: str
             <View style={s.numeros}>
               {d.templates ? <Numero rotulo="Templates enviados" valor={n(d.templates.enviados)} /> : null}
               {d.templates ? <Numero rotulo="Taxa de resposta" valor={pct(d.templates.respondidos, d.templates.enviados)} /> : null}
-              {d.templates ? <Numero rotulo="Gasto estimado (templates)" valor={`~ ${usd(d.templates.gasto_usd)}`} /> : null}
+              {d.templates ? <Numero rotulo="Gasto estimado (templates)" valor={usd(d.templates.gasto_usd)} /> : null}
               {d.ia ? <Numero rotulo="Tokens de IA" valor={n(d.ia.tokens)} /> : null}
               {d.ia ? <Numero rotulo="Atendimentos da IA" valor={n(d.ia.turnos)} /> : null}
               {d.ia ? <Numero rotulo="Custo estimado (IA)" valor={usd(d.ia.custo_cents / 100)} /> : null}
