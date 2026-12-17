@@ -36,7 +36,14 @@ export function mockPapel(role: Papel) {
 }
 
 export type Resp = { data?: unknown; error?: unknown; count?: number | null };
-export type Op = { table: string; op: string; payload?: unknown; filters: Array<[string, string, unknown]> };
+export type Op = {
+  table: string;
+  op: string;
+  payload?: unknown;
+  filters: Array<[string, string, unknown]>;
+  head?: boolean;
+  range?: [number, number];
+};
 
 /** `respond(op)` decide a resposta de cada consulta terminada. */
 export function makeAdmin(respond: (op: Op) => Resp) {
@@ -53,7 +60,8 @@ export function makeAdmin(respond: (op: Op) => Resp) {
           return b;
         };
       }
-      b.select = () => b;
+      b.select = (_c?: string, o?: { head?: boolean }) => ((op.head = o?.head === true), b);
+      b.range = (a: number, z: number) => ((op.range = [a, z]), b);
       b.order = () => b;
       b.limit = () => b;
       b.insert = (p: unknown) => ((op.op = "insert"), (op.payload = p), b);

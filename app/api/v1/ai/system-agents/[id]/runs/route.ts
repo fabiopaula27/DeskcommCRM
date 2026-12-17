@@ -17,12 +17,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { RUN_COLUMNS, UUID_RX } from "@/lib/agente-do-sistema/api";
 import { dentroDoLimite, inicioDoDia } from "@/lib/agente-do-sistema/regras";
 import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
 const SETE_DIAS_MS = 7 * 86_400_000;
+/** O PostgREST corta cada leitura em max_rows (1000): o custo é somado por páginas. */
+const PAGINA = 1000;
+const MAX_PAGINAS = 20;
 
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
@@ -43,12 +47,53 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (agErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
   if (!agente) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 
+  // Duas réguas de tempo, de propósito: os 7 dias são janela MÓVEL (agora − 7×24h,
+  // sem fuso), enquanto "hoje" começa à meia-noite no fuso da organização — é o
+  // mesmo dia que o worker usa para o daily_run_limit.
   const agora = new Date();
   const fuso = await fusoDaOrganizacao(admin, organizationId);
   const hoje = inicioDoDia(agora, fuso).toISOString();
   const seteDias = new Date(agora.getTime() - SETE_DIAS_MS).toISOString();
 
-  const [runs, semana, deHoje] = await Promise.all([
+  const contar = (desde: string, soAgiu: boolean) => {
+    let q = admin
+      .from("system_agent_runs")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("system_agent_id", id)
+      .gte("created_at", desde)
+      .not("outcome", "like", "pulado:%");
+    if (soAgiu) q = q.eq("outcome", "agiu");
+    return q;
+  };
+
+  const somarCusto = async (): Promise<number | null> => {
+    let soma = 0;
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+      const de = pagina * PAGINA;
+      const { data, error } = await admin
+        .from("system_agent_runs")
+        .select("cost_usd_micros")
+        .eq("organization_id", organizationId)
+        .eq("system_agent_id", id)
+        .gte("created_at", seteDias)
+        .not("outcome", "like", "pulado:%")
+        .order("created_at", { ascending: true })
+        .range(de, de + PAGINA - 1);
+      if (error) return null;
+      const linhas = (data ?? []) as Array<{ cost_usd_micros: number | string | null }>;
+      soma += linhas.reduce((s, l) => s + (Number(l.cost_usd_micros) || 0), 0);
+      if (linhas.length < PAGINA) return soma;
+    }
+    logger.warn("system_agent.runs: soma de custo parou no teto de páginas — valor parcial", {
+      organization_id: organizationId,
+      system_agent_id: id,
+      max_linhas: MAX_PAGINAS * PAGINA,
+    });
+    return soma;
+  };
+
+  const [runs, execucoes, agiu, deHoje, custo] = await Promise.all([
     admin
       .from("system_agent_runs")
       .select(RUN_COLUMNS)
@@ -56,32 +101,20 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("system_agent_id", id)
       .order("created_at", { ascending: false })
       .limit(100),
-    admin
-      .from("system_agent_runs")
-      .select("outcome, cost_usd_micros")
-      .eq("organization_id", organizationId)
-      .eq("system_agent_id", id)
-      .gte("created_at", seteDias)
-      .not("outcome", "like", "pulado:%")
-      .limit(100000),
-    admin
-      .from("system_agent_runs")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("system_agent_id", id)
-      .gte("created_at", hoje)
-      .not("outcome", "like", "pulado:%"),
+    contar(seteDias, false),
+    contar(seteDias, true),
+    contar(hoje, false),
+    somarCusto(),
   ]);
-  if (runs.error || semana.error || deHoje.error) {
+  if (runs.error || execucoes.error || agiu.error || deHoje.error || custo === null) {
     return fail("internal_error", "Erro ao ler o histórico do agente do sistema.", 500, { requestId });
   }
 
-  const linhas = (semana.data ?? []) as Array<{ outcome: string; cost_usd_micros: number | string | null }>;
   const limite = (agente as { daily_run_limit: number }).daily_run_limit;
   const resumo = {
-    execucoes: linhas.length,
-    agiu: linhas.filter((l) => l.outcome === "agiu").length,
-    custo_usd_micros: linhas.reduce((s, l) => s + (Number(l.cost_usd_micros) || 0), 0),
+    execucoes: execucoes.count ?? 0,
+    agiu: agiu.count ?? 0,
+    custo_usd_micros: custo,
     limite_atingido_hoje: !dentroDoLimite(deHoje.count ?? 0, limite),
   };
 
