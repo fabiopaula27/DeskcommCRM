@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { fail } from "@/lib/api/wrappers";
+import { logger } from "@/lib/logger";
 import { coletarDadosDoPdf } from "@/lib/relatorios/coletar";
 import { dadosDaEmpresa, nomeadorPeloAuth } from "@/lib/relatorios/envio-real";
 import { diaNoFuso } from "@/lib/relatorios/periodo";
@@ -46,7 +47,8 @@ export async function GET(req: NextRequest): Promise<Response> {
         "x-request-id": requestId,
       },
     });
-  } catch {
+  } catch (e) {
+    logger.error("relatorios.pdf_falhou", { requestId, orgId: ctx.orgId, motivo: e instanceof Error ? e.message : String(e) });
     return fail("internal_error", "Não consegui gerar o PDF agora.", 500, { requestId });
   }
 }

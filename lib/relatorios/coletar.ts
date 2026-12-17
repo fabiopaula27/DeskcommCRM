@@ -86,11 +86,11 @@ export async function coletarDadosDoPdf(
   const A = ok(at);
   const L = ok(ld);
   const ids = [
-    ...((A?.atendentes ?? []) as { user_id: string }[]).map((x) => x.user_id),
-    ...((L?.vendedores ?? []) as { user_id: string }[]).map((x) => x.user_id),
-  ];
+    ...((A?.atendentes ?? []) as { user_id: string | null }[]).map((x) => x.user_id),
+    ...((L?.vendedores ?? []) as { user_id: string | null }[]).map((x) => x.user_id),
+  ].filter((x): x is string => !!x);
   const nomes = await nomear(ids);
-  const nome = (id: string) => nomes.get(id) ?? "Pessoa";
+  const nome = (id: string | null) => (id ? nomes.get(id) ?? "Pessoa" : "Sem atendente");
   const dias = (s: { dia: string; total: number }[] | undefined) =>
     preencherDias(s ?? [], args.from, args.to, args.tz, (dia) => ({ dia, total: 0 }));
 
@@ -125,7 +125,7 @@ export async function coletarDadosDoPdf(
           recebidas: A.mensagens?.recebidas ?? 0,
           por_dia: dias(A.conversas_por_dia),
           canais: ((A.por_canal ?? []) as { canal: string; total: number }[]).map((c) => ({ rotulo: c.canal, total: c.total })),
-          atendentes: ((A.atendentes ?? []) as { user_id: string; conversas: number; mensagens: number; vendas: number }[])
+          atendentes: ((A.atendentes ?? []) as { user_id: string | null; conversas: number; mensagens: number; vendas: number }[])
             .slice(0, 10)
             .map((x) => ({ nome: nome(x.user_id), conversas: x.conversas, mensagens: x.mensagens, vendas: x.vendas })),
         }
@@ -138,7 +138,7 @@ export async function coletarDadosDoPdf(
           receita_cents: L.receita_cents ?? 0,
           por_dia: dias(L.leads_por_dia),
           origens: ((L.origens ?? []) as { origem: string; total: number }[]).map((o) => ({ rotulo: o.origem, total: o.total })),
-          vendedores: ((L.vendedores ?? []) as { user_id: string; leads: number; vendas: number; receita_cents: number }[])
+          vendedores: ((L.vendedores ?? []) as { user_id: string | null; leads: number; vendas: number; receita_cents: number }[])
             .slice(0, 10)
             .map((x) => ({ nome: nome(x.user_id), leads: x.leads, vendas: x.vendas, receita_cents: x.receita_cents })),
         }

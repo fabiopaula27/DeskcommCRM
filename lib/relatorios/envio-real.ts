@@ -19,16 +19,26 @@ export const PROVIDERS_DO_ENVIO = ["evolution", "waha"] as const;
 
 const VALIDADE_DO_LINK_S = 60 * 60;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function nomeadorPeloAuth(admin: SupabaseClient): Nomeador {
   return async (ids) => {
     const mapa = new Map<string, string>();
     if (!isServiceRoleConfigured()) return mapa;
+    // Conversa sem atendente chega com id vazio, e o `getUserById` LANÇA (fora
+    // do try dele) quando o id não é UUID — derrubava o PDF inteiro. Um nome
+    // que falha só fica de fora.
+    const validos = [...new Set(ids)].filter((id): id is string => typeof id === "string" && UUID.test(id));
     await Promise.all(
-      [...new Set(ids)].map(async (id) => {
-        const { data } = await admin.auth.admin.getUserById(id);
-        const u = data?.user;
-        const nome = (u?.user_metadata?.full_name as string | undefined) ?? u?.email;
-        if (nome) mapa.set(id, nome);
+      validos.map(async (id) => {
+        try {
+          const { data } = await admin.auth.admin.getUserById(id);
+          const u = data?.user;
+          const nome = (u?.user_metadata?.full_name as string | undefined) ?? u?.email;
+          if (nome) mapa.set(id, nome);
+        } catch {
+          /* nome indisponível: a linha sai sem ele */
+        }
       }),
     );
     return mapa;
