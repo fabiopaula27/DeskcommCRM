@@ -9,6 +9,7 @@ import { followupGatilhoRetornoHandler } from "@/lib/followup/gatilho-retorno.ha
 
 import { aiResponseHandler } from "@/workers/ai-response-worker.handler";
 import { aiSentimentHandler } from "@/workers/ai-sentiment-worker.handler";
+import { agenteDoSistemaHandler } from "@/workers/agente-do-sistema.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
 import { lgpdExportHandler } from "@/workers/lgpd-export-worker.handler";
@@ -60,6 +61,7 @@ export function ensureHandlersRegistered(): void {
   registerHandler(followupGatilhoRetornoHandler);
   registerHandler(aiResponseHandler);
   registerHandler(aiSentimentHandler);
+  registerHandler(agenteDoSistemaHandler);
   registerHandler(aiHandoffFromSentimentHandler);
   registerHandler(ragIndexerHandler);
   registerHandler(lgpdExportHandler);

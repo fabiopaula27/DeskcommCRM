@@ -24,7 +24,15 @@ export type JobKind =
   | 'case_reply_turn'
   | 'operator_turn'
   | 'transactional_delivery'
-  | 'approved_reply';
+  | 'approved_reply'
+  | 'system_agent_turn';
+
+/** Payload do job `system_agent_turn` (agente do sistema; `leadId` = contact id). */
+export interface SystemAgentTurnPayload {
+  system_agent_id: string;
+  conversation_id: string;
+  message_id: string;
+}
 export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'dead';
 
 export interface JobRow {

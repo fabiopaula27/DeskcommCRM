@@ -1,0 +1,176 @@
+/**
+ * Agente do sistema — enfileira o turno na mensagem recebida.
+ *
+ * Para cada `message.received`, um job `system_agent_turn` por (agente ligado,
+ * contato), com `run_after = agora + 60 s` (debounce). Rajada de mensagens não
+ * multiplica jobs: se já há um `pending` do mesmo agente para o mesmo contato,
+ * nada novo entra — o turno lê as últimas mensagens quando rodar.
+ *
+ * Não usa `source_event_id`: o índice único `(organization_id, source_event_id)`
+ * faria o segundo agente colidir com o primeiro no mesmo evento.
+ *
+ * Fica de fora: mensagem que não é inbound (fromMe/eco), conversa de grupo, e
+ * contato sem lead ativo num pipeline do agente. A configuração é relida no
+ * turno (o agente pode ser desligado durante o debounce).
+ *
+ * ⚠️ Service role / pool: TODA consulta filtra `organization_id`, que vem da
+ * linha do event_log — nunca do conteúdo do payload.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { SystemAgentTurnPayload } from "@/lib/agent-engine/queue/queue";
+import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
+import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
+
+export const AGENTE_DO_SISTEMA_HANDLER_KEY = "agente-do-sistema.v1";
+export const DEBOUNCE_MS = 60_000;
+
+export interface JobDoAgente {
+  agentId: string;
+  contactId: string;
+  payload: SystemAgentTurnPayload;
+  runAfter: Date;
+}
+
+export interface AgenteDoSistemaPortas {
+  mensagem(orgId: string, messageId: string): Promise<{ direction: string; conversation_id: string | null } | null>;
+  conversa(orgId: string, conversationId: string): Promise<{ contact_id: string | null; is_group: boolean | null } | null>;
+  agentesLigados(orgId: string): Promise<{ id: string; pipeline_ids: string[] | null }[]>;
+  pipelineDoLeadAtivo(orgId: string, contactId: string): Promise<string | null>;
+  temJobPendente(orgId: string, agentId: string, contactId: string): Promise<boolean>;
+  enfileira(orgId: string, job: JobDoAgente): Promise<void>;
+}
+
+export interface ResultadoDoEnfileiramento {
+  enfileirados: number;
+  motivo?: string;
+}
+
+export async function enfileirarTurnosDoAgenteDoSistema(
+  row: EventRow,
+  p: AgenteDoSistemaPortas,
+  agora: Date = new Date(),
+): Promise<ResultadoDoEnfileiramento> {
+  const orgId = row.organization_id;
+  const messageId = (row.payload?.["message_id"] as string | undefined) ?? row.entity_id ?? null;
+  if (!messageId) return { enfileirados: 0, motivo: "sem_message_id" };
+
+  const agentes = await p.agentesLigados(orgId);
+  if (agentes.length === 0) return { enfileirados: 0, motivo: "sem_agente" };
+
+  const msg = await p.mensagem(orgId, messageId);
+  if (!msg) return { enfileirados: 0, motivo: "mensagem_nao_encontrada" };
+  if (msg.direction !== "inbound") return { enfileirados: 0, motivo: "nao_inbound" };
+  if (!msg.conversation_id) return { enfileirados: 0, motivo: "sem_conversa" };
+
+  const conversa = await p.conversa(orgId, msg.conversation_id);
+  if (!conversa) return { enfileirados: 0, motivo: "sem_conversa" };
+  if (conversa.is_group === true) return { enfileirados: 0, motivo: "grupo" };
+  if (!conversa.contact_id) return { enfileirados: 0, motivo: "sem_contato" };
+  const contactId = conversa.contact_id;
+
+  const pipeline = await p.pipelineDoLeadAtivo(orgId, contactId);
+  if (!pipeline) return { enfileirados: 0, motivo: "sem_lead" };
+
+  let enfileirados = 0;
+  for (const agente of agentes) {
+    if (!(agente.pipeline_ids ?? []).includes(pipeline)) continue;
+    if (await p.temJobPendente(orgId, agente.id, contactId)) continue;
+    await p.enfileira(orgId, {
+      agentId: agente.id,
+      contactId,
+      payload: { system_agent_id: agente.id, conversation_id: msg.conversation_id, message_id: messageId },
+      runAfter: new Date(agora.getTime() + DEBOUNCE_MS),
+    });
+    enfileirados++;
+  }
+  return enfileirados > 0 ? { enfileirados } : { enfileirados, motivo: "fora_do_escopo_ou_pendente" };
+}
+
+export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promise<AgenteDoSistemaPortas> {
+  const [{ getRequestPool }, { enqueueJob }] = await Promise.all([
+    import("@/lib/agent-engine/db/request-pool"),
+    import("@/lib/agent-engine/queue/queue"),
+  ]);
+  return {
+    async mensagem(orgId, messageId) {
+      const { data } = await admin
+        .from("messages")
+        .select("direction, conversation_id")
+        .eq("organization_id", orgId)
+        .eq("id", messageId)
+        .maybeSingle();
+      return (data as { direction: string; conversation_id: string | null } | null) ?? null;
+    },
+    async conversa(orgId, conversationId) {
+      const { data } = await admin
+        .from("conversations")
+        .select("contact_id, is_group")
+        .eq("organization_id", orgId)
+        .eq("id", conversationId)
+        .maybeSingle();
+      return (data as { contact_id: string | null; is_group: boolean | null } | null) ?? null;
+    },
+    async agentesLigados(orgId) {
+      const { data } = await admin
+        .from("system_agents")
+        .select("id, pipeline_ids")
+        .eq("organization_id", orgId)
+        .eq("enabled", true);
+      return (data ?? []) as { id: string; pipeline_ids: string[] | null }[];
+    },
+    async pipelineDoLeadAtivo(orgId, contactId) {
+      const { data: leads } = await admin
+        .from("crm_leads")
+        .select("id, organization_id, pipeline_id, status, last_activity_at, created_at")
+        .eq("organization_id", orgId)
+        .eq("contact_id", contactId);
+      const { data: padrao } = await admin
+        .from("crm_pipelines")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("is_default", true)
+        .eq("is_archived", false)
+        .limit(1)
+        .maybeSingle();
+      const lista = (leads ?? []) as LeadCandidate[];
+      const alvo = resolveActiveLeadForContact(lista, {
+        defaultPipelineId: (padrao as { id: string } | null)?.id ?? null,
+      });
+      if (!alvo.routed) return null;
+      return lista.find((l) => l.id === alvo.leadId)?.pipeline_id ?? null;
+    },
+    async temJobPendente(orgId, agentId, contactId) {
+      const { rows } = await getRequestPool().query(
+        `select 1 from job_queue
+          where organization_id = $1 and kind = 'system_agent_turn' and status = 'pending'
+            and contact_id = $2 and payload->>'system_agent_id' = $3
+          limit 1`,
+        [orgId, contactId, agentId],
+      );
+      return rows.length > 0;
+    },
+    async enfileira(orgId, job) {
+      await enqueueJob(getRequestPool(), orgId, {
+        kind: "system_agent_turn",
+        leadId: job.contactId,
+        payload: { ...job.payload },
+        runAfter: job.runAfter,
+      });
+    },
+  };
+}
+
+export const agenteDoSistemaHandler: EventHandler = {
+  key: AGENTE_DO_SISTEMA_HANDLER_KEY,
+  naOrgParada: "pula",
+  events: ["message.received"],
+  async handle(row): Promise<HandlerResult> {
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const portas = await criarPortasDoAgenteDoSistema(createAdminClient());
+    const r = await enfileirarTurnosDoAgenteDoSistema(row, portas);
+    return r.enfileirados > 0
+      ? { consumer_key: AGENTE_DO_SISTEMA_HANDLER_KEY, status: "ok", detail: String(r.enfileirados) }
+      : { consumer_key: AGENTE_DO_SISTEMA_HANDLER_KEY, status: "skipped", detail: r.motivo };
+  },
+};
