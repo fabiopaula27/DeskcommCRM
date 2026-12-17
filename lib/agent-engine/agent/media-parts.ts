@@ -29,6 +29,12 @@ export interface BuildNativeMediaPartsArgs {
   admin: SupabaseClient;
   /** teto de mídias anexadas (default 1: só a inbound mais recente). */
   maxItems?: number;
+  /**
+   * Agente do sistema: junta até `maxItems` mídias das inbound da JANELA, da mais
+   * nova para a mais antiga — uma foto seguida de "segue as medidas" ainda conta.
+   * Ausente = regra dos turnos de conversa (só a última inbound), sem mudança.
+   */
+  recentesDaJanela?: boolean;
 }
 
 export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Promise<NativeMediaPart[]> {
@@ -74,7 +80,9 @@ export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Pr
   // candidata se ELA MESMA carrega mídia. WhatsApp = 1 mídia/msg, então isso já é
   // no máximo 1 item — maxItems fica só como teto declarado na assinatura.
   const latestInbound = [...args.messages].reverse().find((m) => m.direction === "inbound");
-  const candidates = latestInbound?.media_storage_path ? [latestInbound].slice(0, maxItems) : [];
+  const candidates = args.recentesDaJanela
+    ? [...args.messages].reverse().filter((m) => m.direction === "inbound" && m.media_storage_path).slice(0, maxItems)
+    : latestInbound?.media_storage_path ? [latestInbound].slice(0, maxItems) : [];
   // A retenção (migration 0557, #1534) anula `media_storage_path` E `media_url`
   // ao expirar, então quem expirou nem entra em `candidates` — o download abaixo
   // é inalcançável para mídia podada. O comentário fica porque a guarda é

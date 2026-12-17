@@ -217,3 +217,29 @@ describe("buildNativeMediaParts — no roteador quem decide é o catálogo", () 
     expect(parts).toHaveLength(1);
   });
 });
+
+describe("buildNativeMediaParts — recentesDaJanela (agente do sistema)", () => {
+  const texto: LeadContextMessage = { direction: "inbound", body: "segue as medidas", sent_at: "2026-07-23T10:01:00Z" };
+  const foto = (i: number): LeadContextMessage => ({ ...imageInbound, media_storage_path: `org/conv/${i}.jpg`, sent_at: `2026-07-23T10:0${i}:00Z` });
+
+  it("sem a opção, foto seguida de texto não anexa (comportamento dos turnos de conversa)", async () => {
+    const parts = await buildNativeMediaParts({
+      messages: [imageInbound, texto], provider: "openai", model: "gpt-4o", multimodalInput: true, admin: fakeAdmin(Buffer.from([1])), maxItems: 4,
+    });
+    expect(parts).toHaveLength(0);
+  });
+
+  it("foto e depois 'segue as medidas' → 1 parte", async () => {
+    const parts = await buildNativeMediaParts({
+      messages: [imageInbound, texto], provider: "openai", model: "gpt-4o", multimodalInput: true, admin: fakeAdmin(Buffer.from([1])), maxItems: 4, recentesDaJanela: true,
+    });
+    expect(parts).toHaveLength(1);
+  });
+
+  it("5 fotos → 4 partes", async () => {
+    const parts = await buildNativeMediaParts({
+      messages: [1, 2, 3, 4, 5].map(foto), provider: "openai", model: "gpt-4o", multimodalInput: true, admin: fakeAdmin(Buffer.from([1])), maxItems: 4, recentesDaJanela: true,
+    });
+    expect(parts).toHaveLength(4);
+  });
+});
