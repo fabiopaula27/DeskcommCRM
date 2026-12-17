@@ -22,6 +22,17 @@
  *  4. Atividade no lead e motivo do último não-envio em
  *     `settings.routing.lead_sem_resposta_ultimo_motivo` (lido pela tela).
  *
+ * ⚠️ Read-modify-write: `reivindica`, `grava` e `registraMotivo` leem o jsonb
+ * inteiro (`conversations.metadata`, `organizations.settings`) e o regravam.
+ * Escrita concorrente em OUTRA chave entre a leitura e o update pode se perder
+ * (janela de milissegundos). Um `jsonb_set` atômico pediria função SQL, e esta
+ * entrega não pode ter migration; a marca em si é protegida pelo filtro
+ * condicional e pela releitura depois da reivindicação.
+ *
+ * `registraMotivo` não audita: é diagnóstico exibido na tela (o último motivo
+ * de não-envio), regravado só quando muda, não uma decisão de ninguém — e a
+ * rodada que teve efeito já audita `routing.lead_sem_resposta`.
+ *
  * ⚠️ Service role: TODA consulta filtra `organization_id` à mão; a organização
  * vem da varredura do cron, nunca de input externo. Nada de telefone em log.
  */
@@ -86,6 +97,8 @@ export interface LeadSemRespostaDb {
   configDaOrg(orgId: string): Promise<ConfigDoLeadSemResposta | null>;
   conversasCandidatas(orgId: string): Promise<ConversaCandidata[]>;
   mensagens(orgId: string, conversationId: string): Promise<MensagemDaEspera[]>;
+  /** A marca real agora (releitura depois da reivindicação). */
+  marca(orgId: string, conversationId: string): Promise<MarcaGravada | null>;
   /** Update condicional: só grava se a marca ainda é `esperada`. */
   reivindica(orgId: string, conversationId: string, esperada: MarcaGravada | null, nova: MarcaGravada): Promise<boolean>;
   /** Grava o desfecho — só se a reivindicação ainda é a desta rodada. */
@@ -140,19 +153,21 @@ export async function processarLeadSemResposta(
 
   for (const conversa of await db.conversasCandidatas(orgId)) {
     const mensagens = await db.mensagens(orgId, conversa.id);
-    const aval = avaliarEspera({
-      conversa: {
-        status: conversa.status,
-        is_group: conversa.is_group,
-        archived: conversa.status === "archived",
-        contato_bloqueado: conversa.contato_bloqueado,
-        responsavel_user_id: conversa.responsavel_user_id,
-        marca: conversa.marca,
-      },
-      mensagens,
-      agora,
-      prazoMin: cfg.minutos,
-    });
+    const avaliar = (marca: MarcaGravada | null) =>
+      avaliarEspera({
+        conversa: {
+          status: conversa.status,
+          is_group: conversa.is_group,
+          archived: conversa.status === "archived",
+          contato_bloqueado: conversa.contato_bloqueado,
+          responsavel_user_id: conversa.responsavel_user_id,
+          marca,
+        },
+        mensagens,
+        agora,
+        prazoMin: cfg.minutos,
+      });
+    const aval = avaliar(conversa.marca);
     if (aval.tipo !== "vencida") continue;
     const querResposta = cfg.iaResponde && aval.precisaResposta;
     if (!aval.precisaAlerta && !querResposta) continue;
@@ -166,13 +181,28 @@ export async function processarLeadSemResposta(
     const reivindicadoEm = agora.toISOString();
     if (!(await db.reivindica(orgId, conversa.id, anterior, { ...base, reivindicado_em: reivindicadoEm }))) continue;
 
-    const final: MarcaGravada = { ...base };
+    // A cópia da varredura pode ser velha: outra rodada pode ter enviado e
+    // liberado a marca entre a leitura e a reivindicação. Relê a marca real
+    // (já com a nossa reivindicação) e decide de novo sobre ELA.
+    const relida = await db.marca(orgId, conversa.id);
+    if (!relida || relida.reivindicado_em !== reivindicadoEm) continue;
+    const real: MarcaGravada = { ...relida };
+    delete real.reivindicado_em;
+    const reaval = avaliar(real);
+    const final: MarcaGravada = reaval.tipo === "vencida" && real.mensagem_id === reaval.ancoraId ? real : base;
+    const precisaAlerta = reaval.tipo === "vencida" && reaval.precisaAlerta;
+    const precisaDaResposta = reaval.tipo === "vencida" && cfg.iaResponde && reaval.precisaResposta;
+    if (!precisaAlerta && !precisaDaResposta) {
+      await db.grava(orgId, conversa.id, reivindicadoEm, final);
+      continue;
+    }
+
     const responsavel = conversa.responsavel_user_id!;
     const nomeDoAtendente = (await db.nomeDoAtendente(orgId, responsavel).catch(() => null)) ?? "";
 
     try {
       // ── 2. Alerta ────────────────────────────────────────────────────────
-      if (aval.precisaAlerta) {
+      if (precisaAlerta) {
         const numero = await db.numeroDoAtendente(orgId, responsavel);
         const conexao = numero ? await db.conexaoDoAviso(orgId) : null;
         if (!numero) {
@@ -214,8 +244,12 @@ export async function processarLeadSemResposta(
       }
 
       // ── 3. Resposta única da IA ──────────────────────────────────────────
-      if (querResposta) {
-        if (!(await db.temAgentePublicado(orgId, conversa.channel_session_id))) {
+      if (precisaDaResposta) {
+        if (!(await db.janelaAberta(orgId, conversa.channel_session_id, agora))) {
+          // Fora da janela do canal da conversa: nem marca nem tentativa — a
+          // próxima rodada tenta quando a janela abrir.
+          resultado.adiados++;
+        } else if (!(await db.temAgentePublicado(orgId, conversa.channel_session_id))) {
           await db.registraMotivo(orgId, "sem_agente_publicado");
           final.tentativas_resposta = MAX_TENTATIVAS_ESPERA;
         } else {
@@ -360,8 +394,14 @@ async function criarDepsDoLeadSemResposta(admin: SupabaseClient): Promise<LeadSe
 function filtroDaMarca<
   Q extends { is(c: string, v: null): Q; eq(c: string, v: string): Q },
 >(q: Q, marca: MarcaGravada | null): Q {
-  if (!marca) return q.is("metadata->lead_sem_resposta", null);
+  // `->>` devolve SQL NULL tanto para chave ausente quanto para JSON null, então
+  // um `is null` cobre os dois (o código nunca grava JSON null: grava objeto).
+  if (!marca) return q.is("metadata->>lead_sem_resposta", null);
   let r = q.eq("metadata->lead_sem_resposta->>mensagem_id", marca.mensagem_id);
+  for (const campo of ["alertado_em", "ia_respondeu_em"] as const) {
+    const v = marca[campo];
+    r = v ? r.eq(`metadata->lead_sem_resposta->>${campo}`, v) : r.is(`metadata->lead_sem_resposta->>${campo}`, null);
+  }
   r = marca.reivindicado_em
     ? r.eq("metadata->lead_sem_resposta->>reivindicado_em", marca.reivindicado_em)
     : r.is("metadata->lead_sem_resposta->>reivindicado_em", null);
@@ -457,8 +497,21 @@ export function createSupabaseLeadSemRespostaDb(
       }));
     },
 
+    async marca(orgId, conversationId) {
+      const m = (await metadataAtual(orgId, conversationId)).lead_sem_resposta;
+      return m && typeof m === "object" ? (m as MarcaGravada) : null;
+    },
+
     async reivindica(orgId, conversationId, esperada, nova) {
-      const metadata = { ...(await metadataAtual(orgId, conversationId)), lead_sem_resposta: nova };
+      const atual = await metadataAtual(orgId, conversationId);
+      const marcaFresca = atual.lead_sem_resposta as MarcaGravada | null | undefined;
+      // Mesma âncora: a reivindicação só ACRESCENTA o carimbo à marca real —
+      // nunca reescreve `alertado_em`/`ia_respondeu_em` a partir de cópia velha.
+      const lead_sem_resposta =
+        marcaFresca && typeof marcaFresca === "object" && marcaFresca.mensagem_id === nova.mensagem_id
+          ? { ...marcaFresca, reivindicado_em: nova.reivindicado_em }
+          : nova;
+      const metadata = { ...atual, lead_sem_resposta };
       const q = admin.from("conversations").update({ metadata }).eq("organization_id", orgId).eq("id", conversationId);
       const { data, error } = await filtroDaMarca(q, esperada).select("id");
       if (error) throw new Error(error.message);

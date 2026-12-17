@@ -47,11 +47,16 @@ function montar(opts: {
   janela?: boolean;
   agente?: boolean;
   envio?: "enviado" | "adiado" | "falhou";
+  janelaDaResposta?: boolean;
   conversas?: ConversaCandidata[];
+  /** Cópia velha que a varredura devolve (corrida entre rodadas). */
+  snapshot?: MarcaGravada | null;
+  /** Marca real no banco, quando difere da cópia da varredura. */
+  marcaReal?: MarcaGravada | null;
 } = {}): { deps: LeadSemRespostaDeps; estado: Estado } {
   const estado: Estado = { marcas: new Map(), motivos: [], atividades: [], envios: [], jobs: [] };
   const conversas = opts.conversas ?? [conversa()];
-  for (const c of conversas) estado.marcas.set(c.id, c.marca);
+  for (const c of conversas) estado.marcas.set(c.id, opts.marcaReal !== undefined ? opts.marcaReal : c.marca);
   const db: LeadSemRespostaDb = {
     configDaOrg: async () => ({
       ligado: opts.ligado ?? true,
@@ -59,16 +64,35 @@ function montar(opts: {
       template: null,
       iaResponde: opts.ia ?? false,
     }),
-    conversasCandidatas: async () => conversas.map((c) => ({ ...c, marca: estado.marcas.get(c.id) ?? null })),
+    conversasCandidatas: async () =>
+      conversas.map((c) => ({
+        ...c,
+        marca: opts.snapshot !== undefined ? opts.snapshot : (estado.marcas.get(c.id) ?? null),
+      })),
+    marca: async (_org, id) => estado.marcas.get(id) ?? null,
     mensagens: async () => [
       { id: "m-out", direcao: "out", criada_em: "2026-12-17T13:00:00.000Z" },
       { id: "m-in-1", direcao: "in", criada_em: "2026-12-17T14:00:00.000Z" },
       { id: "m-in-2", direcao: "in", criada_em: "2026-12-17T14:10:00.000Z" },
     ],
+    // Imita o filtro do PostgREST: casa pelos campos filtrados, não pela marca inteira.
     reivindica: async (_org, id, esperada, nova) => {
       const atual = estado.marcas.get(id) ?? null;
-      if (JSON.stringify(atual) !== JSON.stringify(esperada)) return false;
-      estado.marcas.set(id, nova);
+      if (!esperada) {
+        if (atual) return false;
+      } else if (
+        !atual ||
+        atual.mensagem_id !== esperada.mensagem_id ||
+        (atual.reivindicado_em ?? null) !== (esperada.reivindicado_em ?? null)
+      ) {
+        return false;
+      }
+      estado.marcas.set(
+        id,
+        atual && atual.mensagem_id === nova.mensagem_id
+          ? { ...atual, reivindicado_em: nova.reivindicado_em }
+          : nova,
+      );
       return true;
     },
     grava: async (_org, id, reivindicadoEm, nova) => {
@@ -78,7 +102,8 @@ function montar(opts: {
     numeroDoAtendente: async () => (opts.numero === undefined ? "+5511999990000" : opts.numero),
     nomeDoAtendente: async () => "Bruno",
     conexaoDoAviso: async () => (opts.conexao === undefined ? AVISO : opts.conexao),
-    janelaAberta: async () => opts.janela ?? true,
+    janelaAberta: async (_org, sessao) =>
+      sessao === SESSAO ? (opts.janelaDaResposta ?? true) : (opts.janela ?? true),
     temAgentePublicado: async () => opts.agente ?? true,
     registraMotivo: async (_org, motivo) => {
       estado.motivos.push(motivo);
@@ -221,5 +246,27 @@ describe("processarLeadSemResposta", () => {
     expect(await rodar(deps)).toEqual({ alertas: 0, respostas: 0, adiados: 0 });
     expect(estado.envios).toHaveLength(0);
     expect(estado.jobs).toHaveLength(0);
+  });
+
+  it("cópia velha de rodada sobreposta: marca real já alertada → nenhum segundo envio", async () => {
+    const { deps, estado } = montar({
+      snapshot: { mensagem_id: "m-in-1" },
+      marcaReal: { mensagem_id: "m-in-1", alertado_em: "2026-12-17T14:55:00.000Z" },
+    });
+    expect((await rodar(deps)).alertas).toBe(0);
+    expect(estado.envios).toHaveLength(0);
+    expect(estado.marcas.get(CONV)!.alertado_em).toBe("2026-12-17T14:55:00.000Z");
+    expect(estado.marcas.get(CONV)!.reivindicado_em).toBeUndefined();
+  });
+
+  it("resposta da IA fora da janela do canal da conversa → não enfileira nem marca nem conta tentativa", async () => {
+    const { deps, estado } = montar({ ia: true, janelaDaResposta: false });
+    const r = await rodar(deps);
+    expect(r.respostas).toBe(0);
+    expect(r.adiados).toBe(1);
+    expect(estado.jobs).toHaveLength(0);
+    const marca = estado.marcas.get(CONV)!;
+    expect(marca.ia_respondeu_em).toBeUndefined();
+    expect(marca.tentativas_resposta ?? 0).toBe(0);
   });
 });
