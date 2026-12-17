@@ -65,4 +65,13 @@ describe("agente do sistema — schema (migration 9127)", () => {
   it("a migration tem linha -- manifest:", () => {
     expect(migration).toMatch(/^-- manifest: .+/m);
   });
+
+  it("migration: derruba também o CHECK de contato anônimo legado, pela definição", () => {
+    const i = migration.indexOf("drop constraint if exists job_queue_turn_needs_contact");
+    const j = migration.indexOf("add constraint job_queue_turn_needs_contact");
+    const entre = migration.slice(i, j);
+    expect(entre).toMatch(/pg_get_constraintdef\(oid\) ilike '%contact_id is not null%'/);
+    expect(entre).toMatch(/contype\s*=\s*'c'/);
+    expect(entre).toMatch(/execute format\('alter table public\.job_queue drop constraint %I'/);
+  });
 });
