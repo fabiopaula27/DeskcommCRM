@@ -207,6 +207,7 @@ import {
 import { buildMcpTurnTools } from '../edge/crm/mcp-tools';
 import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { cancelPendingCronsForLead } from '../cron/scheduler';
+import { ehRespostaUnicaDeCobertura, filtrarRegistroParaRespostaUnica } from './resposta-unica';
 import {
   latestInboundSignal,
   recentInboundSignal,
@@ -690,6 +691,8 @@ const inboundTurnPayloadSchema = z
     channel_session_id: z.string().uuid(),
     inbound_message_id: z.string().uuid(),
     crm_event_id: z.string().uuid(),
+    // Alerta de lead sem resposta: turno único que responde em handoff sem mudar o CRM.
+    resposta_unica_de_cobertura: z.boolean().optional(),
   })
   .passthrough();
 
@@ -1725,6 +1728,11 @@ export interface AgentTurnInput {
   /** Id da mensagem que criou o job inbound; não é usado por follow-ups. */
   inboundMessageId?: string;
   /**
+   * Resposta única de cobertura (`resposta-unica.ts`): fura SÓ o portão de handoff,
+   * oferece só as ferramentas permitidas e não enfileira o operador.
+   */
+  respostaUnicaDeCobertura?: boolean;
+  /**
    * Traço do turno (issue #2869): o coletor de ferramentas e o desfecho que a
    * execução preenche enquanto roda. OPCIONAL de propósito — quem chama o turno
    * sem traço (a prévia antiga, caminhos internos) não paga nada, e quem
@@ -2441,7 +2449,7 @@ async function executarTurnoDoAgente(
   // F4-06 (acceptance 2): lead em handoff humano → NO-OP no INÍCIO do turno, antes de
   // qualquer chamada de modelo/CRM. O bot silenciou (bot_silenced_until='infinity', cache
   // do force_human do CRM) e só o humano/CRM libera — o agente nunca reassume (regra dura 2).
-  if (!preview && (await isLeadInHandoff(pool, tenantId, leadId))) {
+  if (!preview && !input.respostaUnicaDeCobertura && (await isLeadInHandoff(pool, tenantId, leadId))) {
     runLog.info('turno pulado — lead em handoff humano (bot silenciado)', { kind: liveJob().kind });
     return;
   }
@@ -5679,8 +5687,12 @@ async function executarTurnoDoAgente(
             conferirAfirmacoes,
           )
         : rawTools;
+    // Resposta única de cobertura: só envio e consulta — nada que mude o CRM.
+    const ferramentasDoTurno = input.respostaUnicaDeCobertura
+      ? filtrarRegistroParaRespostaUnica(previewTools)
+      : previewTools;
     const tools = envolverFerramentasComTraco(
-      wrapToolsWithBreaker(previewTools, {
+      wrapToolsWithBreaker(ferramentasDoTurno, {
         thresholds: deps.knobs.breaker,
         readOnlyTools: READ_ONLY_TOOLS,
         log: runLog, // os warns dos gates do breaker saem carimbados com o run
@@ -6505,10 +6517,13 @@ async function executarTurnoDoAgente(
     // Fire-and-forget: falha ao enfileirar NÃO derruba um turno que já respondeu
     // ao cliente. O `sourceEventId` é o job do Conversador, então o retry da fila
     // não gera um segundo Operador para o mesmo turno.
-    const disparo = decidirSeEnfileiraOperador({
-      temAgentePublicado: agentConfig !== null,
-      papelLigado: agentConfig?.operatorEnabled ?? false,
-    });
+    // Resposta única de cobertura não mexe no funil: o operador não entra.
+    const disparo = input.respostaUnicaDeCobertura
+      ? ({ enfileira: false, porque: 'resposta_unica_de_cobertura' } as const)
+      : decidirSeEnfileiraOperador({
+          temAgentePublicado: agentConfig !== null,
+          papelLigado: agentConfig?.operatorEnabled ?? false,
+        });
     if (!disparo.enfileira) {
       runLog.info('turno do operador não enfileirado', { porque: disparo.porque });
     } else {
@@ -6909,6 +6924,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
   return async (job: JobRow, pool: pg.Pool, ctx: { workerId: string }): Promise<void> => {
     const payload = inboundTurnPayloadSchema.parse(job.payload);
     if (!job.contact_id) throw new Error('reply_without_contact');
+    const coberturaUnica = ehRespostaUnicaDeCobertura(job.payload);
     // AS TRAVAS VÊM ANTES DE ESCOLHER O AGENTE, e é aqui que elas precisam estar.
     //
     // Escolher o agente pergunta à IA de sempre e, com a tarefa do roteador do
@@ -6929,7 +6945,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     // ponytail: o caminho automático refaz as duas em `runAgentTurn` (que
     // também serve follow-up e caso) — duas consultas a mais por turno, contra
     // a IA de sempre e o Jev que elas poupam numa conversa calada.
-    if (await isLeadInHandoff(pool, job.organization_id, job.contact_id)) {
+    if (!coberturaUnica && (await isLeadInHandoff(pool, job.organization_id, job.contact_id))) {
       deps.log.info('turno pulado — lead em handoff humano (bot silenciado)', {
         job_id: job.id,
         conversation_id: payload.conversation_id,
@@ -7037,6 +7053,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       channelSessionId: payload.channel_session_id,
       conversationId: payload.conversation_id,
       inboundMessageId: payload.inbound_message_id,
+      respostaUnicaDeCobertura: coberturaUnica,
       buildOpening: ({
         previous,
         leadState,

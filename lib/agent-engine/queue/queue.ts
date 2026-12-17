@@ -66,6 +66,11 @@ export interface EnqueueInput {
   kind: JobKind;
   leadId?: string | null;
   sourceEventId?: string | null;
+  /**
+   * `inbound_turn` aceita `resposta_unica_de_cobertura?: boolean` (alerta de lead
+   * sem resposta): o turno fura só o portão de handoff, sem mudar o CRM — ver
+   * `lib/agent-engine/agent/resposta-unica.ts`.
+   */
   payload?: Record<string, unknown>;
   priority?: number;
   runAfter?: Date;
