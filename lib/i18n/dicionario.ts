@@ -16808,6 +16808,8 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível carregar a integração Asaas.": { es: "No fue posible cargar la integración Asaas." },
   "Não foi possível vincular. Tente novamente.": { es: "No fue posible vincular. Inténtalo de nuevo." },
   "Nenhuma pendência agora.": { es: "Ningún pendiente ahora." },
+  "Enviados por tipo de conversão": { es: "Enviados por tipo de conversión" },
+  "Nenhum envio no período.": { es: "Ningún envío en el período." },
   "Nenhum modelo escolhido para esta proposta ainda.": { es: "Ningún modelo elegido para esta propuesta todavía." },
   "A IA sugeriu o modelo": { es: "La IA sugirió el modelo" },
   "Usar este modelo": { es: "Usar este modelo" },

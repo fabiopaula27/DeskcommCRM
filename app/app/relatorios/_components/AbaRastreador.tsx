@@ -4,15 +4,15 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 
 import { useT } from "@/hooks/i18n/useT";
 import { useRelatorio, type Indisponivel } from "@/hooks/relatorios/useRelatorio";
-import type { DadosDoRastreador, Plataforma, ResumoDaPlataforma } from "@/lib/relatorios/rastreador";
+import type { DadosDoRastreador, Plataforma, ResumoDaPlataforma, TipoDeConversao } from "@/lib/relatorios/rastreador";
 
 import { AvisoDaAba, Bloco, Carregando, Numero, Vazio } from "./blocos/Blocos";
 import { formatarMoeda, formatarNumero, formatarPct, rotuloDoDia } from "./blocos/formato";
 import type { FiltrosDoRelatorio } from "./RelatoriosClient";
 
 const COR: Record<Plataforma | "sem", string> = {
-  meta_ads: "#1877F2",
-  google_ads: "#34A853",
+  meta_ads: "#1d4ed8",
+  google_ads: "#16a34a",
   sem: "var(--color-text-subtle)",
 };
 
@@ -42,20 +42,25 @@ function LinhaDoResumo({ rotulo, valor }: { rotulo: string; valor: string }) {
 
 function ColunaDaPlataforma({
   nome,
+  plataforma,
   cor,
   p,
   rotuloDosCliques,
   rotuloDoExtra,
   moeda,
+  tipos,
 }: {
   nome: string;
+  plataforma: Plataforma;
   cor: string;
   p: ResumoDaPlataforma;
   rotuloDosCliques: string;
   rotuloDoExtra: string;
   moeda: string;
+  tipos: TipoDeConversao[];
 }) {
   const t = useT();
+  const maior = Math.max(1, ...tipos.map((x) => x.total));
   return (
     <Bloco titulo={nome} descricao={t("Leads que chegaram rastreados por esta plataforma e o que foi enviado a ela.")}>
       <div className="mb-3 h-1 w-12 rounded-full" style={{ background: cor }} aria-hidden />
@@ -71,6 +76,28 @@ function ColunaDaPlataforma({
       <p className="mt-2 text-xs text-text-muted">
         {t(rotuloDoExtra)}: {formatarNumero(p.extras)}
       </p>
+      <h3 className="mt-4 mb-1 text-xs font-semibold text-text">{t("Enviados por tipo de conversão")}</h3>
+      {tipos.length === 0 ? (
+        <p className="text-xs text-text-muted">{t("Nenhum envio no período.")}</p>
+      ) : (
+        <ul className="grid gap-2 text-xs" data-testid={`tipos-${plataforma}`}>
+          {tipos.map((x) => (
+            <li key={x.evento}>
+              <div className="flex justify-between gap-3">
+                <span className="text-text-muted">{x.rotulo}</span>
+                <span className="font-bold tabular-nums text-text">{formatarNumero(x.total)}</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full rounded-full bg-border" aria-hidden>
+                <div
+                  data-testid="barra-tipo"
+                  className="h-1.5 rounded-full"
+                  style={{ width: `${(x.total / maior) * 100}%`, background: cor }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       <h3 className="mt-4 mb-1 text-xs font-semibold text-text">{t("Por que não foi enviado")}</h3>
       {p.motivos.length === 0 ? (
         <p className="text-xs text-text-muted">{t("Nenhuma pendência no período.")}</p>
@@ -112,6 +139,8 @@ export function AbaRastreador({ filtros, moeda }: { filtros: FiltrosDoRelatorio;
       <div className="grid gap-4 lg:grid-cols-2">
         <ColunaDaPlataforma
           nome="Meta"
+          plataforma="meta_ads"
+          tipos={d.tipos.meta_ads}
           cor={COR.meta_ads}
           p={d.plataformas.meta_ads}
           rotuloDosCliques="Cliques capturados na página"
@@ -120,6 +149,8 @@ export function AbaRastreador({ filtros, moeda }: { filtros: FiltrosDoRelatorio;
         />
         <ColunaDaPlataforma
           nome="Google"
+          plataforma="google_ads"
+          tipos={d.tipos.google_ads}
           cor={COR.google_ads}
           p={d.plataformas.google_ads}
           rotuloDosCliques="Cliques capturados (gclid)"

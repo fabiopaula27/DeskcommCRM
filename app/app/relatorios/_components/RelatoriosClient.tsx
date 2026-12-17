@@ -88,6 +88,11 @@ export function RelatoriosClient({
   );
 
   const periodoInvalido = !de || !ate || de > ate;
+  // O PDF segue os campos, não o que foi aplicado: quem muda a data e clica em
+  // Baixar espera o período que está vendo.
+  const periodoDosCampos = periodoInvalido
+    ? { from: "", to: "" }
+    : { from: inicioDoDia(de, tz).toISOString(), to: inicioDoDia(somarDias(ate, 1), tz).toISOString() };
 
   function gravarNaUrl(proxima: { aba?: string; de?: string; ate?: string }) {
     const p = new URLSearchParams(busca.toString());
@@ -142,12 +147,15 @@ export function RelatoriosClient({
           </Button>
           {/* PDF gerado no servidor: o mesmo arquivo do envio agendado. */}
           <Button asChild variant="outline">
-            <a
-              href={`/api/v1/reports/pdf?${new URLSearchParams({ from: filtros.from, to: filtros.to }).toString()}`}
-              download
-            >
-              {t("Baixar PDF")}
-            </a>
+            {periodoInvalido ? (
+              <span aria-disabled="true" className="pointer-events-none opacity-50">
+                {t("Baixar PDF")}
+              </span>
+            ) : (
+              <a href={`/api/v1/reports/pdf?${new URLSearchParams(periodoDosCampos).toString()}`} download>
+                {t("Baixar PDF")}
+              </a>
+            )}
           </Button>
         </form>
       </header>
@@ -166,7 +174,7 @@ export function RelatoriosClient({
               key={a.valor}
               value={a.valor}
               // Aba aberta em destaque (cor da marca), para saber onde se está no painel.
-              className="text-text-muted hover:text-text data-[state=active]:bg-accent data-[state=active]:font-semibold data-[state=active]:text-accent-fg data-[state=active]:shadow-sm"
+              className="text-text-muted hover:text-text data-[state=active]:bg-accent data-[state=active]:font-semibold data-[state=active]:text-white data-[state=active]:shadow-sm"
             >
               {t(a.rotulo)}
             </TabsTrigger>

@@ -58,6 +58,32 @@ describe("RelatoriosClient", () => {
     expect(link.getAttribute("href")).toMatch(/^\/api\/v1\/reports\/pdf\?from=2026-11-01T03/);
   });
 
+  it("a aba ativa tem texto branco", () => {
+    render(<RelatoriosClient {...props} />);
+    const aba = screen.getByRole("tab", { name: "Atendimento" });
+    expect(aba.className).toContain("data-[state=active]:text-white");
+    expect(aba.className).toContain("data-[state=active]:bg-accent");
+    expect(aba.className).not.toContain("text-accent-fg");
+  });
+
+  it("o PDF usa as datas dos campos, sem precisar Aplicar", () => {
+    render(<RelatoriosClient {...props} />);
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-10-05" } });
+    fireEvent.change(screen.getByLabelText("Até"), { target: { value: "2026-10-09" } });
+    const link = screen.getByRole("link", { name: "Baixar PDF" }) as HTMLAnchorElement;
+    const q = new URLSearchParams(link.getAttribute("href")!.split("?")[1]);
+    expect(q.get("from")).toBe("2026-10-05T03:00:00.000Z");
+    expect(q.get("to")).toBe("2026-10-10T03:00:00.000Z");
+  });
+
+  it("período inválido desabilita o PDF", () => {
+    render(<RelatoriosClient {...props} />);
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "" } });
+    const el = screen.getByText("Baixar PDF");
+    expect(el.closest("a")?.getAttribute("href") ?? null).toBeNull();
+    expect(el.closest("[aria-disabled='true']")).toBeTruthy();
+  });
+
   it("aba Envio agendado mostra a configuração", () => {
     render(<RelatoriosClient {...props} />);
     const aba = screen.getByRole("tab", { name: "Envio agendado" });
