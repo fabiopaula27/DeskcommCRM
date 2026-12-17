@@ -13,6 +13,7 @@ import { randomId } from "@/lib/random-id";
 import { ArrowsClockwise, CheckCircle, CircleNotch, Trash } from "@/lib/ui/icons";
 
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { AssumirServicos, BotaoMarcarPrincipal, SeloPrincipal } from "./NumeroPrincipal";
 
 /**
  * Conectar um número por QR pelo servidor Evolution da instalação.
@@ -231,7 +232,10 @@ export function CanalEvolutionClient({
       {meus.map((s) => (
         <div key={s.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium">{channelLabel(s, t)}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-medium">{channelLabel(s, t)}</span>
+              <SeloPrincipal canal={s} />
+            </span>
             <Badge variant={s.status === "WORKING" ? "secondary" : "outline"}>
               {s.status === "WORKING" && <CheckCircle size={12} weight="fill" aria-hidden />}
               {rotuloDoStatus(s.status, t)}
@@ -246,6 +250,7 @@ export function CanalEvolutionClient({
               teste, e é aqui que se cadastram os números de teste ou se abre a
               IA ao público. */}
           <ChannelAiAccess channelId={s.id} />
+          {s.status === "WORKING" && <AssumirServicos canal={s} onDone={() => void carregar()} />}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" disabled={ocupado === s.id} onClick={() => void reconectar(s)}>
               <ArrowsClockwise size={14} aria-hidden />
@@ -255,6 +260,7 @@ export function CanalEvolutionClient({
               <Trash size={14} aria-hidden />
               {t("Desconectar")}
             </Button>
+            <BotaoMarcarPrincipal canal={s} onDone={() => void carregar()} />
           </div>
         </div>
       ))}

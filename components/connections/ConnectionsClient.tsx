@@ -63,6 +63,7 @@ import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
+import { AssumirServicos } from "./NumeroPrincipal";
 
 type Variant = "success" | "warning" | "error" | "neutral";
 
@@ -754,82 +755,6 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
           onForcePair={forcePair}
         />
       )}
-    </div>
-  );
-}
-
-interface ConexaoAssumivel {
-  id: string;
-  phone_number: string | null;
-  label: string | null;
-}
-
-/**
- * "Assumir os serviços de {número}" — numa conexão que envia, move para ela o que
- * ficou preso a uma conexão ARQUIVADA (lembretes, avisos, automações, campanhas,
- * agentes e conversas). Só aparece quando a rota lista alguma arquivada; a rota
- * é só de admin, então o 403 (ou qualquer falha da consulta) apenas esconde o
- * bloco — nunca vira erro na tela.
- */
-function AssumirServicos({ canal, onDone }: { canal: ChannelSession; onDone: () => void }) {
-  const t = useT();
-  const [alvo, setAlvo] = useState<ConexaoAssumivel | null>(null);
-  const [enviando, setEnviando] = useState(false);
-  const consulta = useQuery({
-    queryKey: ["channel-session-assumiveis", canal.id],
-    queryFn: () =>
-      apiClient.get<{ data: { assumiveis: ConexaoAssumivel[] } }>(
-        `/api/v1/channel-sessions/${canal.id}/assumir`,
-      ),
-    retry: false,
-  });
-  const assumiveis = consulta.data?.data?.assumiveis ?? [];
-  if (assumiveis.length === 0) return null;
-  const rotulo = (a: ConexaoAssumivel) => a.phone_number || a.label || t("Número sem nome");
-
-  async function confirmar() {
-    if (!alvo) return;
-    setEnviando(true);
-    try {
-      await apiClient.post(`/api/v1/channel-sessions/${canal.id}/assumir`, { de: alvo.id });
-      toast.success(t("Serviços transferidos."));
-      setAlvo(null);
-      onDone();
-      void consulta.refetch();
-    } catch (err) {
-      toast.error(errMsg(err, "Não foi possível transferir os serviços.", t));
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2">
-      {assumiveis.map((a) => (
-        <Button key={a.id} variant="outline" size="sm" onClick={() => setAlvo(a)}>
-          {`${t("Assumir os serviços de")} ${rotulo(a)}`}
-        </Button>
-      ))}
-      <Dialog open={alvo !== null} onOpenChange={(aberto) => !aberto && !enviando && setAlvo(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{alvo ? `${t("Assumir os serviços de")} ${rotulo(alvo)}` : ""}</DialogTitle>
-            <DialogDescription>
-              {alvo
-                ? `${t("Os lembretes da agenda, avisos, automações, campanhas, agentes e conversas de")} ${rotulo(alvo)} ${t("passam a usar este número.")}`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" disabled={enviando} onClick={() => setAlvo(null)}>
-              {t("Cancelar")}
-            </Button>
-            <Button size="sm" disabled={enviando} onClick={() => void confirmar()}>
-              {t("Assumir")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

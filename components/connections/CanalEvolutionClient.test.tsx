@@ -13,6 +13,14 @@ vi.mock("./ChannelAiAccess", () => ({
   ChannelAiAccess: ({ channelId }: { channelId: string }) => <div data-testid="acesso-ia">{channelId}</div>,
 }));
 
+// Selo, "Marcar como principal" e "Assumir" têm teste próprio
+// (CanalEvolutionClient.principal.test.tsx).
+vi.mock("./NumeroPrincipal", () => ({
+  SeloPrincipal: () => null,
+  BotaoMarcarPrincipal: () => null,
+  AssumirServicos: () => null,
+}));
+
 let sessoes: Array<Record<string, unknown>> = [];
 let qrAtual = "QR1";
 
