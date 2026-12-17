@@ -12,7 +12,7 @@ create table if not exists public.system_agents (
   name text not null,
   enabled boolean not null default false,
   instructions text not null default '',
-  credential_id uuid references public.ai_provider_credentials(id) on delete set null,
+  credential_id uuid,
   model text,
   pipeline_ids uuid[] not null default '{}',
   permissions jsonb not null default '{"mover_etapa":true,"etiquetas":true,"campos":true,"nota":true,"responsavel":false,"tarefa":false,"central":false,"ganho_perda":false}'::jsonb,
@@ -27,6 +27,33 @@ create table if not exists public.system_agents (
   constraint system_agents_permissions_objeto check (jsonb_typeof(permissions) = 'object')
 );
 
+-- Credencial só da MESMA organização: FK composta. Apagar a credencial zera só
+-- credential_id (`on delete set null (credential_id)`, pg15+); organization_id
+-- fica. A chave única (organization_id, id) é redundante com a PK — segura de
+-- criar em qualquer clone, nenhum dado pode violá-la.
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                  where conname = 'ai_provider_credentials_org_id_key'
+                    and conrelid = 'public.ai_provider_credentials'::regclass) then
+    alter table public.ai_provider_credentials
+      add constraint ai_provider_credentials_org_id_key unique (organization_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint
+                  where conname = 'system_agents_credential_fk'
+                    and conrelid = 'public.system_agents'::regclass) then
+    alter table public.system_agents
+      add constraint system_agents_credential_fk
+      foreign key (organization_id, credential_id)
+      references public.ai_provider_credentials (organization_id, id)
+      on delete set null (credential_id);
+  end if;
+end $$;
+
+drop trigger if exists trg_system_agents_touch on public.system_agents;
+create trigger trg_system_agents_touch before update on public.system_agents
+  for each row execute function public.fn_touch_updated_at();
+
 create index if not exists idx_system_agents_org
   on public.system_agents (organization_id);
 
@@ -35,6 +62,8 @@ create table if not exists public.system_agent_runs (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   system_agent_id uuid not null references public.system_agents(id) on delete cascade,
   contact_id uuid references public.contacts(id) on delete set null,
+  -- lead_id, conversation_id e job_id SEM FK de propósito: o histórico
+  -- sobrevive ao apagamento do negócio, da conversa e do job (expurgo de 90 dias).
   lead_id uuid,
   conversation_id uuid,
   job_id uuid,
@@ -67,6 +96,13 @@ drop policy if exists tenant_isolation_system_agent_runs_all on public.system_ag
 create policy tenant_isolation_system_agent_runs_all on public.system_agent_runs
   for all using (organization_id in (select public.fn_user_org_ids()))
   with check (organization_id in (select public.fn_user_org_ids()));
+
+-- Só leitura pelo PostgREST (sob RLS): a escrita é da API (admin client) e do
+-- worker (pg), ambos service_role.
+revoke insert, update, delete, truncate on public.system_agents, public.system_agent_runs from anon, authenticated;
+revoke select on public.system_agents, public.system_agent_runs from anon;
+grant select on public.system_agents, public.system_agent_runs to authenticated;
+grant select, insert, update, delete on public.system_agents, public.system_agent_runs to service_role;
 
 alter table public.job_queue drop constraint if exists job_queue_kind_check;
 alter table public.job_queue add constraint job_queue_kind_check

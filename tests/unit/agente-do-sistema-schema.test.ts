@@ -37,6 +37,15 @@ describe("agente do sistema — schema (migration 9127)", () => {
       expect(sql).toMatch(/daily_run_limit\s+int(eger)?\s+not null default 500/);
     });
 
+    it(`${nome}: escrita só pelo servidor, credencial da mesma org`, () => {
+      expect(sql).toContain(
+        "revoke insert, update, delete, truncate on public.system_agents, public.system_agent_runs from anon, authenticated;",
+      );
+      expect(sql).toMatch(
+        /references public\.ai_provider_credentials \(organization_id, id\)\s+on delete set null \(credential_id\)/,
+      );
+    });
+
     it(`${nome}: a cascata LGPD limpa as execuções do contato`, () => {
       expect(sql).toMatch(
         /update public\.system_agent_runs set\s+reason = null,\s+actions = '\[\]'::jsonb/,
