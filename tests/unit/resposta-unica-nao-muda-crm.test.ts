@@ -74,3 +74,24 @@ describe('resposta única não muda o CRM', () => {
     expect(SRC).toMatch(/if \(input\.respostaUnicaDeCobertura === true && elegib === null\)/);
   });
 });
+
+describe('resposta única não escala o comercial', () => {
+  it('antes do modelo: sob o sinalizador, encerra calado sem aviso nem handoff', () => {
+    const i = SRC.indexOf('async function escalarComercialAntesDoModelo(');
+    const corpo = SRC.slice(i, SRC.indexOf('\n}\n', i));
+    const gate = corpo.indexOf('if (coberturaUnica) {');
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(corpo.indexOf('avisarLeadLendoOContato('));
+    expect(gate).toBeLessThan(corpo.indexOf('performHumanHandoff('));
+    expect(SRC).toMatch(/escalarComercialAntesDoModelo\(pool, deps, job, \{[\s\S]{0,200}\}, coberturaUnica\)/);
+  });
+
+  it('veto comercial da resposta: sob o sinalizador, sem aviso nem handoff', () => {
+    const i = SRC.indexOf('const passarComercialParaEquipe = async');
+    const corpo = SRC.slice(i, SRC.indexOf('\n  };\n', i));
+    const gate = corpo.indexOf('if (input.respostaUnicaDeCobertura) {');
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(corpo.indexOf('avisarLeadDaEscalacao('));
+    expect(gate).toBeLessThan(corpo.indexOf('performHumanHandoff('));
+  });
+});

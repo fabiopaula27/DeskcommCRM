@@ -2302,6 +2302,7 @@ async function escalarComercialAntesDoModelo(
   deps: InboundTurnDeps,
   job: JobRow,
   turno: { leadId: string; conversationId: string; channelSessionId: string },
+  coberturaUnica = false,
 ): Promise<boolean> {
   const tenantId = job.organization_id;
   if (!(await comercialExigeHumano(pool, tenantId))) return false;
@@ -2321,6 +2322,14 @@ async function escalarComercialAntesDoModelo(
   if (textos.some((t) => detectAmbiguousOptOut(t) || detectHumanHandoffRequest(t))) return false;
   if (!textos.some(contemAssuntoComercialRestrito)) return false;
   const log = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: turno.leadId });
+  // Resposta única de cobertura: a conversa já é de um humano. Nada de aviso
+  // fixo nem passagem — o turno acaba calado, sem escrita.
+  if (coberturaUnica) {
+    log.info('resposta única de cobertura pulada: assunto comercial restrito', {
+      motivo: 'cobertura_comercial_restrito',
+    });
+    return true;
+  }
   const aviso = await avisarLeadLendoOContato(
     pool,
     {
@@ -3153,6 +3162,15 @@ async function executarTurnoDoAgente(
    * silêncio que a cadeia lê.
    */
   const passarComercialParaEquipe = async (code: string) => {
+    // Resposta única de cobertura: sem aviso fixo e sem passagem — a conversa
+    // já é de um humano. A resposta é barrada e o turno termina calado.
+    if (input.respostaUnicaDeCobertura) {
+      runLog.info('resposta única de cobertura pulada: resposta comercial barrada', {
+        motivo: 'cobertura_comercial_restrito',
+      });
+      return { ok: false as const, error: { code,
+        message: 'Resposta barrada. Não envie nenhuma mensagem neste turno; encerre sem responder.' } };
+    }
     const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
       ...avisoDaEscalacao().base,
       motivo: 'outro',
@@ -7004,7 +7022,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       leadId: job.contact_id,
       conversationId: payload.conversation_id,
       channelSessionId: payload.channel_session_id,
-    })) return;
+    }, coberturaUnica)) return;
 
     const resolvedAgent = await resolveConversationTurn(pool, deps.llmCfg, {
       tenantId: job.organization_id,
