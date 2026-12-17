@@ -78,7 +78,7 @@ O dono quer a IA em **todas** as conversas, inclusive as que estão só com aten
 - **Tabela própria `system_agents`.** Não reusa `ai_agents`, que tem versões imutáveis e publicação e serve a quem responde. Campos:
   - `organization_id`, `name`, `enabled`, `instructions`;
   - `credential_id`, `model`;
-  - `pipeline_ids uuid[]`, `permissions jsonb`, `read_media bool`;
+  - `pipeline_ids uuid[]`, `permissions jsonb`, `read_media bool`, `daily_run_limit int default 500`;
   - auditoria de criação e atualização.
 - **Tabela `system_agent_runs`** para o histórico, com retenção curta. Campos:
   - org, agente, contato, lead, conversa;
@@ -108,7 +108,7 @@ O dono quer a IA em **todas** as conversas, inclusive as que estão só com aten
 - **Um job por (agente, contato)**, deduplicado nos ~60 s. Agente desligado ou editado é relido na execução.
 - **Escopo:** roda sobre o lead ativo do contato que estiver num funil do agente. Se o contato não tem lead ativo nesse funil, a execução é pulada com `pulado:sem_lead`.
 - **"Mudança humana recente"** = atividade de etapa ou etiqueta com ator usuário nos últimos 10 min. Se o ator não puder ser determinado, conta como humana, e na dúvida o agente não mexe. Isso não exige coluna nova.
-- **Orçamento:** o orçamento de gasto da organização barra a execução (`pulado:orcamento`). A tela mostra execuções e custo dos últimos 7 dias por agente. (Teto diário próprio: ver pergunta ao dono.)
+- **Orçamento:** o orçamento de gasto da organização barra a execução (`pulado:orcamento`). A tela mostra execuções e custo dos últimos 7 dias por agente. **Limite diário por agente (decisão do dono):** coluna `daily_run_limit int`, padrão **500**, editável na página entre 1 e 100000. As execuções contam por dia no fuso da organização. Ao atingir o limite, as execuções seguintes do dia viram `pulado:limite_diario`, e a página mostra o aviso "Limite diário atingido — volta amanhã" até a virada do dia.
 - **Histórico:** retenção de 90 dias, com expurgo no cron de retenção existente. Guarda só ações e motivo, nunca o texto da conversa. Entra no cascade de anonimização da LGPD.
 - **Destino:** núcleo. Opera o funil, que é núcleo; com nenhum agente cadastrado, nada muda.
 
