@@ -43,6 +43,7 @@ import { insertInboxItem } from "../db/repository";
 import { buildMcpTurnTools } from "../edge/crm/mcp-tools";
 import { corpoDaMensagem, type LeadContextMessage } from "../edge/crm/get-lead-context";
 import { LlmBudgetExceededError, runModelCall } from "../edge/llm/run-model-call";
+import { resolveOrgLlmConfig } from "../edge/llm/credentials";
 import type { PublishedAgentConfig } from "./agent-config";
 import { fusoDaOrganizacao } from "./fuso-da-org";
 import type { InboundTurnDeps } from "./inbound-turn";
@@ -102,6 +103,11 @@ export interface LeadDoTurno {
   custom_fields: Record<string, unknown>;
 }
 
+export interface EscolhaDoModelo {
+  provider: string;
+  model: string;
+}
+
 export interface SaidaDoModelo {
   texto: string;
   inputTokens: number | null;
@@ -133,7 +139,12 @@ export interface PortasDoTurno {
   etapas(orgId: string, pipelineIds: string[]): Promise<EtapaDoEscopo[]>;
   mensagens(orgId: string, conversationId: string, limite: number): Promise<LeadContextMessage[]>;
   atividadesRecentes(orgId: string, leadId: string, desde: Date): Promise<AtividadeRecente[]>;
-  midia(orgId: string, agente: AgenteDoTurno, mensagens: LeadContextMessage[]): Promise<NativeMediaPart[]>;
+  /**
+   * Provedor e modelo que a chamada do turno vai usar — os MESMOS para a mídia.
+   * `null` = nada configurado: a mídia é pulada (nunca modelo vazio).
+   */
+  resolverModelo(orgId: string, agente: AgenteDoTurno): Promise<EscolhaDoModelo | null>;
+  midia(orgId: string, agente: AgenteDoTurno, mensagens: LeadContextMessage[], escolha: EscolhaDoModelo): Promise<NativeMediaPart[]>;
   ferramentasMcp(
     orgId: string,
     agente: AgenteDoTurno,
@@ -254,7 +265,11 @@ export async function executarTurnoDoAgenteDoSistema(
       portas.mensagens(orgId, payload.conversation_id, LIMITE_DE_MENSAGENS),
       portas.atividadesRecentes(orgId, lead.id, new Date(agora.getTime() - JANELA_MUDANCA_HUMANA_MS)),
     ]);
-    const midias = agente.read_media ? await portas.midia(orgId, agente, mensagens) : [];
+    let midias: NativeMediaPart[] = [];
+    if (agente.read_media) {
+      const escolha = await portas.resolverModelo(orgId, agente);
+      midias = escolha ? await portas.midia(orgId, agente, mensagens, escolha) : [];
+    }
     const briefing = montarBriefing({
       agoraBlock: renderAgora(agora, fuso ?? "America/Sao_Paulo"),
       lead,
@@ -282,6 +297,8 @@ export async function executarTurnoDoAgenteDoSistema(
     const tools = montarConjunto(mcp?.tools ?? {}, locais, {
       agente: { pipeline_ids: agente.pipeline_ids, permissions: agente.permissions },
       leadId: lead.id,
+      contactId,
+      conversationId: payload.conversation_id,
       etapas,
       atividades,
       agora,
@@ -320,7 +337,27 @@ export async function executarTurnoDoAgenteDoSistema(
       await portas.atividade(orgId, contactId, agente.id, job.id, `Agente do sistema: ${resumo}`);
     }
   } catch (err) {
-    if (err instanceof LlmBudgetExceededError) return pulo("pulado:orcamento", lead.id);
+    if (err instanceof LlmBudgetExceededError) {
+      // O teto pode estourar num passo DEPOIS de uma escrita: o que já foi feito
+      // fica registrado, e escrita feita é `agiu`.
+      const feitas = acoes.filter((a) => a.status === "feita");
+      if (acoes.length === 0) return pulo("pulado:orcamento", lead.id);
+      await portas.registrar({
+        ...base,
+        lead_id: lead.id,
+        outcome: feitas.length > 0 ? "agiu" : "pulado:orcamento",
+        actions: acoes,
+        reason: null,
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd_micros: null,
+      });
+      if (feitas.length > 0) {
+        const resumo = feitas.map((a) => a.resumo).join("; ").slice(0, 400);
+        await portas.atividade(orgId, contactId, agente.id, job.id, `Agente do sistema: ${resumo}`);
+      }
+      return;
+    }
     const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     await portas.registrar({
       ...base,
@@ -489,14 +526,35 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         em: new Date(r.performed_at).toISOString(),
       }));
     },
-    async midia(orgId, agente, mensagens) {
+    async resolverModelo(orgId, agente) {
+      try {
+        const provider = agente.credential_id ? await credencial(orgId, agente.credential_id) : null;
+        const override = agente.credential_id
+          ? { ...(provider ? { provider } : {}), credentialId: agente.credential_id }
+          : undefined;
+        const cfg = await resolveOrgLlmConfig(pool, deps.llmCfg, orgId, override);
+        const model = agente.model ?? cfg.defaultModel;
+        if (!model) {
+          log.info("agente do sistema: sem modelo resolvido — mídia não anexada", { system_agent_id: agente.id });
+          return null;
+        }
+        return { provider: cfg.provider, model };
+      } catch (err) {
+        log.warn("agente do sistema: provedor não resolvido — mídia não anexada", {
+          error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+        });
+        return null;
+      }
+    },
+    async midia(_orgId, _agente, mensagens, escolha) {
       return buildNativeMediaParts({
         messages: mensagens,
-        provider: (await credencial(orgId, agente.credential_id)) ?? "anthropic",
-        model: agente.model ?? "",
+        provider: escolha.provider,
+        model: escolha.model,
         multimodalInput: true,
         admin: deps.crmCfg.supabase,
         maxItems: LIMITE_DE_MIDIAS,
+        recentesDaJanela: true,
       });
     },
     async ferramentasMcp(orgId, agente, ids, toolIds) {

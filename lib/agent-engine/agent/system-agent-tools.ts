@@ -30,8 +30,15 @@ export interface AcaoDoTurno {
   alvo: string | null;
   resumo: string;
   status: "feita" | "recusada" | "falhou";
-  motivo?: "mudanca_humana_recente" | "outro_funil" | "ganho_perda_sem_permissao";
+  motivo?: MotivoDaRecusa;
 }
+
+export type MotivoDaRecusa =
+  | "mudanca_humana_recente"
+  | "outro_funil"
+  | "ganho_perda_sem_permissao"
+  | "outro_alvo"
+  | "campo_nao_permitido";
 
 export interface EtapaDoEscopo {
   id: string;
@@ -43,6 +50,8 @@ export interface EtapaDoEscopo {
 export interface ContextoDasGuardas {
   agente: { pipeline_ids: string[]; permissions: Permissoes };
   leadId: string;
+  contactId: string;
+  conversationId: string;
   etapas: EtapaDoEscopo[];
   atividades: AtividadeRecente[];
   agora: Date;
@@ -63,6 +72,14 @@ export const ENSINO = {
     "Recusado: você não tem permissão para marcar ganho ou perda. Deixe a etapa como está. Nada foi movido.",
   etapa_humana:
     "Recusado: uma pessoa mudou a etapa deste negócio há menos de 10 minutos. Não mexa na etapa agora.",
+  outro_alvo:
+    "Recusado: você só pode mexer no negócio deste atendimento (o lead_id, contact_id e conversation_id do contexto). Nada foi alterado.",
+  responsavel_no_update:
+    "Recusado: responsável não se muda por crm_update_lead. Use crm_assign_conversation (se você tiver essa permissão). Nada foi alterado.",
+  tags_no_update:
+    "Recusado: etiquetas não se mudam por crm_update_lead. Use crm_manage_tags. Nada foi alterado.",
+  so_custom_fields:
+    "Recusado: em crm_update_lead você só pode preencher custom_fields (lead_id + custom_fields). Nada foi alterado.",
   etiqueta_humana:
     "Recusado: uma pessoa mudou as etiquetas deste negócio há menos de 10 minutos. Não mexa nas etiquetas agora.",
 } as const;
@@ -109,7 +126,32 @@ function resumir(nome: string, input: Record<string, unknown>, etapas: EtapaDoEs
 }
 
 /** A guarda de cada escrita guardada. `null` = segue para o handler. */
-function guarda(nome: string, input: Record<string, unknown>, ctx: ContextoDasGuardas): { erro: string; motivo: NonNullable<AcaoDoTurno["motivo"]> } | null {
+/** O alvo da chamada é o do turno? `true` = sim (ou a ferramenta não tem alvo). */
+function alvoDoTurno(nome: string, input: Record<string, unknown>, ctx: ContextoDasGuardas): boolean {
+  if ("lead_id" in input && input["lead_id"] !== ctx.leadId) return false;
+  if ("contact_id" in input && input["contact_id"] !== undefined && input["contact_id"] !== ctx.contactId) return false;
+  if ("conversation_id" in input && input["conversation_id"] !== ctx.conversationId) return false;
+  if (nome === "crm_manage_tags") {
+    const esperado =
+      input["target_kind"] === "lead" ? ctx.leadId
+      : input["target_kind"] === "contact" ? ctx.contactId
+      : input["target_kind"] === "conversation" ? ctx.conversationId
+      : null;
+    if (esperado === null || input["target_id"] !== esperado) return false;
+  }
+  return true;
+}
+
+function guarda(nome: string, input: Record<string, unknown>, ctx: ContextoDasGuardas): { erro: string; motivo: MotivoDaRecusa } | null {
+  if (!alvoDoTurno(nome, input, ctx)) return { erro: ENSINO.outro_alvo, motivo: "outro_alvo" };
+  if (nome === "crm_update_lead") {
+    const chaves = Object.keys(input).filter((k) => input[k] !== undefined && k !== "lead_id");
+    if (chaves.includes("owner_user_id") || chaves.includes("owner_agent_id")) {
+      return { erro: ENSINO.responsavel_no_update, motivo: "campo_nao_permitido" };
+    }
+    if (chaves.includes("tags")) return { erro: ENSINO.tags_no_update, motivo: "campo_nao_permitido" };
+    if (chaves.some((k) => k !== "custom_fields")) return { erro: ENSINO.so_custom_fields, motivo: "campo_nao_permitido" };
+  }
   if (nome === "crm_move_lead_stage") {
     const etapa = ctx.etapas.find((e) => e.id === input["to_stage_id"]);
     if (!etapa) return { erro: ENSINO.outro_funil, motivo: "outro_funil" };

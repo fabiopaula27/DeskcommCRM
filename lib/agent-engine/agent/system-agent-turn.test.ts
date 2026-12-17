@@ -62,12 +62,16 @@ interface Cenario {
   atividades?: { tipo: "etapa" | "etiqueta"; ator: "usuario" | "agente" | "sistema" | null; em: string }[];
   /** O "modelo": recebe as ferramentas e decide o que chamar. */
   modelo?: (tools: Record<string, Tool>) => Promise<SaidaDoModelo>;
+  /** O provedor/modelo resolvido; `null` = nada configurado. */
+  escolha?: { provider: string; model: string } | null;
 }
 
 function montar(c: Cenario) {
   const runs: ExecucaoDoAgente[] = [];
   const movidos: unknown[] = [];
   const etiquetados: unknown[] = [];
+  const atualizados: unknown[] = [];
+  const midiaPedida: { provider: string; model: string }[] = [];
   const atividadesEmitidas: string[] = [];
   let desdeConsultado: Date | null = null;
   const fakeTool = (alvo: unknown[]): Tool =>
@@ -100,12 +104,17 @@ function montar(c: Cenario) {
       { direction: "inbound", body: TEXTO_DO_CLIENTE, sent_at: "2026-12-17T11:58:00-03:00" },
     ],
     atividadesRecentes: async () => c.atividades ?? [],
-    midia: async () => [],
+    resolverModelo: async () => (c.escolha === undefined ? { provider: "openai", model: "gpt-4o" } : c.escolha),
+    midia: async (_org, _ag, _msgs, escolha) => {
+      midiaPedida.push(escolha);
+      return [];
+    },
     ferramentasMcp: async (_org, _ag, _ids, toolIds) => {
       const tools: Record<string, Tool> = {};
       for (const id of toolIds) {
         if (id === "crm_move_lead_stage") tools[id] = fakeTool(movidos);
         else if (id === "crm_manage_tags") tools[id] = fakeTool(etiquetados);
+        else if (id === "crm_update_lead") tools[id] = fakeTool(atualizados);
         else tools[id] = fakeTool([]);
       }
       // Uma ferramenta proibida que "vazou" do catálogo: tem de ser descartada.
@@ -126,7 +135,7 @@ function montar(c: Cenario) {
       atividadesEmitidas.push(resumo);
     },
   };
-  return { portas, runs, movidos, etiquetados, atividadesEmitidas, desde: () => desdeConsultado };
+  return { portas, runs, movidos, etiquetados, atualizados, midiaPedida, atividadesEmitidas, desde: () => desdeConsultado };
 }
 
 async function chamar(tools: Record<string, Tool>, nome: string, input: unknown): Promise<unknown> {
@@ -312,5 +321,132 @@ describe("turno do agente do sistema — registro", () => {
     });
     await expect(executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA)).rejects.toThrow("provedor fora");
     expect(m.runs.map((r) => r.outcome)).toEqual(["erro"]);
+  });
+});
+
+describe("fix round 1 — alvo, campos, mídia e orçamento", () => {
+  const OUTRO_LEAD = "00000000-0000-4000-8000-0000000000d2";
+  const roda = async (c: Cenario) => {
+    const m = montar(c);
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    return m;
+  };
+  const ensino = (r: unknown) => String((r as { erro_de_ensino?: string }).erro_de_ensino ?? "");
+
+  it("mover OUTRO lead é recusado e nada se move", async () => {
+    let r: unknown;
+    const m = await roda({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_move_lead_stage", { lead_id: OUTRO_LEAD, to_stage_id: "st-orcamento" });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.movidos).toHaveLength(0);
+    expect(ensino(r)).toMatch(/negócio deste atendimento/);
+  });
+
+  it("etiquetas em outro alvo são recusadas; no contato do turno passam", async () => {
+    const m = await roda({
+      modelo: async (tools) => {
+        expect(await chamar(tools, "crm_manage_tags", { target_kind: "lead", target_id: OUTRO_LEAD, add: ["x"] })).toMatchObject({ ok: false });
+        expect(await chamar(tools, "crm_manage_tags", { target_kind: "contact", target_id: OUTRO_LEAD, add: ["x"] })).toMatchObject({ ok: false });
+        await chamar(tools, "crm_manage_tags", { target_kind: "contact", target_id: CONTATO, add: ["x"] });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.etiquetados).toHaveLength(1);
+  });
+
+  it("crm_update_lead em outro lead é recusado", async () => {
+    const m = await roda({
+      modelo: async (tools) => {
+        await chamar(tools, "crm_update_lead", { lead_id: OUTRO_LEAD, custom_fields: { medida: "3x4" } });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.atualizados).toHaveLength(0);
+  });
+
+  it("crm_update_lead com responsável é recusado e aponta crm_assign_conversation", async () => {
+    let r: unknown;
+    const m = await roda({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_update_lead", { lead_id: LEAD, owner_user_id: OUTRO_LEAD, custom_fields: { a: 1 } });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.atualizados).toHaveLength(0);
+    expect(ensino(r)).toMatch(/crm_assign_conversation/);
+  });
+
+  it("crm_update_lead com tags é recusado e aponta crm_manage_tags", async () => {
+    let r: unknown;
+    const m = await roda({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_update_lead", { lead_id: LEAD, tags: ["vip"] });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.atualizados).toHaveLength(0);
+    expect(ensino(r)).toMatch(/crm_manage_tags/);
+  });
+
+  it("crm_update_lead com título/valor é recusado: só custom_fields", async () => {
+    let r: unknown;
+    const m = await roda({
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_update_lead", { lead_id: LEAD, title: "Outro", value_cents: 100 });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.atualizados).toHaveLength(0);
+    expect(ensino(r)).toMatch(/custom_fields/);
+  });
+
+  it("crm_update_lead só com custom_fields no lead do turno passa", async () => {
+    const m = await roda({
+      modelo: async (tools) => {
+        await chamar(tools, "crm_update_lead", { lead_id: LEAD, custom_fields: { medida: "3x4" } });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(m.atualizados).toHaveLength(1);
+    expect(m.runs[0]!.outcome).toBe("agiu");
+  });
+
+  it("responsável em outra conversa é recusado", async () => {
+    const permissions: Permissoes = { ...PERMISSOES_PADRAO, responsavel: true };
+    let r: unknown;
+    await roda({
+      agente: agente({ permissions }),
+      modelo: async (tools) => {
+        r = await chamar(tools, "crm_assign_conversation", { conversation_id: "outra-conv", to_user_id: null });
+        return { texto: "x", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    expect(r).toMatchObject({ ok: false });
+  });
+
+  it("mídia é montada com o MESMO provedor e modelo resolvidos", async () => {
+    const m = await roda({ escolha: { provider: "anthropic", model: "claude-x" } });
+    expect(m.midiaPedida).toEqual([{ provider: "anthropic", model: "claude-x" }]);
+  });
+
+  it("sem modelo resolvido, a mídia é pulada (nunca modelo vazio)", async () => {
+    const m = await roda({ escolha: null });
+    expect(m.midiaPedida).toHaveLength(0);
+    expect(m.runs[0]!.outcome).toBe("nada_a_fazer");
+  });
+
+  it("orçamento estoura DEPOIS de uma escrita → agiu, com a ação registrada", async () => {
+    const m = await roda({
+      modelo: async (tools) => {
+        await chamar(tools, "crm_move_lead_stage", { lead_id: LEAD, to_stage_id: "st-orcamento" });
+        throw new LlmBudgetExceededError();
+      },
+    });
+    expect(m.runs).toHaveLength(1);
+    expect(m.runs[0]!.outcome).toBe("agiu");
+    expect(m.runs[0]!.actions).toHaveLength(1);
   });
 });
