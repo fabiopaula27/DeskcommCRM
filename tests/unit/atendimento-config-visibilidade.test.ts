@@ -274,3 +274,11 @@ describe("lead sem resposta: configuração", () => {
     });
   });
 });
+
+describe("lead sem resposta: o diagnóstico do cron sobrevive ao salvar da tela", () => {
+  it("PATCH preserva lead_sem_resposta_ultimo_motivo gravado pelo cron", () => {
+    const atual = { routing: { mode: "manual", lead_sem_resposta_ultimo_motivo: "sem_conexao_de_aviso" } };
+    const { routing } = mesclarSettingsDeAtendimento(atual, atendimentoConfigPatchSchema.parse({ mode: "round_robin" }));
+    expect((routing as Record<string, unknown>).lead_sem_resposta_ultimo_motivo).toBe("sem_conexao_de_aviso");
+  });
+});

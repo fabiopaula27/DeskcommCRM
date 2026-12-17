@@ -23,6 +23,7 @@ import {
 } from "@/lib/escalacao/devolucao-automatica";
 import { PRAZO_PADRAO_DO_SILENCIO_MINUTOS } from "@/lib/escalacao/atendimento-manual";
 import { ROUTING_MODES, VISIBILITY_MODES, type RoutingMode } from "@/lib/schemas/routing";
+import { TEMPLATE_PADRAO } from "@/lib/escalacao/lead-sem-resposta";
 import { useT } from "@/hooks/i18n/useT";
 
 export interface AtendimentoConfig {
@@ -36,6 +37,26 @@ export interface AtendimentoConfig {
   conversation_stays_with_attendant: boolean;
   /** Minutos de silêncio da IA após resposta pelo celular. `null` = o padrão de 60. */
   manual_reply_silence_minutes: number | null;
+  /** Alerta de lead sem resposta (`lib/escalacao/lead-sem-resposta.ts`). */
+  lead_sem_resposta_enabled: boolean;
+  lead_sem_resposta_minutes: number;
+  /** `null` = o texto padrão do produto. */
+  lead_sem_resposta_template: string | null;
+  lead_sem_resposta_ia_responde: boolean;
+}
+
+/** O que o cron gravou como último motivo de não enviar, dito a quem opera. */
+function textoDoMotivo(motivo: string | null, t: (s: string) => string): string | null {
+  switch (motivo) {
+    case "sem_numero_do_atendente":
+      return t("o atendente não tem WhatsApp cadastrado em Equipe › Atendimento");
+    case "sem_conexao_de_aviso":
+      return t("não há uma conexão de WhatsApp disponível para enviar o aviso");
+    case "sem_agente_publicado":
+      return t("não há agente de IA publicado neste número para responder o lead");
+    default:
+      return null;
+  }
 }
 
 /**
@@ -131,7 +152,14 @@ function Escolha({
   );
 }
 
-export function AtendimentoForm({ initial }: { initial: AtendimentoConfig }) {
+export function AtendimentoForm({
+  initial,
+  ultimoMotivo = null,
+}: {
+  initial: AtendimentoConfig;
+  /** `settings.routing.lead_sem_resposta_ultimo_motivo` — diagnóstico, não é editável. */
+  ultimoMotivo?: string | null;
+}) {
   const t = useT();
   const [form, setForm] = useState<AtendimentoConfig>(initial);
   const [salvo, setSalvo] = useState<AtendimentoConfig>(initial);
@@ -147,6 +175,7 @@ export function AtendimentoForm({ initial }: { initial: AtendimentoConfig }) {
   const combinacaoMorta = form.visibility_mode === "own" && form.mode === "manual";
 
   const devolveSozinho = form.handoff_return_after_minutes !== null;
+  const motivoLegivel = textoDoMotivo(ultimoMotivo, t);
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -314,6 +343,102 @@ export function AtendimentoForm({ initial }: { initial: AtendimentoConfig }) {
                 "De 5 minutos a 30 dias. Uma cotação com fornecedor leva dias — 5.000 minutos são três dias e meio. Sessenta minutos é a ordem de grandeza de um atendimento humano.",
               )}
             </p>
+          </div>
+        ) : null}
+      </Card>
+
+      <Card className="space-y-4 p-4" data-testid="lead-sem-resposta">
+        <div>
+          <h2 className="text-sm font-semibold">{t("Lead sem resposta")}</h2>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Quando o cliente escreve e ninguém responde dentro do prazo, o atendente responsável recebe um aviso no WhatsApp. O prazo conta da primeira mensagem sem resposta e respeita o horário de envio do número.",
+            )}
+          </p>
+        </div>
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            data-testid="lead-sem-resposta-ligar"
+            checked={form.lead_sem_resposta_enabled}
+            disabled={isPending}
+            onChange={(e) => setForm((f) => ({ ...f, lead_sem_resposta_enabled: e.target.checked }))}
+            className="mt-1 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span className="block text-sm font-medium">
+            {t("Avisar o atendente quando o lead ficar sem resposta")}
+          </span>
+        </label>
+        {form.lead_sem_resposta_enabled ? (
+          <div className="space-y-4 border-t pt-4">
+            <div className="max-w-xs space-y-1">
+              <Label htmlFor="lead_sem_resposta_minutes">{t("Minutos até avisar o atendente")}</Label>
+              <Input
+                id="lead_sem_resposta_minutes"
+                type="number"
+                min={5}
+                max={1440}
+                value={form.lead_sem_resposta_minutes}
+                disabled={isPending}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, lead_sem_resposta_minutes: Number(e.target.value) }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">{t("De 5 minutos a 24 horas.")}</p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="lead_sem_resposta_template">{t("Mensagem do aviso")}</Label>
+              <textarea
+                id="lead_sem_resposta_template"
+                rows={3}
+                maxLength={1000}
+                placeholder={TEMPLATE_PADRAO}
+                value={form.lead_sem_resposta_template ?? ""}
+                disabled={isPending}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    lead_sem_resposta_template: e.target.value.trim() ? e.target.value : null,
+                  }))
+                }
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("Marcadores que viram o dado real:")}{" "}
+                <code>{"{atendente}"}</code>, <code>{"{cliente}"}</code>, <code>{"{minutos}"}</code>{" "}
+                {t("e")} <code>{"{link}"}</code>. {t("Em branco, vale o texto padrão.")}
+              </p>
+            </div>
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                aria-label={t("A IA responde o lead uma vez quando o prazo passar")}
+                checked={form.lead_sem_resposta_ia_responde}
+                disabled={isPending}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, lead_sem_resposta_ia_responde: e.target.checked }))
+                }
+                className="mt-1 h-4 w-4 shrink-0 accent-primary"
+              />
+              <span className="space-y-1">
+                <span className="block text-sm font-medium">
+                  {t("A IA responde o lead uma vez quando o prazo passar")}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {t(
+                    "A conversa continua com o mesmo atendente e a IA fica calada depois dessa resposta. Só vale onde há agente de IA publicado no número.",
+                  )}
+                </span>
+              </span>
+            </label>
+            {motivoLegivel ? (
+              <p
+                data-testid="lead-sem-resposta-motivo"
+                className="rounded-md border border-amber-500/40 bg-amber-50/60 p-3 text-xs dark:bg-amber-900/10"
+              >
+                {t("Último alerta não enviado:")} {motivoLegivel}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </Card>

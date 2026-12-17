@@ -233,8 +233,11 @@ export function mesclarSettingsDeAtendimento(
   const routingAtual = routingConfigSchema
     .catch(routingConfigSchema.parse({}))
     .parse(atual.routing ?? {});
+  // Diagnóstico gravado pelo cron (não é configuração): o salvar da tela não o apaga.
+  const motivoAtual = (atual.routing as Record<string, unknown> | undefined)?.lead_sem_resposta_ultimo_motivo;
   const routing: RoutingConfig = {
     ...routingInput,
+    ...(typeof motivoAtual === "string" ? { lead_sem_resposta_ultimo_motivo: motivoAtual } : {}),
     handoff_return_after_minutes:
       handoff_return_after_minutes !== undefined
         ? handoff_return_after_minutes

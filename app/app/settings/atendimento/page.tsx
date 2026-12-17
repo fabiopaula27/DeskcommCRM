@@ -60,6 +60,7 @@ export default async function AtendimentoSettingsPage() {
   // `.catch(...)`: config antiga ou corrompida no jsonb não pode derrubar a
   // tela que serve justamente para consertá-la.
   const routing = routingConfigSchema.catch(routingConfigSchema.parse({})).parse(settings.routing ?? {});
+  const ultimoMotivo = (settings.routing as Record<string, unknown> | undefined)?.lead_sem_resposta_ultimo_motivo;
   const idioma = user.idioma;
   const channels = await loadChannelRoutingSettings(supabase, activeOrg.orgId);
   const assinatura = configAssinatura(settings);
@@ -94,6 +95,7 @@ export default async function AtendimentoSettingsPage() {
 
       <AtendimentoForm
         initial={{ ...routing, visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE }}
+        ultimoMotivo={typeof ultimoMotivo === "string" ? ultimoMotivo : null}
       />
       <ChannelRoutingForm initial={channels} />
       <AssinaturaForm initial={assinaturaInicial} />

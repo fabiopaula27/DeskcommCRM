@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TEMPLATE_PADRAO } from "@/lib/escalacao/lead-sem-resposta";
 import { AtendimentoForm, type AtendimentoConfig } from "./_form";
 import {
   PRAZO_MAX_MINUTOS,
@@ -34,6 +35,10 @@ const inicial: AtendimentoConfig = {
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
   manual_reply_silence_minutes: null,
+  lead_sem_resposta_enabled: false,
+  lead_sem_resposta_minutes: 30,
+  lead_sem_resposta_template: null,
+  lead_sem_resposta_ia_responde: false,
 };
 
 function corpoDoPatch(): Record<string, unknown> {
@@ -166,5 +171,86 @@ describe("Distribuição de atendimento — silêncio da IA depois de resposta p
   it("empresa com 15 min salvos vê 15 no campo", () => {
     render(<AtendimentoForm initial={{ ...inicial, manual_reply_silence_minutes: 15 }} />);
     expect(screen.getByLabelText(ROTULO)).toHaveValue(15);
+  });
+});
+
+describe("Distribuição de atendimento — lead sem resposta", () => {
+  it("desligado: sem campos, e o corpo salvo leva as 4 chaves com os valores de origem", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    expect(screen.getByTestId("lead-sem-resposta-ligar")).not.toBeChecked();
+    expect(screen.queryByLabelText("Minutos até avisar o atendente")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("opcao-modo-round_robin"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({
+      lead_sem_resposta_enabled: false,
+      lead_sem_resposta_minutes: 30,
+      lead_sem_resposta_template: null,
+      lead_sem_resposta_ia_responde: false,
+    });
+  });
+
+  it("ligar mostra prazo (5 a 1440), marcadores e a opção da IA; salva o que foi digitado", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    fireEvent.click(screen.getByTestId("lead-sem-resposta-ligar"));
+
+    const minutos = screen.getByLabelText("Minutos até avisar o atendente");
+    expect(minutos).toHaveValue(30);
+    expect(minutos).toHaveAttribute("min", "5");
+    expect(minutos).toHaveAttribute("max", "1440");
+    fireEvent.change(minutos, { target: { value: "45" } });
+
+    const texto = screen.getByLabelText("Mensagem do aviso");
+    expect(texto).toHaveAttribute("placeholder", TEMPLATE_PADRAO);
+    for (const m of ["{atendente}", "{cliente}", "{minutos}", "{link}"]) {
+      expect(screen.getByTestId("lead-sem-resposta")).toHaveTextContent(m);
+    }
+    fireEvent.change(texto, { target: { value: "Oi {atendente}, veja {link}" } });
+    fireEvent.click(screen.getByLabelText("A IA responde o lead uma vez quando o prazo passar"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({
+      lead_sem_resposta_enabled: true,
+      lead_sem_resposta_minutes: 45,
+      lead_sem_resposta_template: "Oi {atendente}, veja {link}",
+      lead_sem_resposta_ia_responde: true,
+    });
+  });
+
+  it("mensagem apagada volta a null (usa o texto padrão)", async () => {
+    render(
+      <AtendimentoForm
+        initial={{ ...inicial, lead_sem_resposta_enabled: true, lead_sem_resposta_template: "Olá" }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Mensagem do aviso"), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({ lead_sem_resposta_template: null });
+  });
+
+  it("com motivo gravado, mostra o último alerta não enviado em texto legível", () => {
+    render(
+      <AtendimentoForm
+        initial={{ ...inicial, lead_sem_resposta_enabled: true }}
+        ultimoMotivo="sem_numero_do_atendente"
+      />,
+    );
+    expect(screen.getByTestId("lead-sem-resposta-motivo")).toHaveTextContent(
+      "Último alerta não enviado: o atendente não tem WhatsApp cadastrado em Equipe › Atendimento",
+    );
+  });
+
+  it("sem motivo, ou com motivo desconhecido, não mostra o aviso", () => {
+    const { rerender } = render(
+      <AtendimentoForm initial={{ ...inicial, lead_sem_resposta_enabled: true }} />,
+    );
+    expect(screen.queryByTestId("lead-sem-resposta-motivo")).not.toBeInTheDocument();
+    rerender(
+      <AtendimentoForm initial={{ ...inicial, lead_sem_resposta_enabled: true }} ultimoMotivo="x" />,
+    );
+    expect(screen.queryByTestId("lead-sem-resposta-motivo")).not.toBeInTheDocument();
   });
 });

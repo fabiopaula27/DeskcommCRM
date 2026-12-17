@@ -100,7 +100,7 @@ export function avaliarEspera(input: {
   return { tipo: "vencida", ancoraId: ancora.id, precisaAlerta, precisaResposta };
 }
 
-const TEMPLATE_PADRAO = "Olá, {atendente}! {cliente} está esperando resposta há {minutos} min: {link}";
+export const TEMPLATE_PADRAO = "Olá, {atendente}! {cliente} está esperando resposta há {minutos} min: {link}";
 
 /** Monta o texto do alerta; template ausente ou em branco usa o padrão. */
 export function renderAlerta(
