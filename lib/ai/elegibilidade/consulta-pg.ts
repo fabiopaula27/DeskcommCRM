@@ -35,7 +35,14 @@ interface LinhaDeElegibilidade {
  */
 export async function decidirElegibilidadeDaConversa(
   pool: pg.Pool,
-  input: { organizationId: string; conversationId: string; agora: Date; ttlMs: number },
+  input: {
+    organizationId: string;
+    conversationId: string;
+    agora: Date;
+    ttlMs: number;
+    /** Ver `OpcoesDeElegibilidade.coberturaUnica` — só `true` literal dispensa. */
+    coberturaUnica?: boolean;
+  },
 ): Promise<DecisaoDaConversa | null> {
   const { rows } = await pool.query<LinhaDeElegibilidade>(
     `select
@@ -80,5 +87,7 @@ export async function decidirElegibilidadeDaConversa(
   });
   // #3534: a decisão viaja com o fato que o medidor de clima precisa — a mesma
   // régua de equipe que o turno lê aqui, no mesmo `contact_tags`/`org_settings`.
-  return { ...decidirElegibilidade(estado), contatoDaEquipe: estado.contatoDaEquipe };
+  return {
+    ...decidirElegibilidade(estado, { coberturaUnica: input.coberturaUnica === true }),
+    contatoDaEquipe: estado.contatoDaEquipe };
 }

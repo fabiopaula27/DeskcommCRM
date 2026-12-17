@@ -36,8 +36,33 @@ describe('resposta única não muda o CRM', () => {
     expect(SRC.slice(i - 300, i)).toMatch(/input\.respostaUnicaDeCobertura/);
   });
 
-  it('elegibilidade, STOP e opt-out não dependem do sinalizador', () => {
-    for (const l of SRC.split('\n').filter((x) => x.includes('decidirElegibilidadeDaConversa('))) {
+  it('a elegibilidade recebe a dispensa só quando o sinalizador é true', () => {
+    const chamadas = SRC.split('decidirElegibilidadeDaConversa(pool, {').slice(1);
+    expect(chamadas).toHaveLength(2);
+    for (const c of chamadas) {
+      expect(c.slice(0, c.indexOf('});'))).toMatch(
+        /coberturaUnica(,|: input\.respostaUnicaDeCobertura === true,)/,
+      );
+    }
+  });
+
+  it('o gate dispensa SÓ force_human, silêncio e dono humano (comportamento em gate.test.ts)', () => {
+    const gate = readFileSync(join(process.cwd(), 'lib/ai/elegibilidade/gate.ts'), 'utf8');
+    const dispensas = gate.split('\n').filter((l) => /!cobertura &&/.test(l));
+    expect(dispensas.map((l) => l.trim())).toEqual([
+      'if (!cobertura && e.forceHuman) {',
+      'if (!cobertura && silenciadoAgora(e.botSilencedUntil, e.agora)) {',
+      'if (!cobertura && e.assigneeKind === "user") {',
+    ]);
+  });
+
+  it('pedido de humano é pulado sob o sinalizador; STOP/opt-out não', () => {
+    const blocos = SRC.split('\n').filter((l) => l.includes('detectHumanHandoffRequest(texto)'));
+    expect(blocos.length).toBeGreaterThanOrEqual(2);
+    // o if que abre cada detecção de pedido de humano (automático e assistido) exige !cobertura
+    expect(SRC).toMatch(/!preview &&\s*!input\.respostaUnicaDeCobertura &&\s*inboundsPendentes\.some\(/);
+    expect(SRC).toMatch(/!args\.coberturaUnica &&\s*inboundsPendentes\.some\(/);
+    for (const l of SRC.split('\n').filter((x) => /detectAmbiguousOptOut\(|detectOptOut\(/.test(x))) {
       expect(l).not.toMatch(/cobertura/i);
     }
   });

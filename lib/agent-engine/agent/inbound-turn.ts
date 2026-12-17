@@ -1884,6 +1884,8 @@ export async function deteccoesDeterministicasDoAssistido(
      * está fora do ar; a mensagem que acordou o turno é a mesma de sempre.
      */
     inboundMessageId?: string;
+    /** Resposta única de cobertura: pula o pedido de humano (conversa já é de um humano). */
+    coberturaUnica?: boolean;
   },
 ): Promise<boolean> {
   const { job, tenantId, conversationId, channelSessionId, leadId, agent, log } = args;
@@ -1996,7 +1998,9 @@ export async function deteccoesDeterministicasDoAssistido(
   // é o desenho do autor da issue: quem lê a mensagem é o modelo, e ele sabe
   // reconhecer robô. A palavra-chave CONFIGURADA na tela não passa pela guarda: é
   // escolha de quem opera o agente, e não a regra que esta issue corrige.
+  // Resposta única de cobertura: pedido de humano pulado (a conversa já é dele).
   if (
+    !args.coberturaUnica &&
     inboundsPendentes.some(
       (texto) =>
         (detectHumanHandoffRequest(texto) && !ehRespostaDeRobo(texto, historicoDoTurno)) ||
@@ -2468,6 +2472,7 @@ async function executarTurnoDoAgente(
         conversationId: input.conversationId,
         agora: clock(),
         ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
+        coberturaUnica: input.respostaUnicaDeCobertura === true,
       });
       if (elegib !== null && !elegib.permite) {
         runLog.info('turno pulado — conversa não elegível para IA', {
@@ -3186,8 +3191,12 @@ async function executarTurnoDoAgente(
   // MODELO, que vê a mensagem e já sabe reconhecer robô — o desenho do autor da
   // issue. A guarda roda aqui, no mesmo ponto onde a detecção sempre rodou (antes
   // do modelo e sem gastar token quando ela barra).
+  // Resposta única de cobertura: a conversa JÁ está com um humano — o pedido de
+  // humano é pulado em silêncio (sem aviso fixo, sem gravar silêncio). STOP/opt-out
+  // seguem abaixo, intocados.
   if (
     !preview &&
+    !input.respostaUnicaDeCobertura &&
     inboundsPendentes.some(
       (texto) =>
         (detectHumanHandoffRequest(texto) &&
@@ -6958,6 +6967,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         conversationId: payload.conversation_id,
         agora: deps.clock?.() ?? new Date(),
         ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
+        coberturaUnica,
       });
       if (elegib !== null && !elegib.permite) {
         deps.log.info('turno pulado — conversa não elegível para IA', {
@@ -6992,6 +7002,8 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     }, { log: deps.log, jev: deps.jev });
     const operationAgent = resolvedAgent.config;
     if (operationAgent?.operationMode === 'assisted') {
+      // Resposta única de cobertura no modo assistido vira RASCUNHO (este ramo
+      // devolve antes de `runAgentTurn`): aceito — quem aprova é o humano.
       // As travas do assistido (handoff e elegibilidade) já rodaram acima, antes
       // de escolher o agente.
       // #1648 — AS DETERMINÍSTICAS ANTES DO RASCUNHO. Este ramo devolvia
@@ -7011,6 +7023,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
           agent: operationAgent,
           log: deps.log,
           inboundMessageId: payload.inbound_message_id,
+          coberturaUnica,
         })
       ) {
         return;

@@ -164,14 +164,28 @@ function silenciadoAgora(until: Date | number | null, agora: Date): boolean {
  * e continuam valendo. O gate 'allowlist' só ACRESCENTA a exigência de
  * autorização positiva.
  */
-export function decidirElegibilidade(e: EstadoDeElegibilidade): DecisaoDeElegibilidade {
+export interface OpcoesDeElegibilidade {
+  /**
+   * Resposta única de cobertura (alerta de lead sem resposta): a conversa está com
+   * um humano de propósito, e o cron pediu UMA resposta da IA. Dispensa EXATAMENTE
+   * `force_human`, `conversa_silenciada` e `conversa_de_humano` — todo outro veto
+   * (org, canal, opt-out, interno, lista de teste, autorização) continua valendo.
+   */
+  coberturaUnica?: boolean;
+}
+
+export function decidirElegibilidade(
+  e: EstadoDeElegibilidade,
+  opcoes: OpcoesDeElegibilidade = {},
+): DecisaoDeElegibilidade {
+  const cobertura = opcoes.coberturaUnica === true;
   if (!ehOperante(e.orgStatus)) {
     return { permite: false, motivo: "org_nao_operante", bloqueioPorAllowlist: false };
   }
   if (e.canalDesativado) {
     return { permite: false, motivo: "canal_desativado", bloqueioPorAllowlist: false };
   }
-  if (e.forceHuman) {
+  if (!cobertura && e.forceHuman) {
     return { permite: false, motivo: "force_human", bloqueioPorAllowlist: false };
   }
   // A marca PERMANENTE (issue 2379): mesmo com `force_human` já limpo pela
@@ -181,10 +195,10 @@ export function decidirElegibilidade(e: EstadoDeElegibilidade): DecisaoDeElegibi
   if (e.aiOptOut) {
     return { permite: false, motivo: "ai_opt_out", bloqueioPorAllowlist: false };
   }
-  if (silenciadoAgora(e.botSilencedUntil, e.agora)) {
+  if (!cobertura && silenciadoAgora(e.botSilencedUntil, e.agora)) {
     return { permite: false, motivo: "conversa_silenciada", bloqueioPorAllowlist: false };
   }
-  if (e.assigneeKind === "user") {
+  if (!cobertura && e.assigneeKind === "user") {
     return { permite: false, motivo: "conversa_de_humano", bloqueioPorAllowlist: false };
   }
   // #2353: contato marcado como interno não é atendido pela IA em canal nenhum —

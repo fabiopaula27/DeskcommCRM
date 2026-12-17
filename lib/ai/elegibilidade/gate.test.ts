@@ -388,3 +388,50 @@ describe("#2353 · contato interno não é atendido pela IA", () => {
     expect(semLista.contatoInterno).toBe(false);
   });
 });
+
+describe("decidirElegibilidade — resposta única de cobertura", () => {
+  const COB = { coberturaUnica: true } as const;
+  const dispensados: Array<[string, Partial<EstadoDeElegibilidade>]> = [
+    ["force_human", { forceHuman: true }],
+    ["conversa_silenciada", { botSilencedUntil: Infinity }],
+    ["conversa_de_humano", { assigneeKind: "user" }],
+  ];
+  for (const [motivo, delta] of dispensados) {
+    it(`com a opção, ${motivo} não recusa`, () => {
+      expect(decidirElegibilidade({ ...base, ...delta }, COB).permite).toBe(true);
+    });
+    it(`sem a opção, ${motivo} continua recusando`, () => {
+      expect(decidirElegibilidade({ ...base, ...delta })).toMatchObject({ permite: false, motivo });
+      expect(decidirElegibilidade({ ...base, ...delta }, { coberturaUnica: false })).toMatchObject({
+        permite: false,
+        motivo,
+      });
+    });
+  }
+  it("com a opção, os três juntos passam", () => {
+    expect(
+      decidirElegibilidade(
+        { ...base, forceHuman: true, botSilencedUntil: Infinity, assigneeKind: "user" },
+        COB,
+      ).permite,
+    ).toBe(true);
+  });
+  const handoff: Partial<EstadoDeElegibilidade> = { forceHuman: true, assigneeKind: "user" };
+  const mantidos: Array<[string, Partial<EstadoDeElegibilidade>]> = [
+    ["org_nao_operante", { orgStatus: "suspended" }],
+    ["canal_desativado", { canalDesativado: true }],
+    ["ai_opt_out", { aiOptOut: true }],
+    ["contato_interno", { contatoInterno: true }],
+    ["fora_da_lista_de_teste", { modo: "allowlist", preGoLiveAtivo: true }],
+    ["sem_autorizacao", { modo: "allowlist" }],
+    ["autorizacao_expirada", { modo: "allowlist", aiAuthorizedAt: new Date(AGORA.getTime() - 30 * DIA) }],
+  ];
+  for (const [motivo, delta] of mantidos) {
+    it(`com a opção, ${motivo} ainda recusa`, () => {
+      expect(decidirElegibilidade({ ...base, ...handoff, ...delta }, COB)).toMatchObject({
+        permite: false,
+        motivo,
+      });
+    });
+  }
+});
