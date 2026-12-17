@@ -378,6 +378,15 @@
       "type": "screen",
       "label": "Execuções e prévia",
       "sublabel": "conteudo_bloqueado; revisão pelo operador"
+    },
+    {
+      "id": "agenteDoSistema",
+      "lane": "operacao",
+      "col": 6,
+      "type": "backend",
+      "label": "Agente do sistema",
+      "sublabel": "lê a conversa e organiza o CRM · nunca envia · kind: system_agent_turn",
+      "tag": "system_agent_turn"
     }
   ],
   "edges": [
@@ -879,6 +888,20 @@
       "from": "bloqueioProvedor",
       "to": "execucoesFalhas",
       "label": "llm_calls e mensagem sanitizada no teste"
+    },
+    {
+      "id": "eventlog-agenteDoSistema",
+      "from": "eventlog",
+      "to": "agenteDoSistema",
+      "label": "message.received → job (+60 s)",
+      "variant": "dashed"
+    },
+    {
+      "id": "agenteDoSistema-inbox",
+      "from": "agenteDoSistema",
+      "to": "inbox",
+      "label": "aviso na Central (permissão central)",
+      "variant": "dashed"
     }
   ],
   "cards": [

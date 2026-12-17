@@ -41,3 +41,12 @@ describe("agente do sistema nunca envia", () => {
     expect(main).toMatch(/handlers\.set\("system_agent_turn", createSystemAgentTurnHandler\(turnDeps\)\)/);
   });
 });
+
+describe("agente do sistema — ponto de IA", () => {
+  it("system_agent_turn está registrado como 'Agente do sistema'", async () => {
+    const { PONTOS_DE_IA } = await import("@/lib/ai/pontos/registro");
+    const p = PONTOS_DE_IA.find((x) => x.id === "system_agent_turn");
+    expect(p?.rotulo).toBe("Agente do sistema");
+    expect(p?.exige.tools).toBe(true);
+  });
+});

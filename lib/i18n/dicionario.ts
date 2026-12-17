@@ -5119,6 +5119,15 @@ export const DICIONARIO: Traducoes = {
   "O cliente é atendido normalmente, mas nada aparece no funil — nenhum lead criado, nenhuma etapa movida.": {
     es: "El cliente recibe atención normal, pero en el embudo no aparece nada: ni leads nuevos ni cambios de etapa.",
   },
+  "Agente do sistema": {
+    es: "Agente del sistema",
+  },
+  "Lê as conversas dos negócios (inclusive fotos e PDFs) e organiza o CRM conforme as suas instruções — move etapa, põe etiqueta, preenche campo. Nunca escreve para o cliente.": {
+    es: "Lee las conversaciones de los negocios (incluso fotos y PDF) y organiza el CRM según tus instrucciones: mueve de etapa, pone etiquetas, completa campos. Nunca le escribe al cliente.",
+  },
+  "As conversas acontecem, mas os negócios não se organizam sozinhos: nenhuma etapa movida nem etiqueta posta pelo agente do sistema.": {
+    es: "Las conversaciones ocurren, pero los negocios no se organizan solos: el agente del sistema no mueve etapas ni pone etiquetas.",
+  },
   "Abordar quem preencheu o formulário": {
     es: "Abordar a quien completó el formulario",
   },

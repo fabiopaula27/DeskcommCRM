@@ -270,6 +270,18 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     registraEm: "llm_calls",
   },
   {
+    id: "system_agent_turn",
+    rotulo: "Agente do sistema",
+    oQueFaz:
+      "Lê as conversas dos negócios (inclusive fotos e PDFs) e organiza o CRM conforme as suas instruções — move etapa, põe etiqueta, preenche campo. Nunca escreve para o cliente.",
+    papel: "atender",
+    exige: { tools: true, imagem: true },
+    emissor: "lib/agent-engine/agent/system-agent-turn.ts",
+    sintomaDeFalha:
+      "As conversas acontecem, mas os negócios não se organizam sozinhos: nenhuma etapa movida nem etiqueta posta pelo agente do sistema.",
+    registraEm: "llm_calls",
+  },
+  {
     id: "automation_ai_message",
     rotulo: "Abordar quem preencheu o formulário",
     oQueFaz:

@@ -319,6 +319,10 @@ export const PONTOS_QUE_HERDAM_DO_AGENTE: ReadonlySet<string> = new Set([
   // `PONTOS_DO_AGENTE_PUBLICADO`: lá a escolha pertence à versão publicada, o
   // painel vira somente leitura, e "configurável por organização" morreria.
   "case_chat",
+  // O agente do sistema passa o provedor/credencial e o modelo DELE (tabela
+  // `system_agents`) no mesmo objeto — `system-agent-turn.ts`. Sem escolha
+  // própria, herda o padrão da organização; o painel pode fixar outro.
+  "system_agent_turn",
 ]);
 
 /**
