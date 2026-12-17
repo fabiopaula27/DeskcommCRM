@@ -1,0 +1,206 @@
+/**
+ * Ferramentas do agente do sistema: as três locais e as guardas.
+ *
+ * O conjunto final é SEMPRE filtrado por `ferramentasPermitidas` (regras.ts):
+ * envio e apagamento ficam fora por ausência, não por instrução de prompt.
+ * Duas escritas ganham guarda determinística antes de chegar ao handler MCP:
+ * mover etapa (escopo de funil, ganho/perda, mudança humana recente) e
+ * etiquetas (mudança humana recente). A recusa volta ao modelo como
+ * `{ ok: false, erro_de_ensino }` e entra no registro como ação recusada.
+ *
+ * O resumo de cada ação NUNCA carrega texto da conversa: só nome de etapa,
+ * etiquetas e nomes de campo.
+ */
+import { tool, type Tool } from "ai";
+import { z } from "zod";
+
+import type { Permissoes } from "@/lib/agente-do-sistema/config";
+import {
+  ferramentasPermitidas,
+  mudancaHumanaRecente,
+  podeMoverPara,
+  type AtividadeRecente,
+} from "@/lib/agente-do-sistema/regras";
+
+export const FERRAMENTAS_LOCAIS = ["registrar_nota", "criar_tarefa", "abrir_aviso_central"] as const;
+const LEITURAS = new Set(["crm_get_lead", "crm_list_stages", "crm_list_tags"]);
+
+export interface AcaoDoTurno {
+  ferramenta: string;
+  alvo: string | null;
+  resumo: string;
+  status: "feita" | "recusada" | "falhou";
+  motivo?: "mudanca_humana_recente" | "outro_funil" | "ganho_perda_sem_permissao";
+}
+
+export interface EtapaDoEscopo {
+  id: string;
+  name: string;
+  pipeline_id: string;
+  kind: "open" | "won" | "lost";
+}
+
+export interface ContextoDasGuardas {
+  agente: { pipeline_ids: string[]; permissions: Permissoes };
+  leadId: string;
+  etapas: EtapaDoEscopo[];
+  atividades: AtividadeRecente[];
+  agora: Date;
+  /** Coletor do turno — cada chamada de escrita deixa uma linha aqui. */
+  acoes: AcaoDoTurno[];
+}
+
+export interface PortasLocais {
+  nota(texto: string): Promise<void>;
+  tarefa(p: { titulo: string; vence_em_dias: number; prioridade: "low" | "medium" | "high" | "urgent" }): Promise<{ ok: boolean; erro?: string }>;
+  aviso(p: { titulo: string; corpo: string | null }): Promise<void>;
+}
+
+export const ENSINO = {
+  outro_funil:
+    "Recusado: essa etapa não pertence a um funil do seu escopo. Use só as etapas listadas no contexto. Nada foi movido.",
+  ganho_perda_sem_permissao:
+    "Recusado: você não tem permissão para marcar ganho ou perda. Deixe a etapa como está. Nada foi movido.",
+  etapa_humana:
+    "Recusado: uma pessoa mudou a etapa deste negócio há menos de 10 minutos. Não mexa na etapa agora.",
+  etiqueta_humana:
+    "Recusado: uma pessoa mudou as etiquetas deste negócio há menos de 10 minutos. Não mexa nas etiquetas agora.",
+} as const;
+
+type Recusa = { ok: false; erro_de_ensino: string };
+
+function falhouResultado(r: unknown): boolean {
+  if (r === null || typeof r !== "object") return false;
+  const o = r as Record<string, unknown>;
+  return "error" in o || o["ok"] === false || o["permitido"] === false;
+}
+
+function str(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+function resumir(nome: string, input: Record<string, unknown>, etapas: EtapaDoEscopo[]): { alvo: string | null; resumo: string } {
+  switch (nome) {
+    case "crm_move_lead_stage": {
+      const etapa = etapas.find((e) => e.id === input["to_stage_id"]);
+      return { alvo: str(input["lead_id"]), resumo: `etapa → ${etapa?.name ?? "?"}` };
+    }
+    case "crm_manage_tags": {
+      const add = Array.isArray(input["add"]) ? (input["add"] as unknown[]).map(String) : [];
+      const rem = Array.isArray(input["remove"]) ? (input["remove"] as unknown[]).map(String) : [];
+      const partes = [...add.map((t) => `+${t}`), ...rem.map((t) => `-${t}`)];
+      return { alvo: str(input["target_id"]), resumo: `etiquetas ${partes.join(" ")}`.slice(0, 200) };
+    }
+    case "crm_update_lead": {
+      const campos = Object.keys(input).filter((k) => k !== "lead_id");
+      return { alvo: str(input["lead_id"]), resumo: `campos: ${campos.join(", ")}`.slice(0, 200) };
+    }
+    case "registrar_nota":
+      return { alvo: null, resumo: "nota registrada" };
+    case "criar_tarefa":
+      return { alvo: null, resumo: "tarefa criada" };
+    case "abrir_aviso_central":
+      return { alvo: null, resumo: "aviso aberto na Central" };
+    case "crm_assign_conversation":
+      return { alvo: str(input["conversation_id"]), resumo: "responsável alterado" };
+    default:
+      return { alvo: null, resumo: nome };
+  }
+}
+
+/** A guarda de cada escrita guardada. `null` = segue para o handler. */
+function guarda(nome: string, input: Record<string, unknown>, ctx: ContextoDasGuardas): { erro: string; motivo: NonNullable<AcaoDoTurno["motivo"]> } | null {
+  if (nome === "crm_move_lead_stage") {
+    const etapa = ctx.etapas.find((e) => e.id === input["to_stage_id"]);
+    if (!etapa) return { erro: ENSINO.outro_funil, motivo: "outro_funil" };
+    const pode = podeMoverPara(etapa, ctx.agente);
+    if (!pode.ok) return { erro: ENSINO[pode.motivo], motivo: pode.motivo };
+    if (mudancaHumanaRecente(ctx.atividades, "etapa", ctx.agora)) {
+      return { erro: ENSINO.etapa_humana, motivo: "mudanca_humana_recente" };
+    }
+  }
+  if (nome === "crm_manage_tags" && mudancaHumanaRecente(ctx.atividades, "etiqueta", ctx.agora)) {
+    return { erro: ENSINO.etiqueta_humana, motivo: "mudanca_humana_recente" };
+  }
+  return null;
+}
+
+function envolver(nome: string, original: Tool, ctx: ContextoDasGuardas): Tool {
+  const exec = original.execute;
+  if (!exec) return original;
+  return {
+    ...original,
+    execute: async (input: unknown, opts: unknown) => {
+      const args = (input ?? {}) as Record<string, unknown>;
+      const { alvo, resumo } = resumir(nome, args, ctx.etapas);
+      const recusa = guarda(nome, args, ctx);
+      if (recusa) {
+        ctx.acoes.push({ ferramenta: nome, alvo, resumo, status: "recusada", motivo: recusa.motivo });
+        const r: Recusa = { ok: false, erro_de_ensino: recusa.erro };
+        return r;
+      }
+      try {
+        const r = await (exec as (i: unknown, o: unknown) => Promise<unknown>)(input, opts);
+        ctx.acoes.push({ ferramenta: nome, alvo, resumo, status: falhouResultado(r) ? "falhou" : "feita" });
+        return r;
+      } catch (err) {
+        ctx.acoes.push({ ferramenta: nome, alvo, resumo, status: "falhou" });
+        throw err;
+      }
+    },
+  } as Tool;
+}
+
+export function ferramentasLocais(p: PortasLocais): Record<string, Tool> {
+  return {
+    registrar_nota: tool({
+      description: "Registra uma nota na linha do tempo do negócio. Não fala com o cliente.",
+      inputSchema: z.object({ texto: z.string().trim().min(1).max(2000) }),
+      execute: async ({ texto }) => {
+        await p.nota(texto);
+        return { ok: true };
+      },
+    }),
+    criar_tarefa: tool({
+      description: "Cria uma tarefa interna para o responsável do negócio.",
+      inputSchema: z.object({
+        titulo: z.string().trim().min(1).max(200),
+        vence_em_dias: z.number().int().min(0).max(365).default(0),
+        prioridade: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+      }),
+      execute: async (i) => p.tarefa(i),
+    }),
+    abrir_aviso_central: tool({
+      description: "Abre um aviso na Central para a equipe olhar esta conversa.",
+      inputSchema: z.object({ titulo: z.string().trim().min(1).max(200), corpo: z.string().max(1000).optional() }),
+      execute: async ({ titulo, corpo }) => {
+        await p.aviso({ titulo, corpo: corpo ?? null });
+        return { ok: true };
+      },
+    }),
+  };
+}
+
+/** Os ids que o turno pede ao catálogo MCP — os permitidos, menos os locais. */
+export function idsDoCatalogo(permissoes: Permissoes): string[] {
+  return ferramentasPermitidas(permissoes).filter((n) => !(FERRAMENTAS_LOCAIS as readonly string[]).includes(n));
+}
+
+/**
+ * O conjunto final: MCP + locais, filtrado por `ferramentasPermitidas`, com
+ * toda escrita envolvida (registro) e as guardadas protegidas.
+ */
+export function montarConjunto(
+  mcp: Record<string, Tool>,
+  locais: Record<string, Tool>,
+  ctx: ContextoDasGuardas,
+): Record<string, Tool> {
+  const permitidas = new Set(ferramentasPermitidas(ctx.agente.permissions));
+  const todas: Record<string, Tool> = { ...mcp, ...locais };
+  const saida: Record<string, Tool> = {};
+  for (const [nome, t] of Object.entries(todas)) {
+    if (!permitidas.has(nome)) continue;
+    saida[nome] = LEITURAS.has(nome) ? t : envolver(nome, t, ctx);
+  }
+  return saida;
+}

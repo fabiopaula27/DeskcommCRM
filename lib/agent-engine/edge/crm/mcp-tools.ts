@@ -84,6 +84,14 @@ export async function buildMcpTurnTools(
      * e o gate fica desarmado. Nunca o contrário.
      */
     efeitos?: EfeitoDasEscrituras;
+    /**
+     * Quem roda NÃO é uma linha de `ai_agents` (o agente do sistema, tabela
+     * `system_agents`). `actor.agent_id` vai para colunas com FK para
+     * `ai_agents` (`crm_lead_activities.actor_agent_id`): mandar ali um id de
+     * outra tabela derrubaria o INSERT. Ligado, o ator segue `ai_agent` sem
+     * `agent_id` e a atividade entra como sistema — perde a autoria, nunca a linha.
+     */
+    semAgenteDeIa?: boolean;
   },
 ): Promise<McpTurnTools | null> {
   const callbackFiltered = filtrarToolsComCallbackDesabilitado(
@@ -130,7 +138,7 @@ export async function buildMcpTurnTools(
     actor: {
       type: 'ai_agent',
       id: agentConfig.agentId,
-      agent_id: agentConfig.agentId,
+      ...(options?.semAgenteDeIa ? {} : { agent_id: agentConfig.agentId }),
       role: 'ai_operator',
       api_token_id: ephemeral.id,
     },
