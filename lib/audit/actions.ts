@@ -425,6 +425,10 @@ export const AUDIT_ACTIONS = [
   "ai.router_deleted",
   "ai.router_members_updated",
   "ai.router_decision_reviewed",
+  // Agente do sistema (migration 9127): configuração de uma IA que opera o CRM.
+  "system_agent.created",
+  "system_agent.updated",
+  "system_agent.deleted",
   "followup_flow.created",
   "followup_flow.updated",
   "followup_flow.published",
