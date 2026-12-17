@@ -101,6 +101,10 @@ describe("config de atendimento — routing + visibilidade na mesma porta", () =
       conversation_stays_with_attendant: _fica,
       manual_reply_silence_minutes: _silencio,
       unanswered_return_minutes: _devolveAoRodizio,
+      lead_sem_resposta_enabled: _lsrLigado,
+      lead_sem_resposta_minutes: _lsrMin,
+      lead_sem_resposta_template: _lsrTexto,
+      lead_sem_resposta_ia_responde: _lsrIa,
       ...semPrazo
     } = routingConfigSchema.parse(antigo);
     expect(atendimentoConfigPatchSchema.parse(antigo)).toEqual(semPrazo);
@@ -209,5 +213,64 @@ describe("config de atendimento — routing + visibilidade na mesma porta", () =
     for (const fora of [4, 1441, 7.5]) {
       expect(() => atendimentoConfigPatchSchema.parse({ ...base, manual_reply_silence_minutes: fora })).toThrow();
     }
+  });
+});
+
+describe("lead sem resposta: configuração", () => {
+  it("defaults: desligado, 30 min, sem template, IA não responde", () => {
+    const r = routingConfigSchema.parse({});
+    expect(r).toMatchObject({
+      lead_sem_resposta_enabled: false,
+      lead_sem_resposta_minutes: 30,
+      lead_sem_resposta_template: null,
+      lead_sem_resposta_ia_responde: false,
+    });
+  });
+
+  it("recusa 4 e 1441 minutos, aceita 5 e 1440", () => {
+    for (const schema of [routingConfigSchema, atendimentoConfigPatchSchema]) {
+      expect(schema.safeParse({ lead_sem_resposta_minutes: 4 }).success).toBe(false);
+      expect(schema.safeParse({ lead_sem_resposta_minutes: 1441 }).success).toBe(false);
+      expect(schema.safeParse({ lead_sem_resposta_minutes: 5 }).success).toBe(true);
+      expect(schema.safeParse({ lead_sem_resposta_minutes: 1440 }).success).toBe(true);
+    }
+  });
+
+  it("recusa template com mais de 1000 caracteres", () => {
+    expect(
+      atendimentoConfigPatchSchema.safeParse({ lead_sem_resposta_template: "x".repeat(1001) }).success,
+    ).toBe(false);
+  });
+
+  it("corpo SEM as chaves preserva o que já valia; com chave, grava", () => {
+    const atual = {
+      routing: {
+        mode: "manual",
+        lead_sem_resposta_enabled: true,
+        lead_sem_resposta_minutes: 45,
+        lead_sem_resposta_template: "oi {cliente}",
+        lead_sem_resposta_ia_responde: true,
+      },
+    };
+    const mantido = mesclarSettingsDeAtendimento(atual, atendimentoConfigPatchSchema.parse({ mode: "manual" }));
+    expect(mantido.routing).toMatchObject({
+      lead_sem_resposta_enabled: true,
+      lead_sem_resposta_minutes: 45,
+      lead_sem_resposta_template: "oi {cliente}",
+      lead_sem_resposta_ia_responde: true,
+    });
+    const novo = mesclarSettingsDeAtendimento(
+      atual,
+      atendimentoConfigPatchSchema.parse({
+        mode: "manual",
+        lead_sem_resposta_enabled: false,
+        lead_sem_resposta_template: null,
+      }),
+    );
+    expect(novo.routing).toMatchObject({
+      lead_sem_resposta_enabled: false,
+      lead_sem_resposta_template: null,
+      lead_sem_resposta_minutes: 45,
+    });
   });
 });

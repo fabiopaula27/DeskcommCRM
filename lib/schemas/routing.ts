@@ -55,6 +55,16 @@ export const routingConfigSchema = z.object({
     .nullable()
     .default(null),
   /**
+   * ALERTA DE LEAD SEM RESPOSTA: avisa o atendente responsável quando o lead
+   * fica esperando além do prazo, e (opcionalmente) deixa a IA responder uma
+   * vez sem tirar a conversa dele. Desligado por padrão. Regra pura em
+   * `lib/escalacao/lead-sem-resposta.ts`.
+   */
+  lead_sem_resposta_enabled: z.boolean().default(false),
+  lead_sem_resposta_minutes: z.number().int().min(5).max(1440).default(30),
+  lead_sem_resposta_template: z.string().max(1000).nullable().default(null),
+  lead_sem_resposta_ia_responde: z.boolean().default(false),
+  /**
    * Quantos minutos a IA fica calada numa conversa depois que alguém da equipe
    * responde por FORA do CRM (pelo celular, no próprio aplicativo do canal).
    * `null` = o padrão de 60 min. Cada nova resposta à mão renova o prazo. Quem
@@ -162,6 +172,11 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
     .max(PRAZO_MAX_MINUTOS_DEVOLUCAO)
     .nullable()
     .optional(),
+  /** Opcionais pela mesma razão: cliente antigo não liga/desliga o alerta por omissão. */
+  lead_sem_resposta_enabled: z.boolean().optional(),
+  lead_sem_resposta_minutes: z.number().int().min(5).max(1440).optional(),
+  lead_sem_resposta_template: z.string().max(1000).nullable().optional(),
+  lead_sem_resposta_ia_responde: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não desliga o ajuste por omissão. */
   conversation_stays_with_attendant: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não volta o prazo para 60 por omissão. */
@@ -209,6 +224,10 @@ export function mesclarSettingsDeAtendimento(
     conversation_stays_with_attendant,
     manual_reply_silence_minutes,
     unanswered_return_minutes,
+    lead_sem_resposta_enabled,
+    lead_sem_resposta_minutes,
+    lead_sem_resposta_template,
+    lead_sem_resposta_ia_responde,
     ...routingInput
   } = input;
   const routingAtual = routingConfigSchema
@@ -230,6 +249,16 @@ export function mesclarSettingsDeAtendimento(
       unanswered_return_minutes !== undefined
         ? unanswered_return_minutes
         : routingAtual.unanswered_return_minutes,
+    lead_sem_resposta_enabled:
+      lead_sem_resposta_enabled ?? routingAtual.lead_sem_resposta_enabled,
+    lead_sem_resposta_minutes:
+      lead_sem_resposta_minutes ?? routingAtual.lead_sem_resposta_minutes,
+    lead_sem_resposta_template:
+      lead_sem_resposta_template !== undefined
+        ? lead_sem_resposta_template
+        : routingAtual.lead_sem_resposta_template,
+    lead_sem_resposta_ia_responde:
+      lead_sem_resposta_ia_responde ?? routingAtual.lead_sem_resposta_ia_responde,
   };
   const settings: Record<string, unknown> = { ...atual, routing };
   if (visibility_mode !== undefined) settings.visibility_mode = visibility_mode;
