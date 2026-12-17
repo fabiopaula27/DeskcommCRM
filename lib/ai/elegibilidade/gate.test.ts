@@ -12,7 +12,7 @@ import {
 const AGORA = new Date("2026-08-27T12:00:00Z");
 const DIA = 24 * 60 * 60 * 1000;
 
-const base: EstadoDeElegibilidade = {
+const baseGlobal: EstadoDeElegibilidade = {
   orgStatus: "active",
   canalDesativado: false,
   modo: "open",
@@ -30,6 +30,8 @@ const base: EstadoDeElegibilidade = {
   agora: AGORA,
   ttlMs: 21 * DIA,
 };
+
+const base = baseGlobal;
 
 describe("lerModoDoGate", () => {
   it("só 'allowlist' liga o modo; resto (ausente/null/lixo) é 'open'", () => {
@@ -391,6 +393,8 @@ describe("#2353 · contato interno não é atendido pela IA", () => {
 
 describe("decidirElegibilidade — resposta única de cobertura", () => {
   const COB = { coberturaUnica: true } as const;
+  // Handoff comum: o motivo gravado é lido e não é suspeita de STOP.
+  const base = { ...baseGlobal, ultimoMotivoDoHandoff: "requested_human" };
   const dispensados: Array<[string, Partial<EstadoDeElegibilidade>]> = [
     ["force_human", { forceHuman: true }],
     ["conversa_silenciada", { botSilencedUntil: Infinity }],
@@ -434,4 +438,22 @@ describe("decidirElegibilidade — resposta única de cobertura", () => {
       });
     });
   }
+
+  it("silêncio por STOP ambíguo (suspected_optout) + sinalizador é recusado", () => {
+    const stop = { ...base, botSilencedUntil: Infinity, forceHuman: true, ultimoMotivoDoHandoff: "suspected_optout" };
+    expect(decidirElegibilidade(stop, COB)).toMatchObject({ permite: false, motivo: "suspeita_de_opt_out" });
+  });
+  it("silêncio por handoff + sinalizador é permitido", () => {
+    const handoff = { ...base, botSilencedUntil: Infinity, forceHuman: true, assigneeKind: "user" };
+    expect(decidirElegibilidade(handoff, COB).permite).toBe(true);
+  });
+  it("motivo do handoff não lido (fail closed) + sinalizador é recusado", () => {
+    expect(decidirElegibilidade({ ...baseGlobal, botSilencedUntil: Infinity }, COB)).toMatchObject({
+      permite: false,
+      motivo: "suspeita_de_opt_out",
+    });
+  });
+  it("sem o sinalizador, o motivo do handoff não muda nada", () => {
+    expect(decidirElegibilidade({ ...baseGlobal, ultimoMotivoDoHandoff: "suspected_optout" }).permite).toBe(true);
+  });
 });

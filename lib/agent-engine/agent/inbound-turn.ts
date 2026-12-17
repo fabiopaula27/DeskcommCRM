@@ -2474,6 +2474,11 @@ async function executarTurnoDoAgente(
         ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
         coberturaUnica: input.respostaUnicaDeCobertura === true,
       });
+      // Resposta única de cobertura falha FECHADA: sem leitura, sem resposta.
+      if (input.respostaUnicaDeCobertura === true && elegib === null) {
+        runLog.info('cobertura pulada — elegibilidade não lida', { kind: liveJob().kind });
+        return;
+      }
       if (elegib !== null && !elegib.permite) {
         runLog.info('turno pulado — conversa não elegível para IA', {
           kind: liveJob().kind,
@@ -2502,6 +2507,8 @@ async function executarTurnoDoAgente(
       runLog.warn('checagem de elegibilidade falhou no turno — seguindo', {
         error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
       });
+      // A cobertura não degrada aberta: pode ser um STOP que não foi lido.
+      if (input.respostaUnicaDeCobertura === true) return;
     }
   }
 
@@ -6969,6 +6976,11 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
         coberturaUnica,
       });
+      // Resposta única de cobertura falha FECHADA: sem leitura, sem resposta.
+      if (coberturaUnica && elegib === null) {
+        deps.log.info('cobertura pulada — elegibilidade não lida', { job_id: job.id });
+        return;
+      }
       if (elegib !== null && !elegib.permite) {
         deps.log.info('turno pulado — conversa não elegível para IA', {
           job_id: job.id,
@@ -6985,6 +6997,8 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         job_id: job.id,
         error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
       });
+      // A cobertura não degrada aberta: pode ser um STOP que não foi lido.
+      if (coberturaUnica) return;
     }
     if (await escalarComercialAntesDoModelo(pool, deps, job, {
       leadId: job.contact_id,

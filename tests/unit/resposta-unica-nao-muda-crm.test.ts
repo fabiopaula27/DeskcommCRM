@@ -66,4 +66,11 @@ describe('resposta única não muda o CRM', () => {
       expect(l).not.toMatch(/cobertura/i);
     }
   });
+
+  it('a cobertura falha fechada quando a elegibilidade não é lida', () => {
+    expect(SRC).toMatch(/if \(input\.respostaUnicaDeCobertura === true\) return;/);
+    expect(SRC).toMatch(/if \(coberturaUnica\) return;/);
+    expect(SRC).toMatch(/if \(coberturaUnica && elegib === null\)/);
+    expect(SRC).toMatch(/if \(input\.respostaUnicaDeCobertura === true && elegib === null\)/);
+  });
 });

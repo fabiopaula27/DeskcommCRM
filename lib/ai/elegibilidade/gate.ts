@@ -113,6 +113,13 @@ export interface EstadoDeElegibilidade {
   agora: Date;
   /** Janela de validade da autorização (`AI_ALLOWLIST_TTL_DAYS` em ms). */
   ttlMs: number;
+  /**
+   * `conversations.last_handoff_reason`. Só a resposta única de cobertura lê:
+   * `'suspected_optout'` = silêncio por STOP ambíguo esperando confirmação, que
+   * usa o MESMO `bot_silenced_until='infinity'` do handoff — o infinito sozinho
+   * não distingue. `undefined` = transporte não leu → a cobertura recusa.
+   */
+  ultimoMotivoDoHandoff?: string | null;
 }
 
 export type MotivoDeElegibilidade =
@@ -123,6 +130,7 @@ export type MotivoDeElegibilidade =
   | "ai_opt_out"
   | "conversa_silenciada"
   | "conversa_de_humano"
+  | "suspeita_de_opt_out"
   | "contato_interno"
   | "fora_da_lista_de_teste"
   | "numero_de_teste"
@@ -164,6 +172,9 @@ function silenciadoAgora(until: Date | number | null, agora: Date): boolean {
  * e continuam valendo. O gate 'allowlist' só ACRESCENTA a exigência de
  * autorização positiva.
  */
+/** O `reason` que o motor grava no handoff por STOP ambíguo (`performHumanHandoff`). */
+export const MOTIVO_SUSPEITA_DE_OPT_OUT = "suspected_optout";
+
 export interface OpcoesDeElegibilidade {
   /**
    * Resposta única de cobertura (alerta de lead sem resposta): a conversa está com
@@ -179,6 +190,14 @@ export function decidirElegibilidade(
   opcoes: OpcoesDeElegibilidade = {},
 ): DecisaoDeElegibilidade {
   const cobertura = opcoes.coberturaUnica === true;
+  // Quem pediu para parar NUNCA recebe a cobertura. Falha fechada: motivo não
+  // lido conta como suspeita.
+  if (
+    cobertura &&
+    (e.ultimoMotivoDoHandoff === undefined || e.ultimoMotivoDoHandoff === MOTIVO_SUSPEITA_DE_OPT_OUT)
+  ) {
+    return { permite: false, motivo: "suspeita_de_opt_out", bloqueioPorAllowlist: false };
+  }
   if (!ehOperante(e.orgStatus)) {
     return { permite: false, motivo: "org_nao_operante", bloqueioPorAllowlist: false };
   }
