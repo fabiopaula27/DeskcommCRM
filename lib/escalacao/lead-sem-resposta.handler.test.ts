@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createSupabaseLeadSemRespostaDb,
   processarLeadSemResposta,
   type ConversaCandidata,
   type LeadSemRespostaDb,
@@ -206,6 +207,8 @@ describe("processarLeadSemResposta", () => {
       inbound_message_id: "m-in-2",
     });
     expect(estado.marcas.get(CONV)!.ia_respondeu_em).toBe(AGORA.toISOString());
+    // enfileirar não é enviar: a timeline diz "solicitada", nunca "respondeu"
+    expect(estado.atividades).toEqual([expect.stringMatching(/^Resposta da IA solicitada/)]);
     // não insiste no alerta impossível nesta espera
     await rodar(deps);
     expect(estado.motivos).toHaveLength(1);
@@ -268,5 +271,25 @@ describe("processarLeadSemResposta", () => {
     const marca = estado.marcas.get(CONV)!;
     expect(marca.ia_respondeu_em).toBeUndefined();
     expect(marca.tentativas_resposta ?? 0).toBe(0);
+  });
+});
+
+describe("varredura de candidatas", () => {
+  it("lê as esperas mais recentes primeiro — as já tratadas não tomam o limite", async () => {
+    const order = vi.fn();
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "not"]) q[m] = () => q;
+    q.order = (c: string, o: { ascending: boolean }) => {
+      order(c, o);
+      return q;
+    };
+    q.limit = async () => ({ data: [], error: null });
+    const admin = { from: () => q } as unknown as Parameters<typeof createSupabaseLeadSemRespostaDb>[0];
+    const db = createSupabaseLeadSemRespostaDb(admin, {
+      conexaoDoAviso: async () => null,
+      nomeDoAtendente: async () => null,
+    });
+    await db.conversasCandidatas(ORG);
+    expect(order).toHaveBeenCalledWith("last_inbound_at", { ascending: false });
   });
 });

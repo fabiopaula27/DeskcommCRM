@@ -263,13 +263,14 @@ export async function processarLeadSemResposta(
               channel_session_id: conversa.channel_session_id,
               inbound_message_id: maisNova?.id ?? aval.ancoraId,
             });
+            // Marca de SOLICITAÇÃO (garante pedido único); o envio é do turno.
             final.ia_respondeu_em = agora.toISOString();
             resultado.respostas++;
             await db.atividade(
               orgId,
               conversa.contact_id,
               conversa.id,
-              `IA respondeu enquanto aguardava ${nomeDoAtendente || "o responsável"}`,
+              `Resposta da IA solicitada enquanto aguardava ${nomeDoAtendente || "o responsável"}`,
               { conversation_id: conversa.id, lead_sem_resposta: "resposta_ia" },
             );
           } catch (err) {
@@ -444,7 +445,10 @@ export function createSupabaseLeadSemRespostaDb(
         .eq("is_group", false)
         .not("assigned_to_user_id", "is", null)
         .not("last_inbound_at", "is", null)
-        .order("last_inbound_at", { ascending: true })
+        // Mais recentes primeiro: a âncora (última entrada) não é coluna, então o
+        // PostgREST não consegue excluir as esperas já tratadas. Em ordem
+        // crescente, as antigas e já resolvidas ocupavam todo o limite.
+        .order("last_inbound_at", { ascending: false })
         .limit(SCAN_LIMIT);
       if (error) throw new Error(`conversations: ${error.message}`);
       type Contato = { is_blocked: boolean; name: string | null; display_name: string | null };
