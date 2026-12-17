@@ -5,12 +5,13 @@ import {
   AGENTE_DO_SISTEMA_HANDLER_KEY,
   DEBOUNCE_MS,
   agenteDoSistemaHandler,
+  criarPortasDoAgenteDoSistema,
   enfileirarTurnosDoAgenteDoSistema,
   type AgenteDoSistemaPortas,
 } from "@/workers/agente-do-sistema.handler";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
-const PIPE = "00000000-0000-4000-8000-0000000000p1".replace("p", "a");
+const PIPE = "00000000-0000-4000-8000-0000000000a1";
 const OUTRO = "00000000-0000-4000-8000-0000000000b2";
 
 function evento(): EventRow {
@@ -142,5 +143,15 @@ describe("agente do sistema — enfileira na mensagem recebida", () => {
     });
     await enfileirarTurnosDoAgenteDoSistema(evento(), p);
     expect(enfileirados.map((e) => e.agentId).sort()).toEqual(["ag-1", "ag-2"]);
+  });
+
+  it("erro na leitura dos agentes: lança (o dispatcher re-tenta), nunca devolve skipped", async () => {
+    const consulta: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "limit"]) consulta[m] = () => consulta;
+    consulta["maybeSingle"] = async () => ({ data: null, error: { message: "db fora" } });
+    consulta["then"] = (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: "db fora" } });
+    const admin = { from: () => consulta } as unknown as Parameters<typeof criarPortasDoAgenteDoSistema>[0];
+    const p = await criarPortasDoAgenteDoSistema(admin);
+    await expect(enfileirarTurnosDoAgenteDoSistema(evento(), p)).rejects.toThrow(/db fora/);
   });
 });

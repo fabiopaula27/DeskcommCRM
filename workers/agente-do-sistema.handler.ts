@@ -87,6 +87,11 @@ export async function enfileirarTurnosDoAgenteDoSistema(
   return enfileirados > 0 ? { enfileirados } : { enfileirados, motivo: "fora_do_escopo_ou_pendente" };
 }
 
+/** Erro de leitura LANÇA: devolver `skipped` perderia o turno; lançando, o dispatcher re-tenta. */
+function falhou(onde: string, error: { message?: string } | null): void {
+  if (error) throw new Error(`agente-do-sistema: leitura de ${onde} falhou: ${error.message ?? "erro"}`);
+}
+
 export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promise<AgenteDoSistemaPortas> {
   const [{ getRequestPool }, { enqueueJob }] = await Promise.all([
     import("@/lib/agent-engine/db/request-pool"),
@@ -94,38 +99,42 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
   ]);
   return {
     async mensagem(orgId, messageId) {
-      const { data } = await admin
+      const { data, error } = await admin
         .from("messages")
         .select("direction, conversation_id")
         .eq("organization_id", orgId)
         .eq("id", messageId)
         .maybeSingle();
+      falhou("messages", error);
       return (data as { direction: string; conversation_id: string | null } | null) ?? null;
     },
     async conversa(orgId, conversationId) {
-      const { data } = await admin
+      const { data, error } = await admin
         .from("conversations")
         .select("contact_id, is_group")
         .eq("organization_id", orgId)
         .eq("id", conversationId)
         .maybeSingle();
+      falhou("conversations", error);
       return (data as { contact_id: string | null; is_group: boolean | null } | null) ?? null;
     },
     async agentesLigados(orgId) {
-      const { data } = await admin
+      const { data, error } = await admin
         .from("system_agents")
         .select("id, pipeline_ids")
         .eq("organization_id", orgId)
         .eq("enabled", true);
+      falhou("system_agents", error);
       return (data ?? []) as { id: string; pipeline_ids: string[] | null }[];
     },
     async pipelineDoLeadAtivo(orgId, contactId) {
-      const { data: leads } = await admin
+      const { data: leads, error: erroLeads } = await admin
         .from("crm_leads")
         .select("id, organization_id, pipeline_id, status, last_activity_at, created_at")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId);
-      const { data: padrao } = await admin
+      falhou("crm_leads", erroLeads);
+      const { data: padrao, error: erroPadrao } = await admin
         .from("crm_pipelines")
         .select("id")
         .eq("organization_id", orgId)
@@ -133,6 +142,7 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
         .eq("is_archived", false)
         .limit(1)
         .maybeSingle();
+      falhou("crm_pipelines", erroPadrao);
       const lista = (leads ?? []) as LeadCandidate[];
       const alvo = resolveActiveLeadForContact(lista, {
         defaultPipelineId: (padrao as { id: string } | null)?.id ?? null,
@@ -141,6 +151,7 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
       return lista.find((l) => l.id === alvo.leadId)?.pipeline_id ?? null;
     },
     async temJobPendente(orgId, agentId, contactId) {
+      // Só `pending` bloqueia: um job `running` já leu o contexto, então a mensagem nova pede turno novo.
       const { rows } = await getRequestPool().query(
         `select 1 from job_queue
           where organization_id = $1 and kind = 'system_agent_turn' and status = 'pending'
