@@ -25,6 +25,10 @@ export type ResumoDaPlataforma = {
   motivos: { motivo: string; total: number }[];
 };
 
+export type TipoDeConversao = { evento: string; rotulo: string; total: number };
+
+export type ContextoDeRotulos = { etapas: Map<string, string>; regrasGoogle: Map<string, string> };
+
 export type DadosDoRastreador = {
   disponivel: true;
   leads: number;
@@ -33,6 +37,7 @@ export type DadosDoRastreador = {
   vendas: number;
   taxa: number;
   plataformas: Record<Plataforma, ResumoDaPlataforma>;
+  tipos: Record<Plataforma, TipoDeConversao[]>;
   por_dia: { dia: string; meta: number; google: number; sem: number }[];
 };
 
@@ -40,6 +45,29 @@ const EVENTO_EXTRA: Record<Plataforma, string> = {
   meta_ads: "PurchaseOutraOrigem",
   google_ads: "PurchaseSemCliqueGoogle",
 };
+
+const ROTULOS_FIXOS: Record<string, string> = {
+  Lead: "Lead",
+  LeadSubmitted: "Lead enviado",
+  QualifiedLead: "Lead qualificado",
+  Purchase: "Purchase (venda)",
+  PurchaseOutraOrigem: "Venda de outra origem",
+  PurchaseSemCliqueGoogle: "Venda sem clique (telefone)",
+};
+
+const PREFIXO_ETAPA = "MetaEtapa:";
+
+/** Rótulo legível de um evento enviado; nunca lança. */
+export function rotuloDoEvento(plataforma: Plataforma, evento: string, ctx: ContextoDeRotulos): string {
+  const fixo = Object.hasOwn(ROTULOS_FIXOS, evento) ? ROTULOS_FIXOS[evento] : undefined;
+  if (fixo) return fixo;
+  if (evento.startsWith(PREFIXO_ETAPA)) {
+    const nome = ctx.etapas.get(evento.slice(PREFIXO_ETAPA.length));
+    return nome ? `Etapa: ${nome}` : "Etapa removida";
+  }
+  if (plataforma === "google_ads") return ctx.regrasGoogle.get(evento) ?? evento;
+  return evento;
+}
 
 function ehPlataforma(v: string | null): v is Plataforma {
   return v === "meta_ads" || v === "google_ads";
@@ -71,6 +99,7 @@ export function resumirRastreador(
   },
   dias: string[],
   tz: string,
+  ctx: ContextoDeRotulos = { etapas: new Map(), regrasGoogle: new Map() },
 ): DadosDoRastreador {
   const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
   const plataformas: Record<Plataforma, ResumoDaPlataforma> = { meta_ads: vazio(), google_ads: vazio() };
@@ -95,10 +124,14 @@ export function resumirRastreador(
   for (const c of entrada.cliques) plataformas[c.plataforma].cliques++;
 
   const motivos: Record<Plataforma, Map<string, number>> = { meta_ads: new Map(), google_ads: new Map() };
+  const porTipo: Record<Plataforma, Map<string, number>> = { meta_ads: new Map(), google_ads: new Map() };
   for (const e of entrada.envios) {
     if (!ehPlataforma(e.platform)) continue;
     const p = plataformas[e.platform];
-    if (e.status === "sent") p.enviados++;
+    if (e.status === "sent") {
+      p.enviados++;
+      porTipo[e.platform].set(e.event_name, (porTipo[e.platform].get(e.event_name) ?? 0) + 1);
+    }
     else if (e.status === "error") p.recusados++;
     else p.pendentes++;
     if (e.event_name === EVENTO_EXTRA[e.platform]) p.extras++;
@@ -108,6 +141,12 @@ export function resumirRastreador(
     plataformas[k].motivos = [...motivos[k].entries()]
       .map(([motivo, total]) => ({ motivo, total }))
       .sort((a, b) => b.total - a.total || a.motivo.localeCompare(b.motivo));
+
+  const tipos: Record<Plataforma, TipoDeConversao[]> = { meta_ads: [], google_ads: [] };
+  for (const k of PLATAFORMAS)
+    tipos[k] = [...porTipo[k].entries()]
+      .map(([evento, total]) => ({ evento, rotulo: rotuloDoEvento(k, evento, ctx), total }))
+      .sort((a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo));
 
   const leads = entrada.contatos.length;
   const vendas = entrada.vendas.length;
@@ -119,6 +158,7 @@ export function resumirRastreador(
     vendas,
     taxa: leads > 0 ? vendas / leads : 0,
     plataformas,
+    tipos,
     por_dia: [...porDia.values()],
   };
 }

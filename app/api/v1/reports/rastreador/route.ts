@@ -15,6 +15,7 @@ import {
   type EnvioDoPeriodo,
   type VendaDoPeriodo,
 } from "@/lib/relatorios/rastreador";
+import { carregarRotulosDoRastreador } from "@/lib/relatorios/rastreador-rotulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { lerContexto } from "../_comum";
@@ -32,7 +33,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const de = ctx.from.toISOString();
   const ate = ctx.to.toISOString();
 
-  const [contatos, vendas, envios, cliquesGoogle, cliquesMeta] = await Promise.all([
+  const [rotulos, contatos, vendas, envios, cliquesGoogle, cliquesMeta] = await Promise.all([
+    carregarRotulosDoRastreador(admin, ctx.orgId),
     admin
       .from("contacts")
       .select("created_at, ad_platform:source_metadata->>ad_platform")
@@ -93,6 +95,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     },
     diasDoPeriodo(ctx.from, ctx.to, ctx.tz),
     ctx.tz,
+    rotulos,
   );
 
   return ok(dados, { requestId });

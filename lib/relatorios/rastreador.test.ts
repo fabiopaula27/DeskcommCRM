@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diasDoPeriodo, resumirRastreador } from "./rastreador";
+import { diasDoPeriodo, resumirRastreador, rotuloDoEvento } from "./rastreador";
 
 const TZ = "America/Sao_Paulo";
 const DIAS = ["2026-12-01", "2026-12-02"];
@@ -58,5 +58,64 @@ describe("resumirRastreador", () => {
       "2026-12-01",
       "2026-12-02",
     ]);
+  });
+});
+
+describe("rotuloDoEvento", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const ctx = {
+    etapas: new Map([[ID, "Orçamento"]]),
+    regrasGoogle: new Map([["QualificadoX", "Qualificado (Google)"]]),
+  };
+  it.each([
+    ["Lead", "Lead"],
+    ["LeadSubmitted", "Lead enviado"],
+    ["QualifiedLead", "Lead qualificado"],
+    ["Purchase", "Purchase (venda)"],
+    ["PurchaseOutraOrigem", "Venda de outra origem"],
+  ])("Meta %s", (e, r) => expect(rotuloDoEvento("meta_ads", e, ctx)).toBe(r));
+  it("Google sem clique", () =>
+    expect(rotuloDoEvento("google_ads", "PurchaseSemCliqueGoogle", ctx)).toBe("Venda sem clique (telefone)"));
+  it("etapa conhecida, desconhecida", () => {
+    expect(rotuloDoEvento("meta_ads", `MetaEtapa:${ID}`, ctx)).toBe("Etapa: Orçamento");
+    expect(rotuloDoEvento("meta_ads", "MetaEtapa:22222222-2222-4222-8222-222222222222", ctx)).toBe("Etapa removida");
+  });
+  it("Google com regra usa o label; sem regra, o nome cru", () => {
+    expect(rotuloDoEvento("google_ads", "QualificadoX", ctx)).toBe("Qualificado (Google)");
+    expect(rotuloDoEvento("google_ads", "Outro", ctx)).toBe("Outro");
+  });
+});
+
+describe("tipos de conversão enviados", () => {
+  it("conta só sent, ordena por total desc e rótulo, omite zero, separa plataformas", () => {
+    const e = (platform: string, status: string, event_name: string) => ({ platform, status, reason: null, event_name });
+    const r = resumirRastreador(
+      {
+        contatos: [],
+        vendas: [],
+        cliques: [],
+        envios: [
+          e("meta_ads", "sent", "Purchase"),
+          e("meta_ads", "sent", "Lead"),
+          e("meta_ads", "sent", "Lead"),
+          e("meta_ads", "sent", "LeadSubmitted"),
+          e("meta_ads", "error", "QualifiedLead"),
+          e("meta_ads", "skipped", "Purchase"),
+          e("google_ads", "sent", "Purchase"),
+        ],
+      },
+      DIAS,
+      TZ,
+    );
+    expect(r.tipos.meta_ads).toEqual([
+      { evento: "Lead", rotulo: "Lead", total: 2 },
+      { evento: "LeadSubmitted", rotulo: "Lead enviado", total: 1 },
+      { evento: "Purchase", rotulo: "Purchase (venda)", total: 1 },
+    ]);
+    expect(r.tipos.google_ads).toEqual([{ evento: "Purchase", rotulo: "Purchase (venda)", total: 1 }]);
+  });
+  it("sem envios: listas vazias", () => {
+    const r = resumirRastreador({ contatos: [], vendas: [], envios: [], cliques: [] }, DIAS, TZ);
+    expect(r.tipos).toEqual({ meta_ads: [], google_ads: [] });
   });
 });
