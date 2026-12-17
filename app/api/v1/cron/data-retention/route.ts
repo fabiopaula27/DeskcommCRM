@@ -65,6 +65,7 @@ import {
   RETENCAO_COPIAS_ENVIADAS_DIAS_PADRAO,
   RETENCAO_COPIAS_ENVIADAS_DIAS_PISO,
   RETENCAO_RITMO_DE_ENVIO_DIAS_PADRAO,
+  RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_PADRAO,
   RETENCAO_RITMO_DE_ENVIO_DIAS_PISO,
   RETENCAO_TELEMETRIA_DE_IA_DIAS_PADRAO,
   RETENCAO_TELEMETRIA_DE_IA_DIAS_PISO,
@@ -212,6 +213,11 @@ export interface ResultadoDaRetencao {
   lotes_tracos: number;
   tracos_tem_resto: boolean;
   retencao_traco_dias: number;
+  /** O histórico do agente do sistema vencido (migration 9127) — ações e motivo, sem texto de mensagem. */
+  runs_do_agente_do_sistema_apagadas: number;
+  lotes_runs_do_agente_do_sistema: number;
+  runs_do_agente_do_sistema_tem_resto: boolean;
+  retencao_runs_do_agente_do_sistema_dias: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -254,7 +260,8 @@ export interface PodaDb {
       | "fn_expurgar_ritmo_de_envio_vencido"
       | "fn_expurgar_copias_enviadas_vencidas"
       | "fn_expurgar_checkpoints_superados"
-      | "fn_expurgar_traco_do_turno_vencido",
+      | "fn_expurgar_traco_do_turno_vencido"
+      | "fn_expurgar_runs_do_agente_do_sistema",
     args: { p_retencao_dias: number; p_limite: number },
   ): Promise<{ data: number | null; error: { message: string } | null }>;
   /**
@@ -323,7 +330,8 @@ async function drenar(
     | "fn_expurgar_ritmo_de_envio_vencido"
     | "fn_expurgar_copias_enviadas_vencidas"
     | "fn_expurgar_checkpoints_superados"
-    | "fn_expurgar_traco_do_turno_vencido",
+    | "fn_expurgar_traco_do_turno_vencido"
+    | "fn_expurgar_runs_do_agente_do_sistema",
   dias: number,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
@@ -663,6 +671,10 @@ export async function podarHistorico(
   // da migration 9021. O piso de 100 continua no CORPO da função: trocar o knob
   // por "1" aqui não apaga investigação de turno com menos de 100 dias.
   const tracosDrenados = await executarDreno(falhas, "fn_expurgar_traco_do_turno_vencido", () => drenar(db, "fn_expurgar_traco_do_turno_vencido", telemetriaDeIa.dias), zerado);
+  // O histórico do agente do sistema (migration 9127): 90 dias, sem knob de
+  // ambiente — o prazo é a constante de `politica.ts` e o piso de 30 mora no
+  // CORPO da função. A linha guarda ações e motivo, nunca texto de mensagem.
+  const runsDoAgenteDrenadas = await executarDreno(falhas, "fn_expurgar_runs_do_agente_do_sistema", () => drenar(db, "fn_expurgar_runs_do_agente_do_sistema", RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_PADRAO), zerado);
   const ritmoDrenado = await executarDreno(falhas, "fn_expurgar_ritmo_de_envio_vencido", () => drenar(db, "fn_expurgar_ritmo_de_envio_vencido", ritmoDeEnvio.dias), zerado);
   const copiasDrenadas = await executarDreno(falhas, "fn_expurgar_copias_enviadas_vencidas", () => drenar(db, "fn_expurgar_copias_enviadas_vencidas", copiasEnviadas.dias), zerado);
   const checkpointsDrenados = await executarDreno(falhas, "fn_expurgar_checkpoints_superados", () => drenar(db, "fn_expurgar_checkpoints_superados", checkpoints.dias), zerado);
@@ -714,6 +726,10 @@ export async function podarHistorico(
     lotes_tracos: tracosDrenados.lotes,
     tracos_tem_resto: tracosDrenados.temResto,
     retencao_traco_dias: telemetriaDeIa.dias,
+    runs_do_agente_do_sistema_apagadas: runsDoAgenteDrenadas.apagadas,
+    lotes_runs_do_agente_do_sistema: runsDoAgenteDrenadas.lotes,
+    runs_do_agente_do_sistema_tem_resto: runsDoAgenteDrenadas.temResto,
+    retencao_runs_do_agente_do_sistema_dias: RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_PADRAO,
     ritmo_de_envio_apagado: ritmoDrenado.apagadas,
     lotes_ritmo_de_envio: ritmoDrenado.lotes,
     ritmo_de_envio_tem_resto: ritmoDrenado.temResto,
@@ -823,7 +839,10 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // A linha é metadado (nome de ferramenta, ids, erro truncado) — não é texto
     // de cliente —, mas é a trilha do que o agente FEZ: silêncio aqui seria
     // encolhimento de auditoria, não de telemetria.
-    resultado.tracos_apagados > 0
+    resultado.tracos_apagados > 0 ||
+    // O histórico do agente do sistema (9127), pela mesma razão: rodada que só
+    // apagou execuções vencidas apagaria linhas sem deixar registro.
+    resultado.runs_do_agente_do_sistema_apagadas > 0
   );
 }
 

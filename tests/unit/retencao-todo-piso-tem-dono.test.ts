@@ -74,6 +74,8 @@ const DONO_NO_SQL: Record<string, string> = {
   RITMO_DE_ENVIO: "fn_expurgar_ritmo_de_envio_vencido",
   COPIAS_ENVIADAS: "fn_expurgar_copias_enviadas_vencidas",
   CHECKPOINTS: "fn_expurgar_checkpoints_superados",
+  // migration 9127 — o histórico do agente do sistema, no MESMO commit da migration.
+  RUNS_DO_AGENTE_DO_SISTEMA: "fn_expurgar_runs_do_agente_do_sistema",
 };
 
 /**

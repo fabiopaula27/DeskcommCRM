@@ -104,6 +104,43 @@ revoke select on public.system_agents, public.system_agent_runs from anon;
 grant select on public.system_agents, public.system_agent_runs to authenticated;
 grant select, insert, update, delete on public.system_agents, public.system_agent_runs to service_role;
 
+-- O expurgo do histórico do agente do sistema (90 dias). Mesma forma da família
+-- da 0587/9021: `security definer` SEM seletor de linha (nenhum parâmetro de
+-- organização, agente, contato ou id — o único predicado é a idade), piso no
+-- CORPO, lote com teto de 10000, revogada de public/anon/authenticated. Os
+-- números 90 e 30 repetem RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_* de
+-- `lib/retencao/politica.ts` (medido em tests/unit).
+create index if not exists idx_system_agent_runs_expurgo_created_at
+  on public.system_agent_runs (created_at);
+
+create or replace function public.fn_expurgar_runs_do_agente_do_sistema(
+  p_retencao_dias int default null,
+  p_limite int default null
+) returns int
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_dias int := greatest(coalesce(p_retencao_dias, 90), 30);
+  v_limite int := least(greatest(coalesce(p_limite, 1000), 1), 10000);
+  v_corte timestamptz := now() - make_interval(days => v_dias);
+  v_apagadas int;
+begin
+  -- O corte fica no `where` ANTES do `limit` (a lição da 0167).
+  with vencidas as (
+    select r.id from public.system_agent_runs r
+     where r.created_at < v_corte
+     order by r.created_at limit v_limite
+  )
+  delete from public.system_agent_runs r using vencidas v where r.id = v.id;
+  get diagnostics v_apagadas = row_count;
+  return v_apagadas;
+end;
+$$;
+revoke execute on function public.fn_expurgar_runs_do_agente_do_sistema(int,int) from public, anon, authenticated;
+grant  execute on function public.fn_expurgar_runs_do_agente_do_sistema(int,int) to service_role;
+
 alter table public.job_queue drop constraint if exists job_queue_kind_check;
 alter table public.job_queue add constraint job_queue_kind_check
   check (kind in ('inbound_turn','followup_turn','watchdog','flywheel','case_reply_turn','operator_turn','transactional_delivery','approved_reply','system_agent_turn'));

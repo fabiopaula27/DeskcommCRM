@@ -353,6 +353,18 @@ export const RETENCAO_CHECKPOINTS_DIAS_PADRAO = 180;
 export const RETENCAO_CHECKPOINTS_DIAS_PISO = 30;
 
 /**
+ * 90 dias para o HISTÓRICO do agente do sistema (`system_agent_runs`, migration
+ * 9127): uma linha por turno, com ações, motivo e custo — nunca texto de
+ * mensagem. Sem knob de ambiente: a janela é a que a tela de histórico mostra.
+ *
+ * Quem aplica é `fn_expurgar_runs_do_agente_do_sistema`, com o piso no CORPO.
+ * Ela não tem seletor de organização nem de linha: o único predicado é a idade.
+ */
+export const RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_PADRAO = 90;
+/** Piso de 30 dias: o histórico do último mês é o que o operador audita. */
+export const RETENCAO_RUNS_DO_AGENTE_DO_SISTEMA_DIAS_PISO = 30;
+
+/**
  * Teto de 36500 dias (100 anos) para todo knob que passa por
  * `interpretarRetencao`. Os dois do arquivo de webhooks
  * (`WEBHOOK_LOG_*_RETENTION_DAYS`) NÃO passam por essa função, mas importam
