@@ -7,6 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { tokensDe } from "./ia";
 import { metaVsRealizadoPorDia } from "./metas";
+import type { DadosDoRastreador } from "./rastreador";
+import { carregarDadosDoRastreador } from "./rastreador-carga";
 import { preencherDias } from "./series";
 import { gastoEstimadoUsd } from "./templates";
 
@@ -39,6 +41,7 @@ export type DadosDoPdf = {
   metas: { alvo: number; realizado: number; produtos_itens: number; produtos_receita_cents: number; top_produtos: { nome: string; quantidade: number; receita_cents: number }[] } | null;
   templates: { enviados: number; respondidos: number; gasto_usd: number } | null;
   ia: { tokens: number; custo_cents: number; turnos: number } | null;
+  rastreador: DadosDoRastreador | null;
 };
 
 type Rpc = { data: unknown; error: unknown };
@@ -47,13 +50,19 @@ export async function coletarDadosDoPdf(
   supabase: SupabaseClient,
   args: { orgId: string; tz: string; from: Date; to: Date; de: string; ate: string },
   nomear: Nomeador,
+  /**
+   * Leitor do Rastreador. Padrão: o mesmo `supabase`, filtrado pela org. A rota do
+   * PDF passa um com service role, porque a tabela de regras do Google não tem policy.
+   */
+  rastrear: () => Promise<DadosDoRastreador | null> = () =>
+    carregarDadosDoRastreador(supabase, { orgId: args.orgId, from: args.from, to: args.to, tz: args.tz }),
 ): Promise<DadosDoPdf> {
   const base = { p_org: args.orgId, p_from: args.from.toISOString(), p_to: args.to.toISOString() };
   const comTz = { ...base, p_tz: args.tz };
   const chamar = (nome: string, a: Record<string, unknown>) =>
     (supabase.rpc(nome, a) as unknown as Promise<Rpc>).catch((e: unknown) => ({ data: null, error: e }));
 
-  const [at, ld, fu, me, pr, tp, ia] = await Promise.all([
+  const [at, ld, fu, me, pr, tp, ia, rastreador] = await Promise.all([
     chamar("fn_relatorio_atendimento", { ...comTz, p_user: null }),
     chamar("fn_relatorio_leads", { ...comTz, p_owner: null }),
     chamar("fn_relatorio_funil", { ...base, p_pipeline: null }),
@@ -67,6 +76,10 @@ export async function coletarDadosDoPdf(
       p_agent_id: null,
       p_purpose: null,
     }),
+    // Seção independente como as outras: falha vira null e o PDF a omite.
+    Promise.resolve()
+      .then(rastrear)
+      .catch(() => null),
   ]);
   const ok = (r: Rpc) => (r.error || !r.data ? null : (r.data as Record<string, any>)); // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -142,5 +155,6 @@ export async function coletarDadosDoPdf(
           turnos: I.totais?.turnos ?? 0,
         }
       : null,
+    rastreador,
   };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { coletarDadosDoPdf } from "./coletar";
-import { gerarPdfDoRelatorio } from "./pdf";
+import type { DadosDoRastreador } from "./rastreador";
+import { gerarPdfDoRelatorio, montarRelatorio, textoDoPeriodo } from "./pdf";
 
 const args = {
   orgId: "22222222-2222-4222-8222-222222222222",
@@ -32,11 +33,48 @@ describe("PDF do relatório", () => {
           conversas: 3, ativas: 1, pausadas: 0, primeira_resposta_s: 90, enviadas: 10, enviadas_ia: 4, recebidas: 6,
           por_dia: [{ dia: "2026-11-26", total: 3 }], canais: [], atendentes: [{ nome: "Ana", conversas: 3, mensagens: 6, vendas: 0 }],
         },
-        leads: null, funil: { funis: [] }, metas: null, templates: null, ia: { tokens: 0, custo_cents: 0, turnos: 0 },
+        leads: null, funil: { funis: [] }, metas: null, templates: null, ia: { tokens: 0, custo_cents: 0, turnos: 0 }, rastreador: null,
       },
       { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL" },
     );
     expect(buf.subarray(0, 4).toString()).toBe("%PDF");
     expect(buf.length).toBeGreaterThan(1000);
   }, 30_000);
+
+  const plat = { leads: 0, cliques: 0, vendas: 0, receita_cents: 0, enviados: 0, pendentes: 0, recusados: 0, extras: 0, motivos: [] };
+  const rastreador = (tipos: DadosDoRastreador["tipos"]): DadosDoRastreador => ({
+    disponivel: true, leads: 10, com_rastreio: 6, sem_rastreio: 4, vendas: 2, taxa: 0.2,
+    plataformas: { meta_ads: plat, google_ads: plat }, tipos, por_dia: [],
+  });
+  const base = {
+    periodo: { de: "2026-11-01", ate: "2026-11-30" },
+    atendimento: null, leads: null, funil: null, metas: null, templates: null, ia: null,
+  };
+  const op = { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL" };
+  const textos = (no: unknown): string[] => {
+    if (no === null || no === undefined || typeof no === "boolean") return [];
+    if (typeof no === "string" || typeof no === "number") return [String(no)];
+    if (Array.isArray(no)) return no.flatMap(textos);
+    const el = no as { type?: unknown; props?: { children?: unknown } };
+    if (typeof el.type === "function") return textos((el.type as (p: unknown) => unknown)(el.props));
+    return textos(el.props?.children);
+  };
+
+  it("com rastreador: PDF válido e seção presente com rótulo de 80 caracteres", async () => {
+    const longo = "Etapa: " + "x".repeat(73);
+    const d = { ...base, rastreador: rastreador({ meta_ads: [{ evento: "MetaEtapa:1", rotulo: longo, total: 3 }], google_ads: [] }) };
+    const buf = await gerarPdfDoRelatorio(d, op);
+    expect(buf.subarray(0, 4).toString()).toBe("%PDF");
+    const t = textos(montarRelatorio(d, op)).join("|");
+    expect(t).toContain("Rastreador");
+    expect(t).toContain(longo);
+    expect(t).toContain("Nenhum envio no período.");
+  }, 30_000);
+
+  it("rastreador null omite a seção; período aparece no topo", () => {
+    const t = textos(montarRelatorio({ ...base, rastreador: null }, op)).join("|");
+    expect(t).not.toContain("Rastreador");
+    expect(textoDoPeriodo(base.periodo)).toBe("01/11/2026 a 30/11/2026");
+    expect(t).toContain("01/11/2026 a 30/11/2026");
+  });
 });

@@ -11,6 +11,7 @@ import { coletarDadosDoPdf } from "@/lib/relatorios/coletar";
 import { dadosDaEmpresa, nomeadorPeloAuth } from "@/lib/relatorios/envio-real";
 import { diaNoFuso } from "@/lib/relatorios/periodo";
 import { gerarPdfDoRelatorio } from "@/lib/relatorios/pdf";
+import { carregarDadosDoRastreador } from "@/lib/relatorios/rastreador-carga";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { lerContexto } from "../_comum";
@@ -33,6 +34,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       ctx.supabase,
       { orgId: ctx.orgId, tz: ctx.tz, from: ctx.from, to: ctx.to, de, ate },
       nomeadorPeloAuth(admin),
+      () => carregarDadosDoRastreador(admin, { orgId: ctx.orgId, from: ctx.from, to: ctx.to, tz: ctx.tz }),
     );
     const pdf = await gerarPdfDoRelatorio(dados, { empresa: e.empresa, sistema: e.sistema, moeda: e.moeda });
     return new Response(new Uint8Array(pdf), {
