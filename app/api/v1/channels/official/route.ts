@@ -167,6 +167,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   return ok({
     /** Só com App ID E config_id a janela da Meta abre; sem um deles a tela avisa. */
     cadastroIncorporado: appId && configId ? { appId, configId, graphVersion: graphVersion() } : null,
+    /** Porta para cadastrar App ID/config_id — só para quem abre a tela da instalação. */
+    adminMetaEm: authz.user.is_platform_admin && !authz.user.support ? "/admin/meta" : null,
     /** Desfecho do `/register` do número (Embedded Signup). O PIN nunca volta aqui. */
     registro: registroGravado
       ? {

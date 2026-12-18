@@ -43,6 +43,59 @@ export interface OfficialChannelState {
     erro: string | null;
     em: string | null;
   } | null;
+  /** App ID + config_id da instalação; nulo = a janela da Meta não pode abrir. */
+  cadastroIncorporado?: { appId: string; configId: string; graphVersion: string } | null;
+  /** Onde cadastrar o App da Meta — só vem para quem administra a instalação. */
+  adminMetaEm?: string | null;
+  /** Desfecho do `/register` do número (Embedded Signup). O PIN nunca vem aqui. */
+  registro?: { modo: string | null; erro: string | null; em: string | null; temPin: boolean } | null;
+}
+
+export interface EmbeddedSignupInput {
+  code: string;
+  phone_number_id: string;
+  waba_id: string;
+  modo: "novo" | "coexistencia";
+}
+
+export function useEmbeddedSignup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: EmbeddedSignupInput) =>
+      apiClient.post<{ data: { connected: boolean; displayName: string; phoneNumber: string | null } }>(
+        "/api/v1/channels/official/embedded-signup",
+        input,
+      ),
+    onError: showApiError,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["official-channel"] });
+    },
+  });
+}
+
+/** "Tentar de novo" o `/register` com o PIN guardado. 200 mesmo quando a Meta recusa. */
+export function useRegistrarNumeroOficial() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      apiClient.post<{ data: { registrado: boolean; erro: string | null; naoSalvo?: boolean } }>(
+        "/api/v1/channels/official/register",
+        {},
+      ),
+    onError: showApiError,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["official-channel"] });
+    },
+  });
+}
+
+/** Revela o PIN de duas etapas guardado — sob clique, nunca no GET. */
+export function useVerPinOficial() {
+  return useMutation({
+    mutationFn: async () =>
+      apiClient.post<{ data: { pin: string } }>("/api/v1/channels/official/pin", {}),
+    onError: showApiError,
+  });
 }
 
 export interface ConnectInput {

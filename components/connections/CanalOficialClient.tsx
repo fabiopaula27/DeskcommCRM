@@ -6,17 +6,17 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  useConnectOfficialChannel,
   useOfficialChannel,
+  useRegistrarNumeroOficial,
   useRegistrarWebhookOficial,
+  useVerPinOficial,
 } from "@/hooks/channels/useOfficialChannel";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { ParaIntegrar } from "./ParaIntegrar";
+import { BotaoConectarComMeta } from "./meta/BotaoConectarComMeta";
 
 /** Campo somente-leitura com botão de copiar — o que o operador cola na Meta. */
 function ParaColar({
@@ -65,20 +65,13 @@ function ParaColar({
 export function CanalOficialClient() {
   const t = useT();
   const { data, isPending } = useOfficialChannel();
-  const conectar = useConnectOfficialChannel();
   const registrarWebhook = useRegistrarWebhookOficial();
-  const [form, setForm] = useState({ phone_number_id: "", waba_id: "", token: "" });
+  const registrarNumero = useRegistrarNumeroOficial();
+  const verPin = useVerPinOficial();
+  // O PIN só vive na memória da tela, depois de um clique — nunca vem no GET.
+  const [pin, setPin] = useState<string | null>(null);
 
   const estado = data?.data;
-
-  async function enviar(e: React.FormEvent) {
-    e.preventDefault();
-    const r = await conectar.mutateAsync(form);
-    toast.success(`${t("Conectado:")} ${r.data.displayName} ${r.data.phoneNumber ?? ""}`.trim());
-    // O token some do formulário assim que grava — deixá-lo na tela seria mantê-lo
-    // em memória do navegador sem motivo, e ele não volta em nenhum GET.
-    setForm((f) => ({ ...f, token: "" }));
-  }
 
   if (isPending) return <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>;
 
@@ -236,58 +229,83 @@ export function CanalOficialClient() {
         />
       ) : null}
 
+      {estado?.connected && estado.registro && estado.registro.modo === "novo" && estado.registro.erro ? (
+        <Card className="flex flex-col gap-2 p-4" data-testid="registro-do-numero">
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+            <Badge
+              variant="outline"
+              className="border-amber-500/60 font-normal text-amber-700 dark:text-amber-400"
+            >
+              {t("Número ainda não registrado")}
+            </Badge>
+            <span className="text-sm">{estado.registro.erro}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => registrarNumero.mutate()}
+              disabled={registrarNumero.isPending}
+            >
+              {registrarNumero.isPending ? t("Tentando…") : t("Tentar de novo")}
+            </Button>
+            {estado.registro.temPin ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => verPin.mutate(undefined, { onSuccess: (r) => setPin(r.data.pin) })}
+                disabled={verPin.isPending}
+              >
+                {t("Ver PIN")}
+              </Button>
+            ) : null}
+          </div>
+          {pin ? (
+            <p className="text-sm">
+              {t("PIN de confirmação em duas etapas:")}{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{pin}</code>
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
+
       <Card className="p-4">
         <h2 className="font-medium">
-          {estado?.connected ? t("Trocar credencial") : t("Conectar canal oficial")}
+          {estado?.connected ? t("Reconectar com a Meta") : t("Conectar canal oficial")}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("Os três valores vêm do seu app na Meta (")}
-          <strong>WhatsApp → {t("Configuração da API")}</strong>
-          {t("). A credencial é")} <strong>{t("validada com a Meta antes de ser gravada")}</strong>
-          {t(" — se o número não responder, nada é salvo.")}
+          {t(
+            "A janela oficial da Meta abre para você entrar na sua conta, escolher a conta do WhatsApp Business e o número — novo ou o que já usa no app WhatsApp Business. Nenhum token é digitado aqui.",
+          )}
         </p>
-
-        <form onSubmit={enviar} className="mt-4 flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="pnid">{t("ID do número de telefone")}</Label>
-            <Input
-              id="pnid"
-              value={form.phone_number_id}
-              onChange={(e) => setForm((f) => ({ ...f, phone_number_id: e.target.value }))}
-              placeholder="1103328999528818"
-              required
+        <div className="mt-4">
+          {estado?.cadastroIncorporado ? (
+            <BotaoConectarComMeta
+              appId={estado.cadastroIncorporado.appId}
+              configId={estado.cadastroIncorporado.configId}
+              graphVersion={estado.cadastroIncorporado.graphVersion}
+              onConectado={() => setPin(null)}
             />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="waba">{t("ID da conta do WhatsApp Business")}</Label>
-            <Input
-              id="waba"
-              value={form.waba_id}
-              onChange={(e) => setForm((f) => ({ ...f, waba_id: e.target.value }))}
-              placeholder="2434045433735175"
-              required
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="tok">{t("Token de acesso")}</Label>
-            <Input
-              id="tok"
-              type="password"
-              value={form.token}
-              onChange={(e) => setForm((f) => ({ ...f, token: e.target.value }))}
-              placeholder={
-                estado?.hasToken ? t("•••• (já guardado — preencha para trocar)") : "EAAG…"
-              }
-              required
-            />
-            <span className="text-xs text-muted-foreground">
-              {t("Guardado cifrado. Não é exibido de volta em nenhum momento.")}
-            </span>
-          </div>
-          <Button type="submit" disabled={conectar.isPending} data-testid="btn-conectar">
-            {conectar.isPending ? t("Validando com a Meta…") : t("Validar e conectar")}
-          </Button>
-        </form>
+          ) : (
+            <div className="flex flex-col items-start gap-1" data-testid="meta-nao-configurada">
+              <span className="text-sm text-destructive">
+                {t("O administrador da instalação ainda não configurou a conexão com a Meta.")}
+              </span>
+              {estado?.adminMetaEm ? (
+                <Link
+                  href={estado.adminMetaEm}
+                  className="text-sm font-medium underline underline-offset-2"
+                >
+                  {t("Cadastrar App ID e config_id em Admin › API Oficial (Meta)")}
+                </Link>
+              ) : (
+                <span className="text-sm text-muted-foreground">
+                  {t("Peça ao administrador da instalação para cadastrar o App da Meta.")}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </Card>
     </div>
   );
