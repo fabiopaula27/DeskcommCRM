@@ -644,6 +644,13 @@ const schema = z.object({
    */
   META_GRAPH_BASE_URL: z.string().optional().default(""),
   META_ADS_GRAPH_BASE_URL: z.string().optional().default(""),
+  /**
+   * Janela oficial da Meta (Embedded Signup): App ID e config_id. Piso do `.env`;
+   * o banco (Admin › API Oficial) vence. Vazio = ausente. Ver
+   * `lib/channels/meta/cadastro-incorporado.ts`.
+   */
+  META_APP_ID: z.string().optional().default(""),
+  META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional().default(""),
 
   // Marca da instalação (white-label) — ver lib/branding.ts.
   // Sem prefixo NEXT_PUBLIC_ de propósito: essas seriam queimadas no bundle

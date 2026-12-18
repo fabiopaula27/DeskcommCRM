@@ -78,6 +78,12 @@ const entradaSchema = z.object({
    * folga para quem colou de um gerenciador de segredos sem espaços sobrando.
    */
   app_secret: z.string().trim().min(16).max(300).optional(),
+  /**
+   * Janela oficial da Meta (Embedded Signup). IDs numéricos PÚBLICOS (vão ao
+   * browser), gravados em claro. Vazio = manter o que está gravado.
+   */
+  app_id: z.union([z.literal(""), z.string().trim().regex(/^\d{5,25}$/)]).optional(),
+  embedded_signup_config_id: z.union([z.literal(""), z.string().trim().regex(/^\d{5,25}$/)]).optional(),
 });
 
 export type MetaAppInput = z.infer<typeof entradaSchema>;
@@ -214,9 +220,14 @@ export async function updateMetaApp(input: MetaAppInput): Promise<UpdateMetaAppR
   const { temSegredo, temToken: jaTemToken } = gravado;
   const segredoNovo = parsed.data.app_secret;
 
-  if (!segredoNovo && !temSegredo) return SEM_SEGREDO;
+  const appId = parsed.data.app_id?.trim() || undefined;
+  const configId = parsed.data.embedded_signup_config_id?.trim() || undefined;
+  const temConfig = Boolean(appId || configId);
 
-  if (!segredoNovo && jaTemToken) {
+  // Config da janela é independente do par segredo/token: salvá-la não exige a chave.
+  if (!segredoNovo && !temSegredo && !temConfig) return SEM_SEGREDO;
+
+  if (!segredoNovo && jaTemToken && !temConfig) {
     // Nada a fazer, e dizer isso é melhor que gravar uma trilha de "atualizou"
     // que não atualizou nada.
     return { ok: false, error: "nada_para_salvar" };
@@ -238,8 +249,18 @@ export async function updateMetaApp(input: MetaAppInput): Promise<UpdateMetaAppR
     campos.push("app_secret_encrypted");
   }
 
+  if (appId) {
+    valores.app_id = appId;
+    campos.push("app_id");
+  }
+  if (configId) {
+    valores.embedded_signup_config_id = configId;
+    campos.push("embedded_signup_config_id");
+  }
+
   let verifyToken: string | undefined;
-  if (!jaTemToken) {
+  // Sem chave (gravada ou chegando agora) não se gera token: não valeria.
+  if (!jaTemToken && (segredoNovo || temSegredo)) {
     verifyToken = gerarVerifyToken();
     const cifrado = await encryptWebhookSecret(createAdminClient(), verifyToken);
     if (!cifrado) {

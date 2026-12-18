@@ -196,3 +196,47 @@ describe("a leitura do que está gravado falhou", () => {
     expect(gravacoes).toEqual([]);
   });
 });
+
+describe("updateMetaApp — config da janela da Meta (app_id / config_id)", () => {
+  it("com o app já configurado, salva só a config, em claro, sem pedir a chave nem regravar token", async () => {
+    linha = { app_secret_encrypted: "cifra(antiga)", verify_token_encrypted: "cifra(token-antigo)" };
+    const { updateMetaApp } = await acoes();
+
+    const r = await updateMetaApp({ app_id: "1234567890", embedded_signup_config_id: "9876543210" });
+
+    expect(r).toEqual({ ok: true });
+    expect(gravacoes).toHaveLength(1);
+    expect(gravacoes[0]).toMatchObject({ app_id: "1234567890", embedded_signup_config_id: "9876543210" });
+    expect(gravacoes[0]).not.toHaveProperty("app_secret_encrypted");
+    expect(gravacoes[0]).not.toHaveProperty("verify_token_encrypted");
+  });
+
+  it("instalação vazia: salvar só a config funciona e NÃO gera token", async () => {
+    const { updateMetaApp } = await acoes();
+
+    const r = await updateMetaApp({ app_id: "1234567890" });
+
+    expect(r).toEqual({ ok: true });
+    expect(gravacoes[0]).toMatchObject({ app_id: "1234567890" });
+    expect(gravacoes[0]).not.toHaveProperty("verify_token_encrypted");
+  });
+
+  it("vazio significa manter: string vazia não entra na gravação", async () => {
+    linha = { app_secret_encrypted: "cifra(antiga)", verify_token_encrypted: "cifra(token-antigo)" };
+    const { updateMetaApp } = await acoes();
+
+    expect(await updateMetaApp({ app_id: "", embedded_signup_config_id: "" })).toEqual({
+      ok: false,
+      error: "nada_para_salvar",
+    });
+    expect(gravacoes).toEqual([]);
+  });
+
+  it("recusa formato inválido", async () => {
+    const { updateMetaApp } = await acoes();
+
+    expect(await updateMetaApp({ app_id: "abc" })).toMatchObject({ ok: false, error: "invalid_input" });
+    expect(await updateMetaApp({ embedded_signup_config_id: "12" })).toMatchObject({ ok: false, error: "invalid_input" });
+    expect(gravacoes).toEqual([]);
+  });
+});

@@ -41,6 +41,13 @@ interface Props {
   /** O par está no `.env` desta instalação (o piso de rollback). */
   readonly temNoAmbiente: boolean;
   readonly leituraFalhou: boolean;
+  /** App ID / config_id gravados — públicos, então voltam à tela. */
+  readonly appIdSalvo?: string;
+  readonly configIdSalvo?: string;
+  /** App ID e config_id estão no `.env` (piso). */
+  readonly cadastroNoAmbiente?: boolean;
+  /** `NEXT_PUBLIC_APP_URL`, para dizer qual domínio liberar na Meta. */
+  readonly urlDoApp?: string;
 }
 
 /** O piso do schema da action. Abaixo disso o Zod recusa e a tela culparia o dono. */
@@ -53,6 +60,10 @@ export function FormularioDaMeta({
   atualizadoEm,
   temNoAmbiente,
   leituraFalhou,
+  appIdSalvo = "",
+  configIdSalvo = "",
+  cadastroNoAmbiente = false,
+  urlDoApp = "",
 }: Props) {
   const t = useT();
   const router = useRouter();
@@ -65,6 +76,15 @@ export function FormularioDaMeta({
   const [tokenNovo, setTokenNovo] = useState<string | null>(null);
   const [confirmandoTroca, setConfirmandoTroca] = useState(false);
   const [ocupado, iniciar] = useTransition();
+
+  const [appId, setAppId] = useState(appIdSalvo);
+  const [configId, setConfigId] = useState(configIdSalvo);
+  const formatoOk = (v: string) => v.trim() === "" || /^\d{5,25}$/.test(v.trim());
+  const podeSalvarCadastro =
+    formatoOk(appId) &&
+    formatoOk(configId) &&
+    (appId.trim() !== appIdSalvo || configId.trim() !== configIdSalvo) &&
+    (appId.trim() !== "" || configId.trim() !== "");
 
   const podeSalvar = chave.trim().length >= TAMANHO_MINIMO_DA_CHAVE;
 
@@ -101,6 +121,13 @@ export function FormularioDaMeta({
       const r = await updateMetaApp({ app_secret: chave.trim() });
       if (r.ok) setChave("");
       aoGravar(r, t("Chave secreta salva."));
+    });
+  }
+
+  function salvarCadastro() {
+    iniciar(async () => {
+      const r = await updateMetaApp({ app_id: appId.trim(), embedded_signup_config_id: configId.trim() });
+      aoGravar(r, t("Configuração da janela da Meta salva."));
     });
   }
 
@@ -245,6 +272,68 @@ export function FormularioDaMeta({
             </Button>
           </div>
         ) : null}
+      </Card>
+
+      <Card className="flex flex-col gap-4 p-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">{t("Conexão pela janela da Meta")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t("Com estes dois números, o botão “Conectar com a Meta” em Conexões abre a janela oficial para cada empresa conectar o próprio número (novo ou já usado no celular, com coexistência).")}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="meta-app-id">{t("App ID")}</Label>
+          <Input
+            id="meta-app-id"
+            data-testid="meta-app-id"
+            inputMode="numeric"
+            autoComplete="off"
+            value={appId}
+            onChange={(e) => setAppId(e.target.value)}
+            placeholder={t("Só números")}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("Fica no topo do painel do aplicativo, em developers.facebook.com.")}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="meta-config-id">{t("Configuration ID (config_id)")}</Label>
+          <Input
+            id="meta-config-id"
+            data-testid="meta-config-id"
+            inputMode="numeric"
+            autoComplete="off"
+            value={configId}
+            onChange={(e) => setConfigId(e.target.value)}
+            placeholder={t("Só números")}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("Em WhatsApp › Configurador de cadastro incorporado, crie uma configuração com a coexistência habilitada e copie o ID dela.")}
+          </p>
+        </div>
+
+        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+          {t("Libere o domínio")} <strong className="font-semibold text-foreground">{urlDoApp || t("(o endereço deste sistema)")}</strong>{" "}
+          {t("em Login do Facebook para Empresas › Configurações, senão a janela não abre.")}
+        </p>
+
+        {cadastroNoAmbiente ? (
+          <p data-testid="meta-cadastro-no-ambiente" className="text-xs text-muted-foreground">
+            {t("O arquivo de configuração do servidor também tem estes valores. O que você salvar aqui passa a valer no lugar deles.")}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end">
+          <Button
+            data-testid="meta-salvar-cadastro"
+            disabled={!podeSalvarCadastro || ocupado}
+            onClick={salvarCadastro}
+          >
+            {ocupado ? t("Salvando…") : t("Salvar")}
+          </Button>
+        </div>
       </Card>
 
       <AlertDialog open={confirmandoTroca} onOpenChange={setConfirmandoTroca}>

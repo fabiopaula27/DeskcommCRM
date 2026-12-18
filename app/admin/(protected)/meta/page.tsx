@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
 import { appDaMetaDoAmbiente } from "@/lib/channels/meta/app";
+import { cadastroIncorporadoDoAmbiente } from "@/lib/channels/meta/cadastro-incorporado";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -49,7 +50,7 @@ export default async function Page() {
   // anon/authenticated): o admin client é o único caminho.
   const { data, error } = await createAdminClient()
     .from("platform_meta_app")
-    .select("app_secret_encrypted, verify_token_encrypted, verify_token_created_at, updated_at")
+    .select("app_secret_encrypted, verify_token_encrypted, verify_token_created_at, updated_at, app_id, embedded_signup_config_id")
     .eq("id", 1)
     .maybeSingle();
 
@@ -59,6 +60,8 @@ export default async function Page() {
         verify_token_encrypted: string | null;
         verify_token_created_at: string | null;
         updated_at: string | null;
+        app_id?: string | null;
+        embedded_signup_config_id?: string | null;
       }
     | null;
 
@@ -66,6 +69,7 @@ export default async function Page() {
   // existe é o que torna a precedência visível: sem isto, quem tem o par no
   // arquivo abre a tela vazia e conclui que o canal oficial não recebe nada.
   const doAmbiente = appDaMetaDoAmbiente();
+  const cadastroDoAmbiente = cadastroIncorporadoDoAmbiente();
 
   return (
     <FormularioDaMeta
@@ -74,6 +78,11 @@ export default async function Page() {
       tokenGeradoEm={formatar(linha?.verify_token_created_at ?? null, usuario.idioma)}
       atualizadoEm={formatar(linha?.updated_at ?? null, usuario.idioma)}
       temNoAmbiente={Boolean(doAmbiente.appSecret && doAmbiente.verifyToken)}
+      // App ID e config_id são públicos (vão ao browser no FB.login): podem descer.
+      appIdSalvo={linha?.app_id ?? ""}
+      configIdSalvo={linha?.embedded_signup_config_id ?? ""}
+      cadastroNoAmbiente={Boolean(cadastroDoAmbiente.appId && cadastroDoAmbiente.configId)}
+      urlDoApp={process.env.NEXT_PUBLIC_APP_URL ?? ""}
       // Leitura que falhou não pode virar "nunca configurado": essa frase
       // levaria o dono a gerar um token por cima do que já está colado na Meta.
       leituraFalhou={Boolean(error)}
