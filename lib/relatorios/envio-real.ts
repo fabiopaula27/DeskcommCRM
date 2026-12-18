@@ -75,7 +75,7 @@ export function depsReais(
         { orgId: args.orgId, tz: args.tz, from: new Date(periodo.from), to: new Date(periodo.to), de: periodo.de, ate: periodo.ate },
         nomeadorPeloAuth(admin),
       );
-      return gerarPdfDoRelatorio(dados, { empresa: args.empresa, sistema: args.sistema, moeda: args.moeda });
+      return gerarPdfDoRelatorio(dados, { empresa: args.empresa, sistema: args.sistema, moeda: args.moeda, logo: null, geradoEm: new Date(), tz: args.tz });
     },
 
     async enviarEmail(e) {

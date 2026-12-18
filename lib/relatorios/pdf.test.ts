@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { coletarDadosDoPdf } from "./coletar";
+import { coletarDadosDoPdf, type DadosDoPdf } from "./coletar";
 import type { DadosDoRastreador } from "./rastreador";
-import { gerarPdfDoRelatorio, montarRelatorio, textoDoPeriodo } from "./pdf";
+import { gerarPdfDoRelatorio, montarRelatorio, textoDoPeriodo, variacao } from "./pdf";
 
 const args = {
   orgId: "22222222-2222-4222-8222-222222222222",
@@ -37,7 +37,7 @@ describe("PDF do relatório", () => {
         resumo: { conversas: { atual: 3, anterior: 2 }, leads: { atual: 0, anterior: 0 }, vendas: { atual: 0, anterior: 0 }, receita_cents: { atual: 0, anterior: 0 } },
         leads: null, funil: { funis: [] }, metas: null, templates: null, ia: { tokens: 0, custo_cents: 0, turnos: 0 }, rastreador: null,
       },
-      { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL" },
+      { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL", logo: null, geradoEm: new Date(), tz: "America/Sao_Paulo" },
     );
     expect(buf.subarray(0, 4).toString()).toBe("%PDF");
     expect(buf.length).toBeGreaterThan(1000);
@@ -50,9 +50,11 @@ describe("PDF do relatório", () => {
   });
   const base = {
     periodo: { de: "2026-11-01", ate: "2026-11-30" },
+    abas: ["atendimento", "templates", "leads", "metas", "funil", "rastreador", "ia"] as DadosDoPdf["abas"],
+    resumo: { conversas: { atual: 1, anterior: 1 }, leads: { atual: 1, anterior: 1 }, vendas: { atual: 1, anterior: 1 }, receita_cents: { atual: 1, anterior: 1 } },
     atendimento: null, leads: null, funil: null, metas: null, templates: null, ia: null,
   };
-  const op = { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL" };
+  const op = { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL", logo: null, geradoEm: new Date("2026-12-18T13:05:00Z"), tz: "America/Sao_Paulo" };
   const textos = (no: unknown): string[] => {
     if (no === null || no === undefined || typeof no === "boolean") return [];
     if (typeof no === "string" || typeof no === "number") return [String(no)];
@@ -74,7 +76,7 @@ describe("PDF do relatório", () => {
   }, 30_000);
 
   it("rastreador null omite a seção; período aparece no topo", () => {
-    const t = textos(montarRelatorio({ ...base, rastreador: null }, op)).join("|");
+    const t = textos(montarRelatorio({ ...base, abas: ["ia"], rastreador: null }, op)).join("|");
     expect(t).not.toContain("Rastreador");
     expect(textoDoPeriodo(base.periodo)).toBe("01/11/2026 a 30/11/2026");
     expect(t).toContain("01/11/2026 a 30/11/2026");
@@ -86,4 +88,51 @@ describe("PDF do relatório", () => {
     expect(t.join("|")).not.toMatch(/[~≈]/);
     expect(t.some((x) => /^US\$\s42,50$/.test(x))).toBe(true);
   });
+
+  const dias = Array.from({ length: 17 }, (_, i) => ({ dia: `2026-11-${String(i + 1).padStart(2, "0")}`, total: (i * 7) % 11 }));
+  const cheio: DadosDoPdf = {
+    ...base,
+    atendimento: {
+      conversas: 40, ativas: 5, pausadas: 1, primeira_resposta_s: 300, enviadas: 200, enviadas_ia: 120, recebidas: 180,
+      por_dia: dias, canais: [{ rotulo: "WhatsApp", total: 30 }, { rotulo: "Instagram", total: 10 }],
+      atendentes: [{ nome: "Ana", conversas: 20, mensagens: 90, vendas: 3 }],
+    },
+    leads: { leads: 50, convertidos: 8, vendas: 9, receita_cents: 1234500, por_dia: dias, origens: [{ rotulo: "Meta", total: 30 }], vendedores: [{ nome: "Bia", leads: 50, vendas: 9, receita_cents: 1234500 }] },
+    funil: { funis: [{ nome: "Vendas", leads: 30, valor_cents: 500000 }] },
+    metas: { alvo: 20, realizado: 9, produtos_itens: 12, produtos_receita_cents: 300000, top_produtos: [{ nome: "Kit", quantidade: 12, receita_cents: 300000 }] },
+    templates: { enviados: 100, respondidos: 30, gasto_usd: 5 },
+    ia: { tokens: 10000, custo_cents: 250, turnos: 80 },
+    rastreador: rastreador({ meta_ads: [], google_ads: [] }),
+    resumo: { conversas: { atual: 112, anterior: 100 }, leads: { atual: 95, anterior: 100 }, vendas: { atual: 5, anterior: 0 }, receita_cents: { atual: null, anterior: 3 } },
+  };
+
+  it("variacao devolve as frases do resumo", () => {
+    expect(variacao(112, 100)).toBe("▲ 12% vs período anterior");
+    expect(variacao(95, 100)).toBe("▼ 5% vs período anterior");
+    expect(variacao(5, 5)).toBe("igual ao período anterior");
+    expect(variacao(5, 0)).toBe("sem base");
+    expect(variacao(null, 3)).toBe("indisponível");
+  });
+
+  it("gerencial: só abas pedidas, cabeçalho e Gerado em", () => {
+    const t = textos(montarRelatorio({ ...cheio, abas: ["ia"], atendimento: null }, op)).join("|");
+    expect(t).toContain("Relatório Gerencial · Empresa Teste");
+    expect(t).toContain("Consumo de IA");
+    expect(t).not.toContain("Funil");
+    expect(t).toMatch(/Gerado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}/);
+    expect(t).toContain("Gerado em 18/12/2026 às 10:05");
+    expect(t).toContain("indisponível");
+  });
+
+  it("seção pedida que falhou e seção vazia", () => {
+    expect(textos(montarRelatorio({ ...cheio, abas: ["funil"], funil: null }, op)).join("|")).toContain("Não foi possível carregar esta seção");
+    expect(textos(montarRelatorio({ ...cheio, abas: ["funil"], funil: { funis: [] } }, op)).join("|")).toContain("Nenhum dado no período");
+  });
+
+  it("PDF válido com logo inválida e todos os gráficos", async () => {
+    const buf = await gerarPdfDoRelatorio(cheio, { ...op, logo: "data:image/png;base64,AAAA" });
+    expect(buf.subarray(0, 4).toString()).toBe("%PDF");
+    const t = textos(montarRelatorio(cheio, { ...op, logo: "data:image/png;base64,AAAA" })).join("|");
+    expect(t).toContain("SOLUTCRM");
+  }, 30_000);
 });

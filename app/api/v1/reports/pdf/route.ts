@@ -37,7 +37,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       nomeadorPeloAuth(admin),
       () => carregarDadosDoRastreador(admin, { orgId: ctx.orgId, from: ctx.from, to: ctx.to, tz: ctx.tz }),
     );
-    const pdf = await gerarPdfDoRelatorio(dados, { empresa: e.empresa, sistema: e.sistema, moeda: e.moeda });
+    const pdf = await gerarPdfDoRelatorio(dados, { empresa: e.empresa, sistema: e.sistema, moeda: e.moeda, logo: null, geradoEm: new Date(), tz: ctx.tz });
     return new Response(new Uint8Array(pdf), {
       status: 200,
       headers: {
