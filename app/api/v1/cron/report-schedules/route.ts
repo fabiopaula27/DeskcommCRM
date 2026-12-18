@@ -28,7 +28,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("report_schedules")
-    .select("organization_id, ativo, frequencia, horario, emails, telefones, channel_session_id, ultimo_periodo, tentativas_do_periodo, telefones_pendentes")
+    .select("organization_id, ativo, frequencia, horario, emails, telefones, channel_session_id, ultimo_periodo, tentativas_do_periodo, telefones_pendentes, abas")
     .eq("ativo", true)
     .order("updated_at", { ascending: true })
     .limit(TETO);
@@ -84,6 +84,9 @@ async function handle(req: NextRequest): Promise<Response> {
         moeda: e.moeda,
         sistema: e.sistema,
         channelSessionId: linha.channel_session_id,
+        // null (agendamento antigo) = todas as abas.
+        abas: linha.abas ?? null,
+        marca: e.marca,
       });
       return enviarRelatorio(deps, { emails: linha.emails, telefones: linha.telefones, periodo, empresa: e.empresa, marca: e.marca });
     },

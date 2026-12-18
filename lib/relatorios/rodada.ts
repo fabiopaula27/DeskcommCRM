@@ -4,6 +4,7 @@
  * grava o desfecho. Uma empresa com defeito não derruba as outras.
  */
 import { envioDevido, periodoDoEnvio, TENTATIVAS_POR_PERIODO, type Frequencia, type PeriodoDoEnvio } from "./agendamento";
+import type { AbaDoPdf } from "./abas";
 
 export type LinhaDoAgendamento = {
   organization_id: string;
@@ -16,6 +17,8 @@ export type LinhaDoAgendamento = {
   ultimo_periodo: string | null;
   tentativas_do_periodo: number;
   telefones_pendentes?: string[];
+  /** Abas do PDF; `null` ou ausente = todas. */
+  abas?: AbaDoPdf[] | null;
 };
 
 export type Desfecho = {

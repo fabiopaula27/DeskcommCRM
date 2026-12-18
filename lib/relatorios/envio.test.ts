@@ -11,7 +11,7 @@ const comLogo: MarcaDeSaida = {
   accentFg: "#ffffff",
   origens: { nome: "banco", cor: "banco" },
 };
-const semLogo: MarcaDeSaida = { ...comLogo, logoUrl: null };
+const semLogo: MarcaDeSaida = { ...comLogo, nome: "SOLUTCRM", logoUrl: null };
 
 const periodo = { chave: "diario:2026-11-26", de: "2026-11-26", ate: "2026-11-26", from: "2026-11-26T03:00:00.000Z", to: "2026-11-27T03:00:00.000Z" };
 
@@ -34,8 +34,8 @@ describe("enviar relatório agendado", () => {
     expect(d.enviarEmail).toHaveBeenCalledTimes(2);
     const email = vi.mocked(d.enviarEmail).mock.calls[0]![0];
     expect(email.to).toEqual(["a@x.com"]);
-    expect(email.attachments[0]!.filename).toBe("relatorio-loja-2026-11-26.pdf");
-    expect(d.enviarWhatsapp).toHaveBeenCalledWith("+5516999990000", "https://storage/relatorio.pdf", "relatorio-loja-2026-11-26.pdf", expect.any(String));
+    expect(email.attachments[0]!.filename).toBe("SOLUTCRM_Relatorio_26-11-2026_a_26-11-2026.pdf");
+    expect(d.enviarWhatsapp).toHaveBeenCalledWith("+5516999990000", "https://storage/relatorio.pdf", "SOLUTCRM_Relatorio_26-11-2026_a_26-11-2026.pdf", expect.any(String));
   });
 
   it("falha num destino não impede os outros e fica registrada", async () => {

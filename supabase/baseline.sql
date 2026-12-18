@@ -75863,3 +75863,19 @@ grant execute on function public.fn_decrypt_oauth(bytea) to service_role;
 grant execute on function public.fn_encrypt_oauth(text) to service_role;
 grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
 grant execute on function public.fn_update_budget_consumption() to service_role;
+
+-- ---- report_schedules.abas (migration 9128) ----
+-- Abas do PDF agendado; null = todas. Idempotente: re-aplicar no update.sh não muda nada.
+alter table public.report_schedules
+  add column if not exists abas text[];
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'report_schedules_abas_validas') then
+    alter table public.report_schedules
+      add constraint report_schedules_abas_validas
+      check (abas is null or (cardinality(abas) > 0 and abas <@ array['atendimento','templates','leads','metas','funil','rastreador','ia']::text[]));
+  end if;
+end
+$$;
+-- ---- fim report_schedules.abas (migration 9128) ----

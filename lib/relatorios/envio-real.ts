@@ -8,6 +8,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { marcaDaSaida, type MarcaDeSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
+import { baixarLogoParaPdf } from "@/lib/propostas/logo-para-pdf";
+
+import type { AbaDoPdf } from "./abas";
 
 import { coletarDadosDoPdf, type Nomeador } from "./coletar";
 import { marcarEnvioDoRelatorio } from "./eco-do-envio";
@@ -66,7 +69,18 @@ export async function dadosDaEmpresa(
 
 export function depsReais(
   admin: SupabaseClient,
-  args: { orgId: string; tz: string; empresa: string; moeda: string; sistema: string; channelSessionId: string | null },
+  args: {
+    orgId: string;
+    tz: string;
+    empresa: string;
+    moeda: string;
+    sistema: string;
+    channelSessionId: string | null;
+    /** Abas do PDF agendado; `null` = todas (inclusive as que vierem depois). */
+    abas?: AbaDoPdf[] | null;
+    /** A marca da organização: dá a logo do cabeçalho. */
+    marca?: MarcaDeSaida;
+  },
 ): DepsDoEnvio {
   return {
     async gerarPdf(periodo) {
@@ -74,8 +88,13 @@ export function depsReais(
         admin,
         { orgId: args.orgId, tz: args.tz, from: new Date(periodo.from), to: new Date(periodo.to), de: periodo.de, ate: periodo.ate },
         nomeadorPeloAuth(admin),
+        undefined,
+        args.abas ?? undefined,
       );
-      return gerarPdfDoRelatorio(dados, { empresa: args.empresa, sistema: args.sistema, moeda: args.moeda, logo: null, geradoEm: new Date(), tz: args.tz });
+      const url = args.marca ? (args.marca.logoDarkUrl ?? args.marca.logoUrl) : null;
+      // Logo que falha vira null: o cabeçalho sai com o nome da marca.
+      const logo = await baixarLogoParaPdf(url).catch(() => null);
+      return gerarPdfDoRelatorio(dados, { empresa: args.empresa, sistema: args.sistema, moeda: args.moeda, logo, geradoEm: new Date(), tz: args.tz });
     },
 
     async enviarEmail(e) {

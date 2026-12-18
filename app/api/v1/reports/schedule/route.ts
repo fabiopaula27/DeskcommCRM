@@ -11,6 +11,8 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { requireSupportWrite } from "@/lib/impersonate/support";
+import { abasSchema } from "@/lib/relatorios/abas";
 import { PROVIDERS_DO_ENVIO } from "@/lib/relatorios/envio-real";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -25,6 +27,8 @@ const corpo = z.object({
   emails: z.array(z.string().trim().email()).max(20),
   telefones: z.array(telefone).max(20),
   channel_session_id: z.string().uuid().nullable(),
+  // Ausente ou null = todas as abas no PDF.
+  abas: abasSchema.optional(),
 });
 
 async function canais(admin: ReturnType<typeof createAdminClient>, orgId: string) {
@@ -45,7 +49,7 @@ export async function GET(): Promise<Response> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("report_schedules")
-    .select("ativo, frequencia, horario, emails, telefones, channel_session_id, ultimo_envio_em, ultimo_erro, ultimo_periodo")
+    .select("ativo, frequencia, horario, emails, telefones, channel_session_id, ultimo_envio_em, ultimo_erro, ultimo_periodo, abas")
     .eq("organization_id", authz.org.orgId)
     .maybeSingle();
   if (error && (error.code === "42P01" || error.code === "PGRST205")) {
@@ -59,6 +63,8 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "report_schedule" });
   if (!authz.ok) return authz.response;
+  const suporte = await requireSupportWrite(authz.org.orgId);
+  if (suporte) return suporte;
 
   const parsed = corpo.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
@@ -66,6 +72,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     return fail("validation_failed", primeiro?.message ?? "Dados inválidos.", 422, { requestId, details: parsed.error.flatten() });
   }
   const v = parsed.data;
+  const abas = v.abas ?? null;
   const admin = createAdminClient();
 
   if (v.telefones.length > 0) {
@@ -87,6 +94,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
       channel_session_id: v.telefones.length > 0 ? v.channel_session_id : null,
       // Lista editada: pendências antigas não valem mais.
       telefones_pendentes: [],
+      abas,
       updated_by: authz.user.id,
       updated_at: new Date().toISOString(),
     },
@@ -101,7 +109,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     resourceType: "report_schedules",
     resourceId: null,
     requestId,
-    metadata: { frequencia: v.frequencia, horario: v.horario, emails: v.emails.length, telefones: v.telefones.length, ativo: v.ativo },
+    metadata: { frequencia: v.frequencia, horario: v.horario, emails: v.emails.length, telefones: v.telefones.length, ativo: v.ativo, abas },
   });
   return ok({ salvo: true }, { requestId });
 }

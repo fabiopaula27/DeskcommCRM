@@ -7,6 +7,7 @@
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
 
+import { nomeDoArquivoDoRelatorio } from "./abas";
 import type { PeriodoDoEnvio } from "./agendamento";
 
 export type DepsDoEnvio = {
@@ -21,18 +22,6 @@ export type DepsDoEnvio = {
   publicarPdf: (pdf: Buffer, nomeDoArquivo: string) => Promise<string>;
   enviarWhatsapp: (telefone: string, url: string, nomeDoArquivo: string, legenda: string) => Promise<void>;
 };
-
-function slug(texto: string): string {
-  return (
-    texto
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "empresa"
-  );
-}
 
 const dataBr = (ymd: string) => ymd.split("-").reverse().join("/");
 
@@ -53,7 +42,7 @@ export async function enviarRelatorio(
   }
 
   const pdf = await deps.gerarPdf(periodo);
-  const arquivo = `relatorio-${slug(empresa)}-${periodo.de === periodo.ate ? periodo.de : `${periodo.de}_a_${periodo.ate}`}.pdf`;
+  const arquivo = nomeDoArquivoDoRelatorio(marca.nome, periodo.de, periodo.ate);
   const quando = periodo.de === periodo.ate ? dataBr(periodo.de) : `${dataBr(periodo.de)} a ${dataBr(periodo.ate)}`;
   const legenda = `Relatório de ${empresa} · ${quando}`;
 
