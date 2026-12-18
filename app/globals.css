@@ -1575,3 +1575,31 @@ body {
   --color-accent-fg: var(--color-sidebar-active-fg, var(--pagina-accent-fg));
   color: var(--color-text);
 }
+
+/* ---- texto sobre a cor cheia da marca ------------------------------------
+ * Onde o fundo é a cor CHEIA da marca (`bg-accent`, também no hover, no foco e
+ * no estado aberto/ativo), o texto é sempre o calculado para ela
+ * (`--color-accent-fg`: branco sobre marca escura, preto sobre marca clara), e
+ * tudo dentro herda — inclusive a linha secundária apagada de um item.
+ * Fora de camada de propósito: vence as utilitárias (`text-foreground`,
+ * `text-muted-foreground`) que esses itens já traziam e que deixavam texto
+ * escuro sobre azul-marinho. Os tons com opacidade (`bg-accent/10`…) ficam de
+ * fora: são fundos claros, e o texto escuro é o certo ali.
+ * Vigiado por tests/unit/texto-sobre-cor-da-marca.test.ts. */
+.bg-accent,
+.hover\:bg-accent:hover,
+.focus\:bg-accent:focus,
+.data-\[state\=open\]\:bg-accent[data-state="open"],
+.data-\[state\=active\]\:bg-accent[data-state="active"] {
+  color: var(--color-accent-fg);
+}
+:is(
+    .bg-accent,
+    .hover\:bg-accent:hover,
+    .focus\:bg-accent:focus,
+    .data-\[state\=open\]\:bg-accent[data-state="open"],
+    .data-\[state\=active\]\:bg-accent[data-state="active"]
+  )
+  * {
+  color: inherit;
+}
