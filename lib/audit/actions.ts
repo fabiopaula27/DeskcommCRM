@@ -277,6 +277,11 @@ export const AUDIT_ACTIONS = [
   "ai_agent.run_completed",
   "ai_agent.run_failed",
   "channel.connected",
+  // Embedded Signup da Meta: conexão pela janela oficial, nova tentativa do
+  // /register e revelação do PIN de duas etapas (segredo: auditar quem viu).
+  "channel.meta_embedded_signup_connected",
+  "channel.meta_register_retried",
+  "channel.meta_pin_revealed",
   "prospecting.changed",
   // Integração Sistema Receita (prospecção por CNPJ): chave guardada/trocada, removida, conexão testada.
   "prospecting.receita_config_updated",

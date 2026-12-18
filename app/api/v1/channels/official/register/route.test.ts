@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  role: vi.fn(),
+  support: vi.fn(),
+  audit: vi.fn(),
+  registrar: vi.fn(),
+  linha: null as Record<string, unknown> | null,
+}));
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }));
+vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/channels/meta/cadastro-incorporado-graph", () => ({
+  registrarNumeroNaCloudApi: h.registrar,
+  gerarPin: (() => {
+    let n = 0;
+    return () => `65432${n++}`;
+  })(),
+}));
+vi.mock("@/lib/webhooks/secrets", () => ({
+  encryptWebhookSecret: async (_: unknown, v: string) => `enc(${v})`,
+  decryptWebhookSecret: async (_: unknown, v: string) => v.replace(/^enc\((.*)\)$/, "$1"),
+}));
+vi.mock("@/lib/supabase/admin", () => {
+  const cadeia: Record<string, unknown> = {
+    select: () => cadeia,
+    eq: () => cadeia,
+    is: () => cadeia,
+    maybeSingle: async () => ({ data: h.linha, error: null }),
+    update: (campos: Record<string, unknown>) => {
+      if (h.linha) Object.assign(h.linha, campos);
+      return cadeia;
+    },
+  };
+  return { createAdminClient: () => ({ from: () => cadeia }) };
+});
+
+import { POST } from "./route";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
+  h.support.mockResolvedValue(null);
+  h.registrar.mockResolvedValue({ ok: false, motivo: "Number still in app" });
+  h.linha = {
+    id: "sess-1",
+    meta_phone_number_id: "111",
+    meta_token_encrypted: "enc(TOKEN_SECRETO)",
+    meta_register_pin_encrypted: null,
+  };
+});
+
+describe("POST register", () => {
+  it("suporte nega → nada chamado", async () => {
+    h.support.mockResolvedValue(new Response(null, { status: 403 }));
+    expect((await POST()).status).toBe(403);
+    expect(h.registrar).not.toHaveBeenCalled();
+  });
+
+  it("sem admin → 403", async () => {
+    h.role.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
+    expect((await POST()).status).toBe(403);
+  });
+
+  it("idempotente: duas tentativas usam o mesmo PIN", async () => {
+    await POST();
+    h.registrar.mockResolvedValue({ ok: true });
+    const r = await POST();
+    const body = await r.json();
+    expect(body.data).toEqual({ registrado: true, erro: null });
+    const pins = h.registrar.mock.calls.map((c) => c[0].pin);
+    expect(pins[0]).toBe(pins[1]);
+    expect(h.registrar).toHaveBeenCalledWith(expect.objectContaining({ token: "TOKEN_SECRETO" }));
+    expect(JSON.stringify(body)).not.toContain("TOKEN_SECRETO");
+    expect(JSON.stringify(body)).not.toContain(pins[0]);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "channel.meta_register_retried" }));
+  });
+
+  it("falha devolve erro em pt-BR e grava", async () => {
+    const { data } = await (await POST()).json();
+    expect(data).toEqual({ registrado: false, erro: "A Meta recusou o registro do número: Number still in app" });
+    expect(h.linha?.meta_register_erro).toBe(data.erro);
+  });
+
+  it("sem canal → 404", async () => {
+    h.linha = null;
+    expect((await POST()).status).toBe(404);
+  });
+});

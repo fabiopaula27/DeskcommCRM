@@ -31,7 +31,9 @@ import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/arch
 import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
 import { appDaMeta, appDaMetaDoAmbiente } from "@/lib/channels/meta/app";
 import { metaGraphBase } from "@/lib/channels/meta/credentials";
+import { cadastroIncorporado } from "@/lib/channels/meta/cadastro-incorporado";
 import { conectarCanalOficial } from "@/lib/channels/meta/conectar";
+import { graphVersion } from "@/lib/graph-version";
 import { COLUNAS_DO_DESFECHO_DO_WEBHOOK } from "@/lib/channels/meta/webhook-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaDoWebhookMeta } from "@/lib/webhooks/url-publica";
@@ -73,6 +75,29 @@ async function lerDesfechoDoWebhook(
     .maybeSingle();
   if (error) return null;
   return data as DesfechoGravado | null;
+}
+
+interface RegistroGravado {
+  meta_onboarding_modo: string | null;
+  meta_register_erro: string | null;
+  meta_register_em: string | null;
+  meta_register_pin_encrypted: string | null;
+}
+
+/** Desfecho do `/register` (Embedded Signup), em consulta própria pelo mesmo motivo do webhook. */
+async function lerRegistroDoNumero(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  channelSessionId: string,
+): Promise<RegistroGravado | null> {
+  const { data, error } = await admin
+    .from("channel_sessions")
+    .select("meta_onboarding_modo, meta_register_erro, meta_register_em, meta_register_pin_encrypted")
+    .eq("organization_id", orgId)
+    .eq("id", channelSessionId)
+    .maybeSingle();
+  if (error) return null;
+  return data as RegistroGravado | null;
 }
 
 /**
@@ -137,7 +162,20 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const base = basePublicaDoWebhookMeta(req);
   const desfecho = data?.id ? await lerDesfechoDoWebhook(admin, orgId, data.id) : null;
+  const registroGravado = data?.id ? await lerRegistroDoNumero(admin, orgId, data.id) : null;
+  const { appId, configId } = await cadastroIncorporado();
   return ok({
+    /** Só com App ID E config_id a janela da Meta abre; sem um deles a tela avisa. */
+    cadastroIncorporado: appId && configId ? { appId, configId, graphVersion: graphVersion() } : null,
+    /** Desfecho do `/register` do número (Embedded Signup). O PIN nunca volta aqui. */
+    registro: registroGravado
+      ? {
+          modo: registroGravado.meta_onboarding_modo,
+          erro: registroGravado.meta_register_erro,
+          em: registroGravado.meta_register_em,
+          temPin: Boolean(registroGravado.meta_register_pin_encrypted),
+        }
+      : null,
     connected: Boolean(data),
     channel_session_id: data?.id ?? null,
     // `hasToken` em vez do token: uma vez gravado, a tela mostra que EXISTE, nunca
