@@ -9,6 +9,7 @@
  */
 import type { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -31,8 +32,27 @@ const RECURSO = "organizations";
 
 type Settings = Record<string, unknown>;
 
-function prefixoDosDocumentos(orgId: string): string {
-  return `org/${orgId}/documentos/`;
+/**
+ * Dois logos, mesma rota: o da empresa (Home, topo e PDF quando o outro está
+ * vazio) e o EXCLUSIVO dos PDFs (`?alvo=pdf`). Cada um tem chave e prefixo
+ * próprios, para que trocar um nunca apague o arquivo do outro.
+ */
+const ALVOS = {
+  empresa: { chave: "logo_url", pasta: "documentos" },
+  pdf: { chave: "logo_pdf_url", pasta: "documentos-pdf" },
+} as const;
+type Alvo = keyof typeof ALVOS;
+type Chave = (typeof ALVOS)[Alvo]["chave"];
+
+const esquemaDoAlvo = z.enum(["empresa", "pdf"]).default("empresa");
+
+function alvoDe(req: NextRequest): Alvo | null {
+  const r = esquemaDoAlvo.safeParse(req.nextUrl.searchParams.get("alvo") ?? undefined);
+  return r.success ? r.data : null;
+}
+
+function prefixoDosDocumentos(orgId: string, alvo: Alvo): string {
+  return `org/${orgId}/${ALVOS[alvo].pasta}/`;
 }
 
 function documentosDe(settings: Settings): Record<string, unknown> {
@@ -71,12 +91,12 @@ type Gravacao =
  * o UPDATE casa 0 linhas, relê-se e tenta de novo, até `TENTATIVAS` vezes.
  * O caminho anterior sai da MESMA leitura que a escrita usou.
  */
-async function gravarUrl(orgId: string, prefixo: string, url: string | null): Promise<Gravacao> {
+async function gravarUrl(orgId: string, chave: Chave, prefixo: string, url: string | null): Promise<Gravacao> {
   for (let i = 0; i < TENTATIVAS; i++) {
     const lido = await lerSettings(orgId);
     if (!lido) return { ok: false, motivo: "erro" };
     const documentos = documentosDe(lido.settings);
-    const novo = { ...lido.settings, documentos: { ...documentos, logo_url: url } };
+    const novo = { ...lido.settings, documentos: { ...documentos, [chave]: url } };
     const { data, error } = await createAdminClient()
       .from("organizations")
       .update({ settings: novo })
@@ -88,7 +108,7 @@ async function gravarUrl(orgId: string, prefixo: string, url: string | null): Pr
       return { ok: false, motivo: "erro" };
     }
     if (Array.isArray(data) && data.length === 1) {
-      const atual = documentos.logo_url;
+      const atual = documentos[chave];
       return {
         ok: true,
         anterior: caminhoAnteriorDaUrl(typeof atual === "string" ? atual : null, prefixo, baseDoStorage()),
@@ -119,6 +139,7 @@ async function auditar(
   orgId: string,
   userId: string,
   removido: boolean,
+  alvo: Alvo,
 ): Promise<void> {
   await audit({
     action: "organization.documents_logo_updated",
@@ -129,7 +150,7 @@ async function auditar(
     requestId,
     ip: ipDoCliente(req.headers),
     userAgent: req.headers.get("user-agent") ?? null,
-    metadata: { removido },
+    metadata: alvo === "empresa" ? { removido } : { removido, alvo },
   });
 }
 
@@ -141,7 +162,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: RECURSO });
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
-  const prefixo = prefixoDosDocumentos(orgId);
+  const alvo = alvoDe(req);
+  if (!alvo) return fail("validation_failed", "Alvo de logo inválido.", 422, { requestId });
+  const prefixo = prefixoDosDocumentos(orgId, alvo);
 
   const form = await req.formData().catch(() => null);
   if (!form) {
@@ -164,14 +187,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // `settings` é lido SÓ agora, depois do upload, dentro do compare-and-set.
   const url = urlPublicaDoLogo(caminho, base);
-  const gravado = await gravarUrl(orgId, prefixo, url);
+  const gravado = await gravarUrl(orgId, ALVOS[alvo].chave, prefixo, url);
   if (!gravado.ok) {
     void createAdminClient().storage.from(BUCKET_DE_LOGOS).remove([caminho]);
     return falhaDeGravacao(gravado, requestId);
   }
 
   await apagarAnterior(gravado.anterior);
-  await auditar(req, requestId, orgId, authz.user.id, false);
+  await auditar(req, requestId, orgId, authz.user.id, false, alvo);
   return ok({ url }, { requestId });
 }
 
@@ -183,11 +206,13 @@ export async function DELETE(req: NextRequest): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: RECURSO });
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
+  const alvo = alvoDe(req);
+  if (!alvo) return fail("validation_failed", "Alvo de logo inválido.", 422, { requestId });
 
-  const gravado = await gravarUrl(orgId, prefixoDosDocumentos(orgId), null);
+  const gravado = await gravarUrl(orgId, ALVOS[alvo].chave, prefixoDosDocumentos(orgId, alvo), null);
   if (!gravado.ok) return falhaDeGravacao(gravado, requestId);
 
   await apagarAnterior(gravado.anterior);
-  await auditar(req, requestId, orgId, authz.user.id, true);
+  await auditar(req, requestId, orgId, authz.user.id, true, alvo);
   return ok({ url: null }, { requestId });
 }

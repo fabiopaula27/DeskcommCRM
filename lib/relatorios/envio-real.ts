@@ -2,6 +2,7 @@
  * As dependências REAIS do envio agendado (o teste usa falsas, em `envio.ts`).
  * Roda com o client de service role, então TODA leitura filtra a organização à mão.
  */
+import { logoDosDocumentosDe } from "@/lib/propostas/marca-da-organizacao-para-pdf";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -51,19 +52,21 @@ export function nomeadorPeloAuth(admin: SupabaseClient): Nomeador {
 export async function dadosDaEmpresa(
   admin: SupabaseClient,
   orgId: string,
-): Promise<{ empresa: string; tz: string | null; moeda: string; sistema: string; marca: MarcaDeSaida }> {
+): Promise<{ empresa: string; tz: string | null; moeda: string; sistema: string; marca: MarcaDeSaida; logoDocumentos: string | null }> {
   const [{ data: org }, marca] = await Promise.all([
-    admin.from("organizations").select("display_name, legal_name, timezone, currency").eq("id", orgId).maybeSingle(),
+    admin.from("organizations").select("display_name, legal_name, timezone, currency, settings").eq("id", orgId).maybeSingle(),
     // Nunca lança (contrato de `lib/branding/saida.ts`): degrada para o padrão.
     marcaDaSaida(orgId),
   ]);
-  const o = org as { display_name?: string | null; legal_name?: string | null; timezone?: string | null; currency?: string | null } | null;
+  const o = org as { display_name?: string | null; legal_name?: string | null; timezone?: string | null; currency?: string | null; settings?: unknown } | null;
   return {
     empresa: o?.display_name || o?.legal_name || "Empresa",
     tz: o?.timezone ?? null,
     moeda: o?.currency || "BRL",
     sistema: marca.nome,
     marca,
+    // Logo dos documentos de Organização (o exclusivo do PDF, senão o da empresa).
+    logoDocumentos: logoDosDocumentosDe(o?.settings),
   };
 }
 
@@ -80,6 +83,8 @@ export function depsReais(
     abas?: AbaDoPdf[] | null;
     /** A marca da organização: dá a logo do cabeçalho. */
     marca?: MarcaDeSaida;
+    /** Logo dos documentos de Organização; vence a da marca. */
+    logoDocumentos?: string | null;
   },
 ): DepsDoEnvio {
   return {
@@ -91,7 +96,7 @@ export function depsReais(
         undefined,
         args.abas ?? undefined,
       );
-      const url = args.marca ? (args.marca.logoDarkUrl ?? args.marca.logoUrl) : null;
+      const url = args.logoDocumentos ?? (args.marca ? (args.marca.logoDarkUrl ?? args.marca.logoUrl) : null);
       // Logo que falha vira null: o cabeçalho sai com o nome da marca.
       const logo = await baixarLogoParaPdf(url).catch(() => null);
       return gerarPdfDoRelatorio(dados, { empresa: args.empresa, sistema: args.sistema, moeda: args.moeda, logo, geradoEm: new Date(), tz: args.tz });
