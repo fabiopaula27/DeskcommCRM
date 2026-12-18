@@ -78,3 +78,20 @@ Os números do PDF têm de bater com os da tela, no mesmo período.
 - A disposição exata dos gráficos e o tamanho dos cartões.
 - A cor da linha e da rosca, dentro da paleta Executivo que já existe (`COR`).
 - Como compartilhar o componente da janela de abas entre o botão e a aba Envio agendado.
+
+## Decisões tomadas após a revisão (escolhas do builder; o dono pode trocar)
+- **Cabeçalho:** a faixa azul-marinho "Executivo" continua, e a logo vai sobre ela.
+  - Usa `logoDarkUrl` (a variante para fundo escuro) quando houver e, senão, `logoUrl`. A logo do SOLUTCRM tem letras claras, como mostra o menu lateral.
+  - "PDF claro" quer dizer que o corpo da página é branco.
+- **Marca:** "SOLUTCRM" é `marcaDaSaida().nome`, nunca um texto fixo.
+  - O nome da empresa (`dadosDaEmpresa().empresa`) continua no cabeçalho, como subtítulo: "Relatório Gerencial · <empresa>".
+- **Resumo:** quando a consulta de atendimento ou de leads falha, o cartão mostra "indisponível". O resumo nunca some.
+- **Agendado:** cobre o período do próprio agendamento (dia, semana ou mês), e o comparativo é com o período anterior do mesmo tamanho.
+  - `rodada.ts` passa a ler `abas` da linha do agendamento e a repassar a `gerarPdf`.
+  - `coletarDadosDoPdf` e `gerarPdfDoRelatorio` ganham o parâmetro `abas`.
+  - Uma ajuda única de nome de arquivo serve à rota e ao agendado.
+- **`abas` null quer dizer "todas"**, e isso inclui seções que vierem a existir no futuro. É de propósito.
+- **Validação:**
+  - na rota, `abas=todas` combinado com outras chaves dá 422;
+  - no banco, o CHECK é `abas is null or (cardinality(abas) > 0 and abas <@ array[...])`.
+- **Agendamento:** o GET passa a incluir `abas` na lista de colunas, o PUT aceita o campo e o grava, e a auditoria registra `abas` nos metadados.
