@@ -41,7 +41,7 @@ function lerCursor(bruto: string): z.infer<typeof cursorSchema> | null {
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const { data: sessao, error: erroDeSessao } = await (await createClient()).auth.getUser();
-  if (erroDeSessao || !sessao.user) return fail("unauthorized", "Faça login.", 401, { requestId });
+  if (erroDeSessao || !sessao.user) return fail("unauthenticated", "Faça login.", 401, { requestId });
   const userId = sessao.user.id;
 
   const consulta = consultaSchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));

@@ -26,7 +26,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const requestId = randomUUID();
   const { data: sessao, error: erroDeSessao } = await (await createClient()).auth.getUser();
-  if (erroDeSessao || !sessao.user) return fail("unauthorized", "Faça login.", 401, { requestId });
+  if (erroDeSessao || !sessao.user) return fail("unauthenticated", "Faça login.", 401, { requestId });
   const userId = sessao.user.id;
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));
