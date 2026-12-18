@@ -279,7 +279,7 @@ export function CanalOficialClient() {
           {pin ? (
             <p className="text-sm">
               {t("PIN de confirmação em duas etapas:")}{" "}
-              <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{pin}</code>
+              <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono">{pin}</code>
             </p>
           ) : null}
         </Card>
