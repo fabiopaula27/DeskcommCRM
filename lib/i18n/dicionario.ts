@@ -2456,6 +2456,7 @@ export const DICIONARIO: Traducoes = {
   "Avatar URL": { es: "URL de avatar" },
   "Foto do perfil": { es: "Foto de perfil" },
   "Logo da empresa (propostas, contratos e Home)": { es: "Logo de la empresa (propuestas, contratos e inicio)" },
+  "Logo da empresa": { es: "Logo de la empresa" },
   "Imagem salva": { es: "Imagen guardada" },
   "Imagem removida": { es: "Imagen eliminada" },
   "Não consegui remover a imagem agora.": { es: "No pude eliminar la imagen ahora." },

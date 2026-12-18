@@ -62,6 +62,7 @@ export function PainelDaHome({
   fuso,
   escopo,
   parcial,
+  logoDaEmpresa = null,
 }: {
   resumo: ResumoDaHome;
   nomeDaPessoa: string;
@@ -69,6 +70,8 @@ export function PainelDaHome({
   fuso: string;
   escopo: "empresa" | "meus";
   parcial: boolean;
+  /** Logo enviada em Organização (`settings.documentos.logo_url`); sem ela, nada no lugar. */
+  logoDaEmpresa?: string | null;
 }) {
   const t = useT();
   const locale = "pt-BR";
@@ -105,7 +108,16 @@ export function PainelDaHome({
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 p-4 md:p-6">
       {/* Cabeçalho */}
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-4">
+          {logoDaEmpresa ? (
+            // eslint-disable-next-line @next/next/no-img-element -- URL pública do storage, sem otimização do next/image
+            <img
+              src={logoDaEmpresa}
+              alt={t("Logo da empresa")}
+              className="h-14 w-14 shrink-0 rounded-full border border-border bg-white object-contain p-1.5"
+            />
+          ) : null}
+          <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-xs font-medium capitalize text-text-subtle">
             <CalendarBlank size={14} aria-hidden /> {hoje}
           </p>
@@ -117,6 +129,7 @@ export function PainelDaHome({
               ? t("Como estão os seus negócios hoje.")
               : t("Como está o comercial da empresa hoje.")}
           </p>
+          </div>
         </div>
         <div className="flex gap-2">
           <Link

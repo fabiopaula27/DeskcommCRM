@@ -34,6 +34,12 @@ export default async function HomePage() {
   const { data } = await q;
   const leads = (data ?? []) as LeadDaHome[];
 
+  // Logo da empresa (Organização › Logo da empresa). Só https; qualquer outra coisa some.
+  const { data: orgRow } = await supabase.from("organizations").select("settings").eq("id", org.orgId).maybeSingle();
+  const documentos = (orgRow?.settings as { documentos?: { logo_url?: unknown } } | null)?.documentos;
+  const logoDaEmpresa =
+    typeof documentos?.logo_url === "string" && documentos.logo_url.startsWith("https://") ? documentos.logo_url : null;
+
   return (
     <PainelDaHome
       resumo={resumirHome(leads, new Date(), fuso)}
@@ -42,6 +48,7 @@ export default async function HomePage() {
       fuso={fuso}
       escopo={daEmpresa ? "empresa" : "meus"}
       parcial={leads.length >= LIMITE}
+      logoDaEmpresa={logoDaEmpresa}
     />
   );
 }
