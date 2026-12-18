@@ -115,7 +115,7 @@ describe("catálogos", () => {
     expect(SECOES_PADRAO.at(-1)!.titulo).toBe("OBSERVAÇÕES");
   });
   it("visuais e formas", () => {
-    expect(VISUAIS.map((v) => v.slug)).toEqual(["padrao", "executivo", "minimalista"]);
+    expect(VISUAIS.map((v) => v.slug)).toEqual(["padrao", "executivo", "minimalista", "noturna"]);
     expect(VISUAIS[0]!.nome).toBe("Padrão (atual)");
     expect(FORMAS_DE_PAGAMENTO.map((f) => f.valor)).toEqual(["boleto", "pix", "cartao", "transferencia", "dinheiro", "outro"]);
   });

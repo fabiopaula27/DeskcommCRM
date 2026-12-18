@@ -59,6 +59,8 @@ export interface DocumentoPdfInput {
   contrato?: DadosDoContrato | null;
   /** "Cidade/UF, 15 de dezembro de 2026" — só o contrato usa. */
   cidadeData?: string | null;
+  /** Nome do responsável pelo lead da proposta — o cartão "Vendedor" do visual Noturna. */
+  vendedor?: string | null;
 }
 
 export type BlocoDoPdf = { tipo: "secao"; secao: SecaoRenderizada } | { tipo: "itens" };

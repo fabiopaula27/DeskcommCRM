@@ -99,7 +99,7 @@ describe("renderDocumentoPdf", () => {
 
 // Task 4 (spec de 15/12): registro de visuais, parcelas e contrato.
 
-const SLUGS: VisualSlug[] = ["padrao", "executivo", "minimalista"];
+const SLUGS: VisualSlug[] = ["padrao", "executivo", "minimalista", "noturna"];
 
 const parte = (nome: string) => ({
   nome,
@@ -127,7 +127,7 @@ const PARCELAS = [
 ];
 
 describe("visuais do PDF", () => {
-  it("o registro tem exatamente os 3 slugs", () => {
+  it("o registro tem exatamente os 4 slugs", () => {
     expect(Object.keys(VISUAIS_PDF).sort()).toEqual([...SLUGS].sort());
   });
 
@@ -218,7 +218,8 @@ describe("visuais do PDF", () => {
 
   for (const visual of SLUGS) {
     it(`${visual}: proposta segue mostrando a validade`, async () => {
-      const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }));
+      // Espaço em branco normalizado: na Noturna rótulo e valor são linhas separadas do cartão.
+      const texto = (await extractPdfText(await renderDocumentoPdf({ ...BASE, visual }))).replace(/\s+/g, " ");
       expect(texto).toContain("Válida até");
       // O padrao imprime a data como sempre imprimiu (ISO); os novos, DD/MM/AAAA.
       expect(texto).toContain(
@@ -230,9 +231,15 @@ describe("visuais do PDF", () => {
   for (const visual of SLUGS.filter((v) => v !== "padrao")) {
     it(`${visual}: a página tem margem de topo (vale para a 2ª página em diante)`, () => {
       const doc = VISUAIS_PDF[visual](BASE) as React.ReactElement<{
-        children: React.ReactElement<{ style: { paddingTop?: number } }>;
+        children:
+          | React.ReactElement<{ style: { paddingTop?: number } }>
+          | Array<React.ReactElement<{ style: { paddingTop?: number } }>>;
       }>;
-      expect(doc.props.children.props.style.paddingTop ?? 0).toBeGreaterThanOrEqual(28);
+      // A Noturna tem capa de faixa sangrada (sem margem de topo); a regra vale
+      // para as páginas seguintes, que são o segundo <Page> do documento.
+      const filhos = doc.props.children;
+      const pagina = Array.isArray(filhos) ? filhos[1]! : filhos;
+      expect(pagina.props.style.paddingTop ?? 0).toBeGreaterThanOrEqual(28);
     });
   }
 

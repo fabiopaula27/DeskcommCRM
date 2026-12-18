@@ -25,6 +25,7 @@ import { dataIsoNoFuso } from "./data-no-fuso";
 import { lerContrato, lerParcelas, lerTipoDocumento, lerVisual, type DadosDoContrato } from "./estrutura";
 import { baixarLogoParaPdf } from "./logo-para-pdf";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
+import { vendedorDaProposta } from "./vendedor-da-proposta";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
 export interface PropostaParaPdf extends PropostaParaDocumento {
@@ -38,6 +39,8 @@ export interface PropostaParaPdf extends PropostaParaDocumento {
   visual_slug?: unknown;
   parcelas?: unknown;
   contrato?: unknown;
+  /** O lead da proposta — dá o "Vendedor" do visual Noturna. */
+  lead_id?: string | null;
 }
 
 const MESES = [
@@ -205,6 +208,7 @@ export async function montarPdfDaProposta(
     parcelas: lerParcelas(proposta.parcelas),
     contrato,
     cidadeData,
+    vendedor: await vendedorDaProposta(admin, orgId, proposta.lead_id),
     ...(opcoes.previa ? { previa: true } : {}),
   });
   return { ok: true, buffer };

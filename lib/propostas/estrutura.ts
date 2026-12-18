@@ -24,12 +24,13 @@ export const FORMAS_DE_PAGAMENTO: ReadonlyArray<{ valor: FormaDePagamento; rotul
 ];
 
 export type TipoDocumento = "proposta" | "contrato";
-export type VisualSlug = "padrao" | "executivo" | "minimalista";
+export type VisualSlug = "padrao" | "executivo" | "minimalista" | "noturna";
 
 export const VISUAIS: ReadonlyArray<{ slug: VisualSlug; nome: string }> = [
   { slug: "padrao", nome: "Padrão (atual)" },
   { slug: "executivo", nome: "Executivo" },
   { slug: "minimalista", nome: "Minimalista" },
+  { slug: "noturna", nome: "Noturna" },
 ];
 
 export const SECOES_PADRAO: ReadonlyArray<{ id: string; titulo: string; textoPadrao?: string }> = [
