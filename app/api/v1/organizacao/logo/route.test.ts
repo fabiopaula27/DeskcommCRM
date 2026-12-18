@@ -1,0 +1,183 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+import { requireRole } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { audit } from "@/lib/audit";
+import { fail } from "@/lib/api/wrappers";
+
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+
+const BASE = "https://proj.supabase.co";
+const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+const PREFIXO = `org/${ORG_ID}/documentos/`;
+const ANTERIOR = `${PREFIXO}44444444-4444-4444-8444-444444444444.png`;
+const URL_ANTERIOR = `${BASE}/storage/v1/object/public/brand-logos/${ANTERIOR}`;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+
+function espiao(settings: Record<string, unknown> | null) {
+  const updates: Array<{ valores: Record<string, unknown>; id: unknown }> = [];
+  const uploads: string[] = [];
+  const removidos: string[] = [];
+  const client = {
+    from: (tabela: string) => {
+      expect(tabela).toBe("organizations");
+      let pendente: Record<string, unknown> | null = null;
+      const b = {
+        select: () => b,
+        update: (v: Record<string, unknown>) => {
+          pendente = v;
+          return b;
+        },
+        eq: (_col: string, id: unknown) => {
+          if (pendente) updates.push({ valores: pendente, id });
+          return b;
+        },
+        maybeSingle: async () => ({ data: { settings }, error: null }),
+        then: (r: (v: unknown) => unknown) => r({ data: [{ id: ORG_ID }], error: null }),
+      };
+      return b;
+    },
+    storage: {
+      from: () => ({
+        upload: async (p: string) => {
+          uploads.push(p);
+          return { error: null };
+        },
+        remove: async (ps: string[]) => {
+          removidos.push(...ps);
+          return { error: null };
+        },
+      }),
+    },
+  };
+  vi.mocked(createAdminClient).mockReturnValue(client as never);
+  return { updates, uploads, removidos };
+}
+
+function post(conteudo: BlobPart | null): NextRequest {
+  const f = new FormData();
+  if (conteudo !== null) f.append("arquivo", new File([conteudo], "logo.png", { type: "image/png" }));
+  return new NextRequest("http://localhost/api/v1/organizacao/logo", { method: "POST", body: f });
+}
+
+function del(): NextRequest {
+  return new NextRequest("http://localhost/api/v1/organizacao/logo", { method: "DELETE" });
+}
+
+function comPapel(role: "viewer" | "agent" | "admin") {
+  if (role === "admin") {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: USER_ID } as never,
+      org: { orgId: ORG_ID, name: "Org", role: "admin" } as never,
+    });
+  } else {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: false,
+      response: fail("forbidden_role", "Sem permissão.", 403),
+    });
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", BASE);
+  comPapel("admin");
+});
+
+describe("POST /api/v1/organizacao/logo", () => {
+  it("PNG válido grava a URL em documentos.logo_url, preservando o resto, e apaga a anterior", async () => {
+    const { POST } = await import("./route");
+    const e = espiao({ branding: { nome: "X" }, documentos: { rodape: "r", logo_url: URL_ANTERIOR } });
+    const res = await POST(post(PNG));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    const { data } = await res.json();
+    expect(data.url).toContain(`brand-logos/${PREFIXO}`);
+    expect(e.uploads[0]).toMatch(new RegExp(`^${PREFIXO}[0-9a-f-]{36}\\.png$`));
+    expect(e.updates).toHaveLength(1);
+    expect(e.updates[0]!.id).toBe(ORG_ID);
+    expect(e.updates[0]!.valores).toEqual({
+      settings: { branding: { nome: "X" }, documentos: { rodape: "r", logo_url: data.url } },
+    });
+    expect(e.removidos).toEqual([ANTERIOR]);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "organization.documents_logo_updated",
+        organizationId: ORG_ID,
+        resourceId: ORG_ID,
+        metadata: { removido: false },
+      }),
+    );
+  });
+
+  it.each([
+    ["SVG", '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'],
+    ["HTML", "<html><body>oi</body></html>"],
+  ])("%s com nome .png dá 422 e não sobe nada", async (_n, conteudo) => {
+    const { POST } = await import("./route");
+    const e = espiao({});
+    const res = await POST(post(conteudo));
+    expect(res.status).toBe(422);
+    expect(e.uploads).toEqual([]);
+  });
+
+  it("600 KB dá 422", async () => {
+    const { POST } = await import("./route");
+    espiao({});
+    const grande = new Uint8Array(600 * 1024);
+    grande.set(PNG);
+    expect((await POST(post(grande))).status).toBe(422);
+  });
+
+  it("sem arquivo dá 422", async () => {
+    const { POST } = await import("./route");
+    espiao({});
+    expect((await POST(post(null))).status).toBe(422);
+  });
+
+  it.each(["viewer", "agent"] as const)("%s recebe 403", async (role) => {
+    const { POST } = await import("./route");
+    const e = espiao({});
+    comPapel(role);
+    expect((await POST(post(PNG))).status).toBe(403);
+    expect(e.uploads).toEqual([]);
+    expect(requireRole).toHaveBeenCalledWith("admin", expect.anything());
+  });
+
+  it("URL anterior de outro domínio não é apagada", async () => {
+    const { POST } = await import("./route");
+    const e = espiao({ documentos: { logo_url: `https://cdn.outro.com/storage/v1/object/public/brand-logos/${ANTERIOR}` } });
+    expect((await POST(post(PNG))).status).toBe(200);
+    expect(e.removidos).toEqual([]);
+  });
+});
+
+describe("DELETE /api/v1/organizacao/logo", () => {
+  it("grava null e remove o arquivo anterior do prefixo", async () => {
+    const { DELETE } = await import("./route");
+    const e = espiao({ documentos: { rodape: "r", logo_url: URL_ANTERIOR } });
+    const res = await DELETE(del());
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ url: null });
+    expect(e.updates[0]!.valores).toEqual({ settings: { documentos: { rodape: "r", logo_url: null } } });
+    expect(e.removidos).toEqual([ANTERIOR]);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "organization.documents_logo_updated", metadata: { removido: true } }),
+    );
+  });
+
+  it("logo de OUTRA organização gravado não é apagado", async () => {
+    const { DELETE } = await import("./route");
+    const outra = URL_ANTERIOR.replace(ORG_ID, "99999999-9999-4999-8999-999999999999");
+    const e = espiao({ documentos: { logo_url: outra } });
+    expect((await DELETE(del())).status).toBe(200);
+    expect(e.removidos).toEqual([]);
+  });
+});

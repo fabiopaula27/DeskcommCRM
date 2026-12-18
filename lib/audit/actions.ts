@@ -1495,6 +1495,10 @@ export const AUDIT_ACTIONS = [
   "channel.meta_social.connect_started",
   "channel.meta_social.connected",
   "channel.meta_social.disconnected",
+  // Logo da empresa nos documentos (`settings.documentos.logo_url`) e foto do
+  // perfil (`user_metadata.avatar_url`), por upload. Metadata: `{ removido }`.
+  "organization.documents_logo_updated",
+  "user.avatar_updated",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
