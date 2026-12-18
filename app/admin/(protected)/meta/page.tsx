@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
@@ -6,6 +7,7 @@ import { cadastroIncorporadoDoAmbiente } from "@/lib/channels/meta/cadastro-inco
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { basePublicaConfiguradaDaInstalacao } from "@/lib/webhooks/url-publica";
 
 import { FormularioDaMeta } from "./_form";
 
@@ -71,6 +73,16 @@ export default async function Page() {
   const doAmbiente = appDaMetaDoAmbiente();
   const cadastroDoAmbiente = cadastroIncorporadoDoAmbiente();
 
+  // NUNCA `process.env.NEXT_PUBLIC_APP_URL` direto: na imagem genérica ele é
+  // substituído no BUILD por `https://placeholder.invalid` (Dockerfile), e a tela
+  // mandava liberar esse domínio na Meta. Vale o `env` lido em runtime; sem ele,
+  // o endereço por onde o admin abriu esta tela.
+  const cabecalhos = await headers();
+  const host = cabecalhos.get("x-forwarded-host") ?? cabecalhos.get("host");
+  const protocolo = cabecalhos.get("x-forwarded-proto") ?? "https";
+  const urlDoApp =
+    basePublicaConfiguradaDaInstalacao({ aceitarMaquinaLocal: true }) ?? (host ? `${protocolo}://${host}` : "");
+
   return (
     <FormularioDaMeta
       temSegredoSalvo={Boolean(linha?.app_secret_encrypted)}
@@ -82,7 +94,7 @@ export default async function Page() {
       appIdSalvo={linha?.app_id ?? ""}
       configIdSalvo={linha?.embedded_signup_config_id ?? ""}
       cadastroNoAmbiente={Boolean(cadastroDoAmbiente.appId && cadastroDoAmbiente.configId)}
-      urlDoApp={process.env.NEXT_PUBLIC_APP_URL ?? ""}
+      urlDoApp={urlDoApp}
       // Leitura que falhou não pode virar "nunca configurado": essa frase
       // levaria o dono a gerar um token por cima do que já está colado na Meta.
       leituraFalhou={Boolean(error)}

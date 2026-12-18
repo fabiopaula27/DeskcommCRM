@@ -37,6 +37,7 @@ let linha: Record<string, string | null> | null = null;
 let erroDaLeitura: { code: string; message: string } | null = null;
 let usuario: { is_platform_admin: boolean; idioma: "pt-BR" } | null = null;
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "crm.exemplo.com" }) }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => usuario }));
 
 vi.mock("@/lib/supabase/admin", () => ({
