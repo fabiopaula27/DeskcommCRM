@@ -351,7 +351,7 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const { POST } = await import("@/app/api/v1/channels/official/route");
     await POST(reqOficial());
 
-    expect(db.escritas.map((e) => e.tipo)).toEqual(["update"]);
+    expect(db.escritas.filter((e) => e.table === "channel_sessions").map((e) => e.tipo)).toEqual(["update"]);
     expect(db.linhas).toHaveLength(1);
   });
 
@@ -375,7 +375,7 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const res = await POST(reqOficial());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.tipo)).toEqual(["insert"]);
+    expect(db.escritas.filter((e) => e.table === "channel_sessions").map((e) => e.tipo)).toEqual(["insert"]);
   });
 
   /**
@@ -393,7 +393,7 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const res = await POST(reqOficial());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.recusada)).toEqual([true, false]);
+    expect(db.escritas.filter((e) => e.table === "channel_sessions").map((e) => e.recusada)).toEqual([true, false]);
     expect(patchDe(db, 0)).toHaveProperty("archived_at", null);
     expect(patchDe(db, 1)).not.toHaveProperty("archived_at");
     expect(db.linhas[0]?.status).toBe("WORKING");
