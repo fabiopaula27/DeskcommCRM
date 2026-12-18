@@ -16,6 +16,7 @@ import { mfaEmDivida } from "@/lib/auth/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
+import { semConfiguracaoInterna } from "@/lib/channels/metadata-publica";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { createChannelSchema } from "@/lib/schemas/channels";
@@ -67,18 +68,6 @@ export async function GET(): Promise<Response> {
     requestId,
     ...(schemaOutdated ? { meta: { schema_outdated: true } } : {}),
   });
-}
-
-/**
- * Esta lista é de QUALQUER membro (seletor do inbox, barra lateral), e o
- * `metadata` do canal guarda configuração que não é de todo mundo — a lista de
- * números de teste da IA (`ai_test_phone_numbers`), que a própria rota
- * `ai-access` só mostra a quem pode editá-la, e o que mais entrar ali depois.
- * Daqui sai só o que a tela usa: `disabled` (o selo "Pausado", #2318).
- */
-function semConfiguracaoInterna<T extends { metadata?: unknown }>(canal: T): T {
-  const m = canal.metadata as Record<string, unknown> | null | undefined;
-  return { ...canal, metadata: { disabled: m?.disabled === true } };
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
