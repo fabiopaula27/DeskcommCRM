@@ -1322,6 +1322,11 @@ export const AUDIT_ACTIONS = [
   // O admin da plataforma corrigiu o e-mail de login de um membro (só hashes).
   "member.email_changed",
 
+  // Novidades da plataforma (janela do topo): o admin publicou, editou ou apagou.
+  "platform_admin.novidade_criada",
+  "platform_admin.novidade_editada",
+  "platform_admin.novidade_apagada",
+
   // #2593: o TELEFONE de uma ficha SEM número foi GRAVADO na hora, sem decisão
   // humana, quando o agente ouviu o número na conversa — `proporDadoDoContato`
   // só toma este caminho com `phone_number` vazio e valor em E.164, e a trava
