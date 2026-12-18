@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextResponse } from "next/server";
 
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -27,6 +28,14 @@ export async function POST(): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;
+
+  const limite = await checkRateLimit(`meta-pin:${orgId}`, 10, 60);
+  if (!limite.allowed) {
+    return fail("rate_limited", t("Aguarde um minuto antes de tentar novamente."), 429, {
+      requestId,
+      headers: { "Retry-After": "60" },
+    });
+  }
 
   const admin = createAdminClient();
   const sessao = await lerSessaoOficialParaRegistro(admin, orgId);

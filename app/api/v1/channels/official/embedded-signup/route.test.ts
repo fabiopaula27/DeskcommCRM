@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   conectar: vi.fn(),
   rate: vi.fn(),
   pins: 0,
+  erroLeitura: false,
   linha: null as Record<string, unknown> | null,
   updates: [] as Record<string, unknown>[],
 }));
@@ -35,7 +36,8 @@ vi.mock("@/lib/supabase/admin", () => {
     select: () => ((cadeia._campos = null), cadeia),
     eq: () => cadeia,
     is: () => cadeia,
-    maybeSingle: async () => ({ data: h.linha, error: null }),
+    maybeSingle: async () =>
+      h.erroLeitura ? { data: null, error: { message: "db read down" } } : { data: h.linha, error: null },
     update: (campos: Record<string, unknown>) => ((cadeia._campos = campos), cadeia),
     then: (resolve: (v: unknown) => void) => {
       const campos = cadeia._campos as Record<string, unknown>;
@@ -63,6 +65,7 @@ beforeEach(() => {
   h.falharUpdate.mockImplementation(() => false);
   h.updates.length = 0;
   h.pins = 0;
+  h.erroLeitura = false;
   h.linha = { id: "sess-1", meta_phone_number_id: "111", meta_token_encrypted: "enc(t)", meta_register_pin_encrypted: null };
   h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
   h.support.mockResolvedValue(null);
@@ -193,5 +196,31 @@ describe("POST embedded-signup", () => {
     h.falharUpdate.mockImplementation((c) => "meta_register_erro" in c);
     const { data } = await (await POST(req(CORPO))).json();
     expect(data.registro).toEqual({ registrado: true, erro: null, naoSalvo: true });
+  });
+
+  it("reconexão com falha ao LER a sessão → Meta não é chamada e PIN guardado intacto", async () => {
+    h.linha!.meta_register_pin_encrypted = "enc(777777)";
+    h.erroLeitura = true;
+    const { data } = await (await POST(req(CORPO))).json();
+    expect(h.registrar).not.toHaveBeenCalled();
+    expect(h.updates.some((u) => "meta_register_pin_encrypted" in u)).toBe(false);
+    expect(h.linha!.meta_register_pin_encrypted).toBe("enc(777777)");
+    expect(data.connected).toBe(true);
+    expect(data.registro).toEqual({
+      registrado: false,
+      erro: "Não foi possível ler a conexão para registrar o número. Use “Tentar de novo”.",
+    });
+  });
+
+  it("meta_register_em só é carimbado quando o registro deu certo", async () => {
+    h.registrar.mockResolvedValue({ ok: false, motivo: "x" });
+    await POST(req(CORPO));
+    expect(h.updates.some((u) => "meta_register_em" in u)).toBe(false);
+    h.updates.length = 0;
+    h.registrar.mockResolvedValue({ ok: true });
+    await POST(req(CORPO));
+    const comEm = h.updates.filter((u) => "meta_register_em" in u);
+    expect(comEm).toHaveLength(1);
+    expect(comEm[0]).toMatchObject({ meta_register_erro: null });
   });
 });

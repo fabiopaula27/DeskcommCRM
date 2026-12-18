@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   role: vi.fn(),
   support: vi.fn(),
   audit: vi.fn(),
+  rate: vi.fn(),
   registrar: vi.fn(),
   updates: [] as Record<string, unknown>[],
   linha: null as Record<string, unknown> | null,
@@ -12,6 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: h.rate }));
 vi.mock("@/lib/channels/meta/cadastro-incorporado-graph", () => ({
   registrarNumeroNaCloudApi: h.registrar,
   gerarPin: (() => {
@@ -51,6 +53,7 @@ beforeEach(() => {
   h.updates.length = 0;
   h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
   h.support.mockResolvedValue(null);
+  h.rate.mockResolvedValue({ allowed: true });
   h.registrar.mockResolvedValue({ ok: false, motivo: "Number still in app" });
   h.linha = {
     id: "sess-1",
@@ -102,5 +105,14 @@ describe("POST register", () => {
     const { data } = await (await POST()).json();
     expect(h.registrar).not.toHaveBeenCalled();
     expect(data.registrado).toBe(false);
+  });
+
+  it("rate limit por organização → 429 com Retry-After", async () => {
+    h.rate.mockResolvedValue({ allowed: false });
+    const r = await POST();
+    expect(r.status).toBe(429);
+    expect(r.headers.get("Retry-After")).toBe("60");
+    expect(h.rate).toHaveBeenCalledWith(expect.stringContaining("org-1"), 10, 60);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });

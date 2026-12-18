@@ -23,11 +23,12 @@ import { trocarCodePorToken } from "@/lib/channels/meta/cadastro-incorporado-gra
 import { conectarCanalOficial } from "@/lib/channels/meta/conectar";
 import {
   type DesfechoDoRegistro,
-  lerSessaoOficialParaRegistro,
+  lerSessaoOficialParaRegistroComStatus,
   registrarNumeroComPinGuardado,
 } from "@/lib/channels/meta/registro-do-numero";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaDoWebhookMeta } from "@/lib/webhooks/url-publica";
 
@@ -100,16 +101,30 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let registro: DesfechoDoRegistro | null = null;
   if (modo === "novo") {
     const admin = createAdminClient();
-    const sessao = await lerSessaoOficialParaRegistro(admin, orgId);
-    registro = await registrarNumeroComPinGuardado({
-      admin,
-      orgId,
-      channelSessionId: resultado.channelSessionId,
-      phoneNumberId: phone_number_id,
-      token: troca.token,
-      pinCifrado:
-        sessao?.id === resultado.channelSessionId ? sessao.meta_register_pin_encrypted : null,
-    });
+    const lido = await lerSessaoOficialParaRegistroComStatus(admin, orgId);
+    if (!lido.ok) {
+      // Sem saber se já há PIN, gerar outro poderia sobrescrever o que a Meta
+      // tem aplicado. Não chama a Meta; a tela oferece "Tentar de novo".
+      logger.warn("[meta.embedded-signup] registro adiado: leitura da sessão falhou", {
+        organization_id: orgId,
+        channel_session_id: resultado.channelSessionId,
+      });
+      registro = {
+        registrado: false,
+        erro: t("Não foi possível ler a conexão para registrar o número. Use “Tentar de novo”."),
+      };
+    } else {
+      const sessao = lido.sessao;
+      registro = await registrarNumeroComPinGuardado({
+        admin,
+        orgId,
+        channelSessionId: resultado.channelSessionId,
+        phoneNumberId: phone_number_id,
+        token: troca.token,
+        pinCifrado:
+          sessao?.id === resultado.channelSessionId ? sessao.meta_register_pin_encrypted : null,
+      });
+    }
   }
 
   void audit({

@@ -61,7 +61,11 @@ export async function registrarNumeroComPinGuardado(input: {
     pin,
   });
   const erro = res.ok ? null : `${PREFIXO_DO_ERRO_DE_REGISTRO}${res.motivo}`;
-  const salvo = await gravar(admin, orgId, channelSessionId, { meta_register_erro: erro });
+  // `meta_register_em` = quando o /register CONCLUIU com sucesso (migration 9129).
+  const salvo = await gravar(admin, orgId, channelSessionId, {
+    meta_register_erro: erro,
+    ...(res.ok ? { meta_register_em: new Date().toISOString() } : {}),
+  });
   // O desfecho volta mesmo sem ter sido salvo — é o que aconteceu na Meta —, mas
   // marcado: a tela não pode afirmar como gravado um estado que o banco não tem.
   return salvo ? { registrado: res.ok, erro } : { registrado: res.ok, erro, naoSalvo: true };
@@ -76,7 +80,7 @@ async function gravar(
 ): Promise<boolean> {
   const { error } = await admin
     .from("channel_sessions")
-    .update({ ...campos, meta_register_em: new Date().toISOString() })
+    .update(campos)
     .eq("organization_id", orgId)
     .eq("id", id);
   if (error) {
@@ -99,10 +103,14 @@ export interface SessaoOficialParaRegistro {
   meta_register_pin_encrypted: string | null;
 }
 
-export async function lerSessaoOficialParaRegistro(
+/**
+ * Distingue "a leitura falhou" (`ok: false`) de "não há sessão" (`sessao: null`):
+ * quem decide gerar PIN NÃO pode tratar falha de leitura como ausência de PIN.
+ */
+export async function lerSessaoOficialParaRegistroComStatus(
   admin: Admin,
   orgId: string,
-): Promise<SessaoOficialParaRegistro | null> {
+): Promise<{ ok: true; sessao: SessaoOficialParaRegistro | null } | { ok: false }> {
   const consultar = () =>
     admin
       .from("channel_sessions")
@@ -113,6 +121,20 @@ export async function lerSessaoOficialParaRegistro(
     () => consultar().is(ARCHIVED_AT, null).maybeSingle(),
     () => consultar().maybeSingle(),
   );
-  if (error || !data) return null;
-  return data as SessaoOficialParaRegistro;
+  if (error) {
+    logger.error("[meta.registro] falha ao ler a sessão oficial", {
+      organization_id: orgId,
+      error: error.message,
+    });
+    return { ok: false };
+  }
+  return { ok: true, sessao: (data as SessaoOficialParaRegistro | null) ?? null };
+}
+
+export async function lerSessaoOficialParaRegistro(
+  admin: Admin,
+  orgId: string,
+): Promise<SessaoOficialParaRegistro | null> {
+  const lido = await lerSessaoOficialParaRegistroComStatus(admin, orgId);
+  return lido.ok ? lido.sessao : null;
 }

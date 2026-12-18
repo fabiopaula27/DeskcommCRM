@@ -4,11 +4,13 @@ const h = vi.hoisted(() => ({
   role: vi.fn(),
   support: vi.fn(),
   audit: vi.fn(),
+  rate: vi.fn(),
   linha: null as Record<string, unknown> | null,
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: h.rate }));
 vi.mock("@/lib/webhooks/secrets", () => ({
   encryptWebhookSecret: async (_: unknown, v: string) => `enc(${v})`,
   decryptWebhookSecret: async (_: unknown, v: string) => v.replace(/^enc\((.*)\)$/, "$1"),
@@ -29,6 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
   h.support.mockResolvedValue(null);
+  h.rate.mockResolvedValue({ allowed: true });
   h.linha = { id: "sess-1", meta_phone_number_id: "111", meta_token_encrypted: "enc(T)", meta_register_pin_encrypted: "enc(424242)" };
 });
 
@@ -53,5 +56,14 @@ describe("POST pin", () => {
     expect((await POST()).status).toBe(403);
     h.support.mockResolvedValue(new Response(null, { status: 403 }));
     expect((await POST()).status).toBe(403);
+  });
+
+  it("rate limit por organização → 429 com Retry-After", async () => {
+    h.rate.mockResolvedValue({ allowed: false });
+    const r = await POST();
+    expect(r.status).toBe(429);
+    expect(r.headers.get("Retry-After")).toBe("60");
+    expect(h.rate).toHaveBeenCalledWith(expect.stringContaining("org-1"), 10, 60);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });
