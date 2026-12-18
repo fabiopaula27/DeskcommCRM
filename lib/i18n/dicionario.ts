@@ -3503,6 +3503,10 @@ export const DICIONARIO: Traducoes = {
   "Não deu para apagar.": { es: "No se pudo borrar." },
   "Novidade apagada.": { es: "Novedad borrada." },
   "Carregar mais": { es: "Cargar más" },
+  "Não lidas": { es: "No leídas" },
+  "Marcar como visto": { es: "Marcar como visto" },
+  "Marcar tudo como visto": { es: "Marcar todo como visto" },
+  "Nenhuma novidade por aqui.": { es: "Ninguna novedad por aquí." },
   "Cancelar este retorno?": { es: "¿Cancelar este seguimiento?" },
   "Cancelar este follow-up?": { es: "¿Cancelar este seguimiento?" },
   "O agente não voltará a falar com esta pessoa no horário combinado, e vai saber que você desmarcou.": {

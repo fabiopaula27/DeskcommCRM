@@ -3,6 +3,7 @@ import { AlertsBell } from "./AlertsBell";
 import { AvisoDePropostaEmDestaque } from "./AvisoDePropostaEmDestaque";
 import { CanaisNoTopo } from "./CanaisNoTopo";
 import { MobileSidebar } from "./MobileSidebar";
+import { Novidades } from "./Novidades";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { UserMenu } from "./UserMenu";
 import { SearchTrigger } from "./SearchTrigger";
@@ -19,6 +20,7 @@ export function TopBar() {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <CanaisNoTopo />
+        <Novidades />
         <AlertsBell />
         <AvisoDePropostaEmDestaque />
         <UserMenu />
