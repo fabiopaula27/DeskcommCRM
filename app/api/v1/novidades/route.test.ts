@@ -97,9 +97,18 @@ describe("GET /novidades", () => {
     expect(body.meta.nao_lidas).toEqual({ funcao: 0, correcao: 1 });
     expect(body.meta.has_more).toBe(false);
   });
-  it("filtro=nao_lidas exclui as lidas na consulta", async () => {
-    await get("?filtro=nao_lidas");
-    expect(h.chamadas).toContainEqual(["platform_news.not", ["id", "in", `(${N1})`]]);
+  it("filtro=nao_lidas exclui as lidas sem pôr os ids lidos na URL", async () => {
+    h.leituras = [
+      { news_id: N1 },
+      ...Array.from({ length: 300 }, (_, i) => ({
+        news_id: `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`,
+      })),
+    ];
+    const body = await (await get("?filtro=nao_lidas")).json();
+    expect(body.data.map((n: { id: string }) => n.id)).toEqual([N2]);
+    expect(h.chamadas.some(([n]) => n === "platform_news.not")).toBe(false);
+    const ids = h.chamadas.find(([n]) => n === "platform_news.in")?.[1][1] as string[];
+    expect(ids.length).toBeLessThanOrEqual(11);
   });
   it("cursor inválido → 400", async () => {
     expect((await get("?cursor=xxx")).status).toBe(400);

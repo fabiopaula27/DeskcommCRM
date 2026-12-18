@@ -65,33 +65,64 @@ export async function GET(req: NextRequest): Promise<Response> {
     ((leituras ?? []) as unknown as Array<{ news_id: string }>).map((l) => l.news_id),
   );
 
-  let q = admin.from("platform_news" as never).select(COLUNAS_DA_NOVIDADE);
-  if (tipo) q = q.eq("tipo", tipo);
-  if (filtro === "nao_lidas" && lidas.size > 0) q = q.not("id", "in", `(${[...lidas].join(",")})`);
-  if (cursorLido) {
-    q = q.or(
-      `created_at.lt."${cursorLido.created_at}",and(created_at.eq."${cursorLido.created_at}",id.lt.${cursorLido.id})`,
-    );
+  // Todas as novidades (id, tipo, data) — base da contagem de não lidas e,
+  // no filtro "Não lidas", da escolha da página em memória: pôr os ids LIDOS
+  // num `not.in.(...)` fazia a URL crescer a cada leitura até estourar.
+  const { data: todas, error: erroContagem } = await admin
+    .from("platform_news" as never)
+    .select("id, tipo, created_at");
+  if (erroContagem) return falha();
+  type Resumida = { id: string; tipo: keyof typeof naoLidas; created_at: string };
+  const resumidas = (todas ?? []) as unknown as Resumida[];
+  const naoLidas = { funcao: 0, correcao: 0 };
+  for (const n of resumidas) {
+    if (!lidas.has(n.id) && n.tipo in naoLidas) naoLidas[n.tipo] += 1;
   }
-  const { data, error } = await q
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(POR_PAGINA + 1);
-  if (error) return falha();
 
-  const linhas = (data ?? []) as unknown as Novidade[];
+  let linhas: Novidade[];
+  if (filtro === "nao_lidas") {
+    const depoisDoCursor = (n: Resumida) => {
+      if (!cursorLido) return true;
+      const a = Date.parse(n.created_at);
+      const c = Date.parse(cursorLido.created_at);
+      return a < c || (a === c && n.id < cursorLido.id);
+    };
+    const candidatos = resumidas
+      .filter((n) => !lidas.has(n.id) && (!tipo || n.tipo === tipo) && depoisDoCursor(n))
+      .sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at) || (y.id < x.id ? -1 : 1))
+      .slice(0, POR_PAGINA + 1)
+      .map((n) => n.id);
+    if (candidatos.length === 0) {
+      linhas = [];
+    } else {
+      const { data, error } = await admin
+        .from("platform_news" as never)
+        .select(COLUNAS_DA_NOVIDADE)
+        .in("id", candidatos)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+      if (error) return falha();
+      linhas = (data ?? []) as unknown as Novidade[];
+    }
+  } else {
+    let q = admin.from("platform_news" as never).select(COLUNAS_DA_NOVIDADE);
+    if (tipo) q = q.eq("tipo", tipo);
+    if (cursorLido) {
+      q = q.or(
+        `created_at.lt."${cursorLido.created_at}",and(created_at.eq."${cursorLido.created_at}",id.lt.${cursorLido.id})`,
+      );
+    }
+    const { data, error } = await q
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(POR_PAGINA + 1);
+    if (error) return falha();
+    linhas = (data ?? []) as unknown as Novidade[];
+  }
+
   const pagina = linhas.slice(0, POR_PAGINA);
   const ultima = pagina[pagina.length - 1];
   const temMais = linhas.length > POR_PAGINA;
-
-  const { data: todas, error: erroContagem } = await admin
-    .from("platform_news" as never)
-    .select("id, tipo");
-  if (erroContagem) return falha();
-  const naoLidas = { funcao: 0, correcao: 0 };
-  for (const n of (todas ?? []) as unknown as Array<{ id: string; tipo: keyof typeof naoLidas }>) {
-    if (!lidas.has(n.id) && n.tipo in naoLidas) naoLidas[n.tipo] += 1;
-  }
 
   return ok(
     pagina.map((n) => ({ ...n, lida: lidas.has(n.id) })),
