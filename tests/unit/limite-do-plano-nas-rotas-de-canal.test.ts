@@ -18,7 +18,7 @@ const ler = (arquivo: string) => readFileSync(join(RAIZ, arquivo), "utf8");
 const ROTAS = [
   "app/api/v1/channel-sessions/route.ts",
   "app/api/v1/onboarding/whatsapp/session/route.ts",
-  "app/api/v1/channels/official/route.ts",
+  "lib/channels/meta/conectar.ts",
   "app/api/v1/channels/partner/route.ts",
   "app/api/v1/channels/social/route.ts",
   "app/api/v1/channels/graph-partner/route.ts",
