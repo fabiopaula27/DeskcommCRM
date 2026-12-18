@@ -984,6 +984,25 @@ nenhuma tela a gravava.
    cadastrado pela tela, Conexões mostrava o token errado (ou "defina no
    servidor"). Passou a perguntar ao resolvedor.
 
+## J23 — Conectar o canal oficial pela janela da Meta (Embedded Signup) `[P0]`
+
+O formulário manual (colar Phone Number ID, WABA ID e token) saiu de Conexões ›
+API Oficial (Meta). O admin da organização clica "Conectar com a Meta", a janela
+oficial abre, e o servidor troca o `code` por token. Spec:
+`tests/e2e/canal-oficial-janela-da-meta.spec.ts` (SDK do Facebook falso por
+`page.route`, Graph num receptor local na 3994 via `META_GRAPH_BASE_URL`), na
+`SPECS_PARTE_5`. Evidência e checklist da prova real em
+`evidence/meta-embedded-signup/README.md`.
+
+| # | Caso | Resultado |
+|---|---|---|
+| J23.1 | Instalação sem App ID/config_id: aviso, nenhum botão; platform admin vê link para `/admin/meta` | **ESCRITO, NÃO EXECUTADO** (2026-12-18) — spec caso (1); a sessão não tinha Supabase/Docker para rodar o Playwright |
+| J23.2 | Dono cadastra chave secreta, App ID e config_id em `/admin/meta` | **ESCRITO, NÃO EXECUTADO** — spec caso (2) |
+| J23.3 | Janela emite `FINISH` + `code` → conectado com número, estado do webhook e do registro; registro recusado mostra "Tentar de novo"; "Ver PIN" mostra 6 dígitos | **ESCRITO, NÃO EXECUTADO** — spec caso (3) |
+| J23.4 | Cancelar a janela / `FB.login` sem `code`: nada vai ao servidor, "Conexão cancelada" | **PASS (unit)** — teste do `BotaoConectarComMeta` |
+| J23.5 | Reconectar resolve o aviso `meta_token_invalid` da Central (laço fechado) | **PASS (unit)** — `lib/channels/meta/conectar.test.ts`, `lib/channels/meta/token-invalido.test.ts` |
+| J23.6 | Meta de verdade (domínio público HTTPS, número novo e coexistência) | **NÃO COBERTO** — prova manual pendente; checklist no README da evidência |
+
 ---
 
 ## Lote 8 da triagem — Agenda e Contatos provados em tela (2026-09-15)

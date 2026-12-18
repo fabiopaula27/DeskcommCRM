@@ -84,7 +84,7 @@ function servico(): SupabaseClient {
  * pela Admin API, que só pagina. O teto de 5 páginas existe para o erro ser
  * "não achei o usuário" e não um laço infinito num banco grande.
  */
-async function idPorEmail(email: string): Promise<string> {
+export async function idPorEmail(email: string): Promise<string> {
   const svc = servico();
   for (let pagina = 1; pagina <= 5; pagina++) {
     const { data, error } = await svc.auth.admin.listUsers({ page: pagina, perPage: 200 });

@@ -1,5 +1,7 @@
 # Tela de conexão do canal oficial — o que foi provado e o que não
 
+> **Histórico (2026-12-18):** `tests/journeys/canal-oficial.spec.ts` foi removida junto do formulário manual; a prova atual é `tests/e2e/canal-oficial-janela-da-meta.spec.ts`.
+
 Jornada em `tests/journeys/canal-oficial.spec.ts`, contra build de produção e a
 Graph API real.
 

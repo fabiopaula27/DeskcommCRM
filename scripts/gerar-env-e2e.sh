@@ -174,6 +174,12 @@ JEV_API_BASE_URL=http://127.0.0.1:3996
 # e do next start.
 COBRANCA_API_BASE_URL_TESTE=http://127.0.0.1:3995
 
+# A Graph API da Meta fala com o receptor que a spec canal-oficial-janela-da-meta
+# sobe nesta porta (3994, vizinha da cobranca). Fora daquela spec nada escuta aqui:
+# chamada a Graph em outra spec falha com "rede indisponivel", como falharia contra
+# a Meta de verdade com credencial de teste.
+META_GRAPH_BASE_URL=http://127.0.0.1:3994
+
 # Placeholders: 'next start' roda em NODE_ENV=production, e lib/env.ts exige
 # estas vars em produção. As specs não exercitam os serviços por trás delas.
 # Local e CI falham pelos mesmos motivos porque leem ESTE arquivo: o workflow
