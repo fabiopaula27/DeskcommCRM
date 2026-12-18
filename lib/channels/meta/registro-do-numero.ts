@@ -61,7 +61,7 @@ export async function registrarNumeroComPinGuardado(input: {
     pin,
   });
   const erro = res.ok ? null : `${PREFIXO_DO_ERRO_DE_REGISTRO}${res.motivo}`;
-  // `meta_register_em` = quando o /register CONCLUIU com sucesso (migration 9129).
+  // `meta_register_em` = quando o /register CONCLUIU com sucesso (migration 9130).
   const salvo = await gravar(admin, orgId, channelSessionId, {
     meta_register_erro: erro,
     ...(res.ok ? { meta_register_em: new Date().toISOString() } : {}),
