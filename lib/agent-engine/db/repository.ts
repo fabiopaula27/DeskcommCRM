@@ -138,6 +138,9 @@ export type InboxKind =
   // sem resposta e a Central vazia. UM item por incidente (índice único
   // parcial), fechado sozinho quando o login volta pela tela de Credenciais.
   | 'assinatura_desconectada'
+  // (migration 9131) O envio pelo canal oficial voltou da Graph com `code 190`:
+  // o token expirou ou foi revogado. Abre UM item por sessão (ref channel_session).
+  | 'meta_token_invalid'
   | 'other';
 
 export interface InboxItemRow {

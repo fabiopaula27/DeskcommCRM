@@ -201,6 +201,9 @@ export const POLITICAS_DE_AVISO = {
   // Credenciais. O botão diz o que fazer ("Reconectar"), não "revisar", porque
   // nada há para inspecionar: a conta precisa ser conectada de novo.
   assinatura_desconectada: { refs: [], orientacao: "A conta que paga a assinatura recusou o login. Reconecte em IA › Credenciais; este aviso se resolve sozinho quando o login voltar.", geral: { papel: "admin", href: "/app/ai/credentials", rotulo: "Reconectar a assinatura" } },
+  // O token da Meta foi recusado (Graph 190): nada se resolve sozinho até alguém
+  // refazer a conexão oficial em Conexões.
+  meta_token_invalid: { refs: ["channel_session"], orientacao: "Reconecte o canal oficial em Conexões › API Oficial (Meta). Enquanto a conexão não for refeita, as mensagens por este número não saem." },
   other: { refs: ["agenda_reminder_sender", "lead", "channel_session", "appointment", "ai_agent", "ai_provider_credential", "agent_case"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 

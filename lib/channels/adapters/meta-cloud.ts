@@ -23,6 +23,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { metaContactsPayload } from "@/lib/channels/meta/contact-card";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { metaCloudTemplateOps } from "@/lib/channels/meta/templates";
+import {
+  avisarTokenInvalido,
+  GRAPH_CODIGO_TOKEN_INVALIDO,
+} from "@/lib/channels/meta/token-invalido";
 import { resolveMetaCreds } from "../meta/credentials";
 import type {
   ChannelAdapter,
@@ -368,6 +372,18 @@ export const metaCloudAdapter: ChannelAdapter = {
       // `details` é o campo que diz QUAL parâmetro divergiu; sem ele o operador lê
       // "Parameter format does not match" e não tem pista nenhuma.
       const detalhe = body.error?.error_data?.details ?? body.error?.message ?? `http_${res.status}`;
+      // Token inválido/expirado: abre o aviso de reconexão na Central. Lateral —
+      // `avisarTokenInvalido` nunca lança e o erro abaixo segue sendo o do envio.
+      if (body.error?.code === GRAPH_CODIGO_TOKEN_INVALIDO) {
+        try {
+          await avisarTokenInvalido(createAdminClient(), {
+            organizationId: envelope.organizationId,
+            phoneNumberId: creds.phoneNumberId,
+          });
+        } catch {
+          // já registrado em log por quem avisa; não troca o erro do envio
+        }
+      }
       throw new Error(`meta_${body.error?.code ?? res.status}: ${detalhe}`);
     }
 

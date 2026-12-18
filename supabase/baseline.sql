@@ -10489,6 +10489,9 @@ alter table public.agent_inbox_items
     -- razões de sempre (#159, bloco único por constraint) e o item nasce SEM
     -- referência: o destino é a tela de Credenciais, para quem administra.
     'assinatura_desconectada',
+    -- (migration 9131) token da Meta recusado (Graph code 190): um aviso por
+    -- sessão enquanto aberto, para o operador reconectar o canal oficial.
+    'meta_token_invalid',
     'other'
   ));
 
@@ -75947,3 +75950,28 @@ comment on column public.channel_sessions.meta_register_em is
   'Quando o /register da Cloud API foi concluído com sucesso.';
 comment on column public.channel_sessions.meta_onboarding_modo is
   'Como o número entrou pelo Embedded Signup: novo | coexistencia.';
+
+-- ---- meta token inválido na Central (migration 9131) ----
+-- (o valor 'meta_token_invalid' entra no bloco único de agent_inbox_items_kind_check)
+-- Um canal com token inválido = um aviso ABERTO (dedupe antes do índice, para o
+-- update.sh de qualquer clone nunca quebrar ao criá-lo). Mesmo padrão da 0589.
+with repetidas as (
+  select id,
+         row_number() over (
+           partition by organization_id, kind, ref_id
+           order by created_at asc, id asc
+         ) as ordem
+    from public.agent_inbox_items
+   where status = 'open'
+     and kind = 'meta_token_invalid'
+)
+update public.agent_inbox_items i
+   set status = 'resolved',
+       resolved_at = now()
+  from repetidas r
+ where i.id = r.id
+   and r.ordem > 1;
+
+create unique index if not exists agent_inbox_meta_token_invalid_aberto_unico
+  on public.agent_inbox_items (organization_id, kind, ref_id)
+  where status = 'open' and kind = 'meta_token_invalid';

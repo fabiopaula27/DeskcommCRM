@@ -129,6 +129,7 @@ export const KIND_LABEL = {
   // "parou de responder" é o que faz quem lê a Central agir — e a ação é uma
   // só, reconectar em Credenciais.
   assinatura_desconectada: "A conta do ChatGPT desconectou — a IA parou de responder",
+  meta_token_invalid: "A conexão com a Meta expirou — reconecte o canal oficial",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 

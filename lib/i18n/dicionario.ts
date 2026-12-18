@@ -19025,6 +19025,12 @@ export const DICIONARIO: Traducoes = {
   "Uma tarefa venceu sem conclusão": {
     es: "Una tarea venció sin terminarse",
   },
+  "A conexão com a Meta expirou — reconecte o canal oficial": {
+    es: "La conexión con Meta expiró — reconecta el canal oficial",
+  },
+  "Reconecte o canal oficial em Conexões › API Oficial (Meta). Enquanto a conexão não for refeita, as mensagens por este número não saem.": {
+    es: "Reconecta el canal oficial en Conexiones › API Oficial (Meta). Mientras la conexión no se rehaga, los mensajes por este número no salen.",
+  },
   "Abra a tarefa e conclua antes do prazo — ou reagende agora, se já dá para ver que não vai caber.": {
     es: "Abre la tarea y cúmplela antes del plazo — o reprograma ahora, si ya ves que no va a caber.",
   },
