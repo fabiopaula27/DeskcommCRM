@@ -116,6 +116,7 @@ describe("PDF do relatório", () => {
     expect(variacao(95, 100)).toBe("▼ 5% vs período anterior");
     expect(variacao(5, 5)).toBe("igual ao período anterior");
     expect(variacao(5, 0)).toBe("sem base");
+    expect(variacao(0, 0)).toBe("sem base");
     expect(variacao(null, 3)).toBe("indisponível");
   });
 
@@ -135,9 +136,9 @@ describe("PDF do relatório", () => {
   });
 
   it("PDF válido com logo inválida e todos os gráficos", async () => {
-    const buf = await gerarPdfDoRelatorio(cheio, { ...op, logo: "data:image/png;base64,AAAA" });
+    const buf = await gerarPdfDoRelatorio(cheio, { ...op, logo: `data:image/png;base64,${"A".repeat(160)}` });
     expect(buf.subarray(0, 4).toString()).toBe("%PDF");
-    const t = textos(montarRelatorio(cheio, { ...op, logo: "data:image/png;base64,AAAA" })).join("|");
+    const t = textos(montarRelatorio(cheio, { ...op, logo: `data:image/png;base64,${"A".repeat(160)}` })).join("|");
     expect(t).toContain("SOLUTCRM");
   }, 30_000);
 
@@ -168,5 +169,14 @@ describe("PDF do relatório", () => {
     expect(t).toContain("Relatório\u00a0Gerencial".replace("\u00a0", ""));
     expect(t).toContain("ConsumodeIA");
     expect(t).toContain("Atendimento");
+  }, 30_000);
+
+  it("seção maior que uma página quebra em vez de cortar (60 atendentes)", async () => {
+    const atendentes = Array.from({ length: 60 }, (_, i) => ({ nome: `Atendente ${i}`, conversas: i, mensagens: i, vendas: 0 }));
+    const d: DadosDoPdf = { ...cheio, abas: ["atendimento"], atendimento: { ...cheio.atendimento!, atendentes } };
+    const buf = await gerarPdfDoRelatorio(d, op);
+    expect(textoDoPdf(buf)).toContain("Atendente 59");
+    const paginas = buf.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) ?? [];
+    expect(paginas.length).toBeGreaterThan(1);
   }, 30_000);
 });

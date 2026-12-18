@@ -155,7 +155,7 @@ function Rastreador({ r }: { r: DadosDoRastreador }) {
 /** Comparação de um cartão do resumo com o período anterior. */
 export function variacao(atual: number | null, anterior: number | null): string {
   if (atual === null) return "indisponível";
-  if (anterior === null || anterior === 0) return atual === anterior ? "igual ao período anterior" : "sem base";
+  if (anterior === null || anterior === 0) return "sem base";
   if (atual === anterior) return "igual ao período anterior";
   const p = Math.round((Math.abs(atual - anterior) / anterior) * 100);
   return `${atual > anterior ? "▲" : "▼"} ${p}% vs período anterior`;
@@ -164,7 +164,11 @@ export function variacao(atual: number | null, anterior: number | null): string 
 /** Data URI de logo utilizável pelo `<Image>`; qualquer outra coisa vira nome em texto. */
 export function logoValida(logo: string | null): string | null {
   if (logo === null || logo.length < 100) return null;
-  return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) ? logo : null;
+  const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(logo);
+  if (!m) return null;
+  // O corpo precisa começar pela assinatura do formato declarado: corpo corrompido vira nome em texto.
+  const assinatura = m[1] === "png" ? "iVBORw0KGgo" : "/9j/";
+  return m[2]!.startsWith(assinatura) ? logo : null;
 }
 
 function partesNoFuso(d: Date, tz: string) {
@@ -199,8 +203,11 @@ function CartaoDoResumo({ rotulo, c, valor }: { rotulo: string; c: Cartao; valor
 
 function Secao({ aba, children }: { aba: AbaDoPdf; children: React.ReactNode }) {
   return (
-    <View style={s.secao} wrap={false}>
-      <Titulo>{ROTULO_DA_ABA[aba]}</Titulo>
+    <View style={s.secao}>
+      {/* A seção quebra entre páginas; o título não fica órfão no pé da página. */}
+      <View minPresenceAhead={60}>
+        <Titulo>{ROTULO_DA_ABA[aba]}</Titulo>
+      </View>
       {children}
     </View>
   );
