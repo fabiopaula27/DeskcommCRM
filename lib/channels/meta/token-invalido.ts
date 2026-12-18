@@ -81,3 +81,33 @@ export async function avisarTokenInvalido(
     return "falhou";
   }
 }
+
+/**
+ * Fecha o laço: reconectar com sucesso resolve o aviso de token inválido aberto
+ * para aquela sessão. Sem isto o aviso ficava na Central depois do conserto.
+ * Escopado à organização; NUNCA lança (lateral à conexão, que já deu certo).
+ */
+export async function resolverAvisoDeTokenInvalido(
+  db: SupabaseClient,
+  alvo: { organizationId: string; channelSessionId: string },
+): Promise<boolean> {
+  try {
+    const { error } = await db
+      .from("agent_inbox_items")
+      .update({ status: "resolved", resolved_at: new Date().toISOString() })
+      .eq("organization_id", alvo.organizationId)
+      .eq("kind", KIND_META_TOKEN_INVALID)
+      .eq("ref_id", alvo.channelSessionId)
+      .eq("status", "open");
+    if (error) {
+      logger.warn("[meta-token-invalido] resolução do aviso falhou", { detail: error.message });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logger.warn("[meta-token-invalido] resolução interrompida", {
+      erro: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}

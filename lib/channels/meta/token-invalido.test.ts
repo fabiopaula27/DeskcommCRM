@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { avisarTokenInvalido, KIND_META_TOKEN_INVALID } from "./token-invalido";
+import { avisarTokenInvalido, KIND_META_TOKEN_INVALID, resolverAvisoDeTokenInvalido } from "./token-invalido";
 
 interface Estado {
   sessao: { id: string } | null;
@@ -78,5 +78,48 @@ describe("avisarTokenInvalido", () => {
     const { db: db2 } = fakeDb({ insertErro: { code: "XX", message: "x" } });
     expect(await avisarTokenInvalido(db2, alvo)).toBe("falhou");
     void vi;
+  });
+});
+
+describe("resolverAvisoDeTokenInvalido", () => {
+  function fakeUpdate(erro: { message: string } | null = null, lanca = false) {
+    const chamadas: { valores?: Record<string, unknown>; filtros: unknown[] } = { filtros: [] };
+    const db = {
+      from(tabela: string) {
+        chamadas.filtros.push(["tabela", tabela]);
+        const q: Record<string, unknown> = {
+          update: (v: Record<string, unknown>) => {
+            if (lanca) throw new Error("boom");
+            chamadas.valores = v;
+            return q;
+          },
+          eq: (c: string, v: unknown) => (chamadas.filtros.push([c, v]), q),
+          then: (res: (x: unknown) => unknown) => Promise.resolve({ error: erro }).then(res),
+        };
+        return q;
+      },
+    };
+    return { db: db as never, chamadas };
+  }
+
+  it("marca resolvido o aviso aberto daquela sessão, filtrando a organização", async () => {
+    const { db, chamadas } = fakeUpdate();
+    expect(await resolverAvisoDeTokenInvalido(db, { organizationId: "org-1", channelSessionId: "ses-1" })).toBe(true);
+    expect(chamadas.valores).toMatchObject({ status: "resolved" });
+    expect(typeof chamadas.valores?.resolved_at).toBe("string");
+    expect(chamadas.filtros).toEqual(
+      expect.arrayContaining([
+        ["tabela", "agent_inbox_items"],
+        ["organization_id", "org-1"],
+        ["kind", KIND_META_TOKEN_INVALID],
+        ["ref_id", "ses-1"],
+        ["status", "open"],
+      ]),
+    );
+  });
+
+  it("nunca lança: erro do banco ou exceção viram false", async () => {
+    expect(await resolverAvisoDeTokenInvalido(fakeUpdate({ message: "x" }).db, { organizationId: "o", channelSessionId: "s" })).toBe(false);
+    expect(await resolverAvisoDeTokenInvalido(fakeUpdate(null, true).db, { organizationId: "o", channelSessionId: "s" })).toBe(false);
   });
 });

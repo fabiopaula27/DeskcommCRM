@@ -8,6 +8,7 @@
  */
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
+import { resolverAvisoDeTokenInvalido } from "@/lib/channels/meta/token-invalido";
 import { validateMetaCredentials } from "@/lib/channels/meta/validate-credentials";
 import {
   registrarWebhookDaSessao,
@@ -197,6 +198,10 @@ export async function conectarCanalOficial(input: {
   if (!idDaSessao) {
     return { ok: false, status: 500, code: "internal_error", message: "channel_session_write_failed" };
   }
+
+  // Laço fechado: a credencial nova acabou de ser validada na Graph e gravada, então
+  // o aviso "a conexão com a Meta expirou" desta sessão perdeu o motivo. Nunca lança.
+  await resolverAvisoDeTokenInvalido(admin, { organizationId: orgId, channelSessionId: idDaSessao });
 
   // ─── O webhook DESTE número, registrado pela própria instalação (fatia F1) ──
   // DEPOIS de gravar, nunca antes: o GET de verificação da Meta chega no instante
