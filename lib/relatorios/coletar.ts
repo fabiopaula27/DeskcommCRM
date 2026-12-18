@@ -60,7 +60,14 @@ export async function coletarDadosDoPdf(
   const base = { p_org: args.orgId, p_from: args.from.toISOString(), p_to: args.to.toISOString() };
   const comTz = { ...base, p_tz: args.tz };
   const chamar = (nome: string, a: Record<string, unknown>) =>
-    (supabase.rpc(nome, a) as unknown as Promise<Rpc>).catch((e: unknown) => ({ data: null, error: e }));
+    // O builder do PostgREST é "thenable" mas NÃO tem `.catch` — chamar direto
+    // lançava e derrubava o PDF inteiro. `then(ok, ko)` cobre os dois casos.
+    Promise.resolve()
+      .then(() => supabase.rpc(nome, a) as unknown as PromiseLike<Rpc>)
+      .then(
+        (r) => r,
+        (e: unknown): Rpc => ({ data: null, error: e }),
+      );
 
   const [at, ld, fu, me, pr, tp, ia, rastreador] = await Promise.all([
     chamar("fn_relatorio_atendimento", { ...comTz, p_user: null }),

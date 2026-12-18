@@ -34,3 +34,19 @@ describe("nomes de atendentes no PDF", () => {
     expect(d.atendimento?.atendentes[0]?.nome).toBe("Sem atendente");
   });
 });
+
+describe("chamadas ao banco no PDF", () => {
+  it("rpc que devolve thenable sem .catch (como o PostgREST) não derruba a coleta", async () => {
+    const thenable = (v: unknown) => ({ then: (ok: (x: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(v).then(ok, ko) });
+    const rpc = vi.fn((nome: string) =>
+      thenable(nome === "fn_relatorio_leads" ? { data: { leads_total: 7, vendedores: [] }, error: null } : { data: null, error: { code: "x" } }),
+    );
+    const d = await coletarDadosDoPdf(
+      { rpc } as never,
+      { orgId: U, tz: "America/Sao_Paulo", from: new Date("2026-12-01T03:00:00Z"), to: new Date("2026-12-02T03:00:00Z"), de: "2026-12-01", ate: "2026-12-01" },
+      async () => new Map(),
+      async () => null,
+    );
+    expect(d.leads?.leads).toBe(7);
+  });
+});
