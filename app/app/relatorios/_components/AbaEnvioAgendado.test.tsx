@@ -76,4 +76,38 @@ describe("AbaEnvioAgendado", () => {
     fireEvent.change(screen.getByLabelText("Telefone 1"), { target: { value: "16 99999" } });
     expect((screen.getByRole("button", { name: "Salvar agendamento" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("PUT envia abas null com Todas e ['ia'] quando só IA está marcada", async () => {
+    get.mockResolvedValue({ data: { disponivel: true, agendamento: null, canais: [] } });
+    put.mockResolvedValue({ data: { salvo: true } });
+    renderizar();
+    await screen.findByText("Envio agendado de relatórios");
+    fireEvent.change(screen.getByLabelText("E-mail 1"), { target: { value: "gestor@empresa.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar agendamento" }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![1]).toMatchObject({ abas: null });
+
+    fireEvent.click(screen.getByLabelText("Todas as abas"));
+    fireEvent.click(screen.getByLabelText("Consumo de IA"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar agendamento" }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put.mock.calls[1]![1]).toMatchObject({ abas: ["ia"] });
+  });
+
+  it("carrega as abas gravadas", async () => {
+    get.mockResolvedValue({
+      data: {
+        disponivel: true,
+        agendamento: {
+          ativo: true, frequencia: "diario", horario: "08:00:00", emails: ["a@x.com"], telefones: [],
+          channel_session_id: null, ultimo_envio_em: null, ultimo_erro: null, ultimo_periodo: null, abas: ["funil"],
+        },
+        canais: [],
+      },
+    });
+    renderizar();
+    await screen.findByText("Envio agendado de relatórios");
+    expect((screen.getByLabelText("Funil") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Todas as abas") as HTMLInputElement).checked).toBe(false);
+  });
 });

@@ -1,5 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const toastError = vi.fn();
+vi.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastError(...a), success: vi.fn() } }));
+const relatorio = vi.fn();
+vi.mock("@/hooks/relatorios/useRelatorio", () => ({ useRelatorio: (...a: unknown[]) => relatorio(...a) }));
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("next/navigation", () => ({
@@ -52,12 +57,6 @@ describe("RelatoriosClient", () => {
     expect(screen.getByText("conteudo-funil")).toBeTruthy();
   });
 
-  it("botão PDF baixa o arquivo gerado no servidor para o período", () => {
-    render(<RelatoriosClient {...props} />);
-    const link = screen.getByRole("link", { name: "Baixar PDF" }) as HTMLAnchorElement;
-    expect(link.getAttribute("href")).toMatch(/^\/api\/v1\/reports\/pdf\?from=2026-11-01T03/);
-  });
-
   it("a aba ativa tem texto branco", () => {
     render(<RelatoriosClient {...props} />);
     const aba = screen.getByRole("tab", { name: "Atendimento" });
@@ -66,30 +65,116 @@ describe("RelatoriosClient", () => {
     expect(aba.className).not.toContain("text-accent-fg");
   });
 
-  it("o PDF usa as datas dos campos, sem precisar Aplicar", () => {
-    render(<RelatoriosClient {...props} />);
-    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-10-05" } });
-    fireEvent.change(screen.getByLabelText("Até"), { target: { value: "2026-10-09" } });
-    const link = screen.getByRole("link", { name: "Baixar PDF" }) as HTMLAnchorElement;
-    const q = new URLSearchParams(link.getAttribute("href")!.split("?")[1]);
-    expect(q.get("from")).toBe("2026-10-05T03:00:00.000Z");
-    expect(q.get("to")).toBe("2026-10-10T03:00:00.000Z");
-  });
-
-  it("período inválido desabilita o PDF", () => {
-    render(<RelatoriosClient {...props} />);
-    fireEvent.change(screen.getByLabelText("De"), { target: { value: "" } });
-    const el = screen.getByText("Baixar PDF");
-    expect(el.closest("a")?.getAttribute("href") ?? null).toBeNull();
-    expect(el.closest("[aria-disabled='true']")).toBeTruthy();
-  });
-
   it("aba Envio agendado mostra a configuração", () => {
     render(<RelatoriosClient {...props} />);
     const aba = screen.getByRole("tab", { name: "Envio agendado" });
     fireEvent.mouseDown(aba);
     fireEvent.click(aba);
     expect(screen.getByText("conteudo-envio")).toBeTruthy();
+  });
+});
+
+describe("Baixar PDF por abas", () => {
+  const criarUrl = vi.fn(() => "blob:x");
+  const revogar = vi.fn();
+  let cliques: HTMLAnchorElement[] = [];
+  const clickOriginal = HTMLAnchorElement.prototype.click;
+
+  beforeEach(() => {
+    toastError.mockReset();
+    criarUrl.mockClear();
+    relatorio.mockReset();
+    relatorio.mockReturnValue({ data: undefined });
+    cliques = [];
+    Object.assign(URL, { createObjectURL: criarUrl, revokeObjectURL: revogar });
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      cliques.push(this);
+    };
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    HTMLAnchorElement.prototype.click = clickOriginal;
+  });
+
+  function abrirEEscolherLeads() {
+    render(<RelatoriosClient {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar PDF" }));
+    fireEvent.click(screen.getByLabelText("Todas as abas"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByLabelText("Leads & Vendas"));
+  }
+
+  it("clicar em Baixar PDF abre a janela; sem aba marcada, Gerar PDF fica desabilitado", () => {
+    render(<RelatoriosClient {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar PDF" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Todas as abas"));
+    expect((screen.getByRole("button", { name: "Gerar PDF" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("chama a rota com as abas e mostra Gerando… enquanto espera", async () => {
+    let resolver: (r: Response) => void = () => {};
+    const fetchMock = vi.fn(() => new Promise<Response>((r) => (resolver = r)));
+    vi.stubGlobal("fetch", fetchMock);
+    abrirEEscolherLeads();
+    fireEvent.click(screen.getByRole("button", { name: "Gerar PDF" }));
+    const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
+    expect(url).toMatch(/^\/api\/v1\/reports\/pdf\?from=2026-11-01T03.*&to=.*&abas=leads$/);
+    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ credentials: "same-origin" });
+    const botao = screen.getByRole("button", { name: "Gerando…" }) as HTMLButtonElement;
+    expect(botao.disabled).toBe(true);
+    await act(async () => {
+      resolver(new Response("%PDF", { status: 200, headers: { "content-type": "application/pdf" } }));
+    });
+  });
+
+  it("erro 500: a mensagem vai para o aviso e nada é baixado", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code: "internal", message: "Não consegui gerar o PDF agora." } }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    abrirEEscolherLeads();
+    fireEvent.click(screen.getByRole("button", { name: "Gerar PDF" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Não consegui gerar o PDF agora."));
+    expect(cliques).toHaveLength(0);
+    expect(criarUrl).not.toHaveBeenCalled();
+  });
+
+  it("200: baixa com o nome do content-disposition", async () => {
+    criarUrl.mockClear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response("%PDF", {
+          status: 200,
+          headers: {
+            "content-type": "application/pdf",
+            "content-disposition": 'attachment; filename="Marca_Relatorio_01-11-2026_a_26-11-2026.pdf"',
+          },
+        }),
+      ),
+    );
+    abrirEEscolherLeads();
+    fireEvent.click(screen.getByRole("button", { name: "Gerar PDF" }));
+    await waitFor(() => expect(cliques).toHaveLength(1));
+    expect(cliques[0]!.download).toBe("Marca_Relatorio_01-11-2026_a_26-11-2026.pdf");
+    expect(criarUrl).toHaveBeenCalled();
+  });
+
+  it("período sem dados mostra o aviso sem bloquear", () => {
+    relatorio.mockImplementation((aba: string) =>
+      aba === "atendimento"
+        ? { data: { data: { disponivel: true, conversas_resumo: { total: 0 } } } }
+        : { data: { data: { disponivel: true, leads_total: 0 } } },
+    );
+    render(<RelatoriosClient {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar PDF" }));
+    expect(screen.getByText("Não há dados neste período; o PDF sairá vazio.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Gerar PDF" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

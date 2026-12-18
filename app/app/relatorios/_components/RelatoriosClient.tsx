@@ -7,11 +7,22 @@
  */
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/hooks/i18n/useT";
+import { useRelatorio } from "@/hooks/relatorios/useRelatorio";
+import type { AbaDoPdf } from "@/lib/relatorios/abas";
 import { inicioDoDia, somarDias } from "@/lib/relatorios/periodo";
 
 import { AbaAtendimento } from "./AbaAtendimento";
@@ -22,6 +33,7 @@ import { AbaLeadsEVendas } from "./AbaLeadsEVendas";
 import { AbaMetasEProdutos } from "./AbaMetasEProdutos";
 import { AbaRastreador } from "./AbaRastreador";
 import { AbaTemplates } from "./AbaTemplates";
+import { EscolhaDeAbas } from "./EscolhaDeAbas";
 
 export type Pessoa = { user_id: string; nome: string };
 export type FunilOpcao = { id: string; nome: string };
@@ -45,6 +57,46 @@ type ValorDaAba = (typeof ABAS)[number]["valor"];
 
 function abaValida(v: string | null): v is ValorDaAba {
   return ABAS.some((a) => a.valor === v);
+}
+
+/** Nome do arquivo vindo do `content-disposition`; sem ele, um nome genérico. */
+function nomeDoArquivo(disposicao: string | null): string {
+  const m = disposicao?.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+  const bruto = m?.[1] ?? m?.[2];
+  if (!bruto) return "Relatorio.pdf";
+  try {
+    return decodeURIComponent(bruto);
+  } catch {
+    return bruto;
+  }
+}
+
+async function mensagemDeErro(r: Response, padrao: string): Promise<string> {
+  try {
+    const corpo = (await r.json()) as { error?: { message?: string } };
+    return corpo.error?.message || padrao;
+  } catch {
+    return padrao;
+  }
+}
+
+/**
+ * Aviso de período zerado: lê o mesmo resumo que a tela já mostra (mesma chave
+ * de cache das abas). Só avisa; não bloqueia a geração.
+ */
+function AvisoDePeriodoVazio({ periodo }: { periodo: FiltrosDoRelatorio }) {
+  const t = useT();
+  const atendimento = useRelatorio<{ disponivel: true; conversas_resumo: { total: number } }>("atendimento", periodo);
+  const leads = useRelatorio<{ disponivel: true; leads_total: number }>("leads", periodo);
+  const a = atendimento.data?.data;
+  const l = leads.data?.data;
+  const vazio = !!a?.disponivel && !!l?.disponivel && a.conversas_resumo.total === 0 && l.leads_total === 0;
+  if (!vazio) return null;
+  return (
+    <p role="status" className="rounded-md border border-border bg-bg p-3 text-sm text-warning-fg">
+      {t("Não há dados neste período; o PDF sairá vazio.")}
+    </p>
+  );
 }
 
 export function RelatoriosClient({
@@ -93,6 +145,40 @@ export function RelatoriosClient({
   const periodoDosCampos = periodoInvalido
     ? { from: "", to: "" }
     : { from: inicioDoDia(de, tz).toISOString(), to: inicioDoDia(somarDias(ate, 1), tz).toISOString() };
+
+  const [janelaAberta, setJanelaAberta] = useState(false);
+  const [abasDoPdf, setAbasDoPdf] = useState<AbaDoPdf[] | null>(null);
+  const [gerando, setGerando] = useState(false);
+  const podeGerar = !periodoInvalido && !gerando && (abasDoPdf === null || abasDoPdf.length > 0);
+
+  async function gerarPdf() {
+    if (!podeGerar) return;
+    const q = new URLSearchParams(periodoDosCampos);
+    if (abasDoPdf !== null) q.set("abas", abasDoPdf.join(","));
+    const padrao = t("Não consegui gerar o PDF agora.");
+    setGerando(true);
+    try {
+      const r = await fetch(`/api/v1/reports/pdf?${q.toString()}`, { credentials: "same-origin" });
+      if (!r.ok) {
+        toast.error(await mensagemDeErro(r, padrao));
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nomeDoArquivo(r.headers.get("content-disposition"));
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setJanelaAberta(false);
+    } catch {
+      toast.error(padrao);
+    } finally {
+      setGerando(false);
+    }
+  }
 
   function gravarNaUrl(proxima: { aba?: string; de?: string; ate?: string }) {
     const p = new URLSearchParams(busca.toString());
@@ -146,19 +232,30 @@ export function RelatoriosClient({
             {t("Aplicar")}
           </Button>
           {/* PDF gerado no servidor: o mesmo arquivo do envio agendado. */}
-          <Button asChild variant="outline">
-            {periodoInvalido ? (
-              <span aria-disabled="true" className="pointer-events-none opacity-50">
-                {t("Baixar PDF")}
-              </span>
-            ) : (
-              <a href={`/api/v1/reports/pdf?${new URLSearchParams(periodoDosCampos).toString()}`} download>
-                {t("Baixar PDF")}
-              </a>
-            )}
+          <Button type="button" variant="outline" disabled={periodoInvalido} onClick={() => setJanelaAberta(true)}>
+            {t("Baixar PDF")}
           </Button>
         </form>
       </header>
+
+      <Dialog open={janelaAberta} onOpenChange={(v) => !gerando && setJanelaAberta(v)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Baixar PDF")}</DialogTitle>
+            <DialogDescription>{t("Escolha as abas que entram no PDF.")}</DialogDescription>
+          </DialogHeader>
+          <EscolhaDeAbas valor={abasDoPdf} onChange={setAbasDoPdf} />
+          {janelaAberta && !periodoInvalido ? <AvisoDePeriodoVazio periodo={periodoDosCampos} /> : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={gerando} onClick={() => setJanelaAberta(false)}>
+              {t("Cancelar")}
+            </Button>
+            <Button type="button" disabled={!podeGerar} onClick={() => void gerarPdf()}>
+              {gerando ? t("Gerando…") : t("Gerar PDF")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Tabs
         value={aba}

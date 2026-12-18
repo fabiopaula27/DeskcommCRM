@@ -13,8 +13,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import type { AbaDoPdf } from "@/lib/relatorios/abas";
 
 import { AvisoDaAba, Bloco, Carregando } from "./blocos/Blocos";
+import { EscolhaDeAbas } from "./EscolhaDeAbas";
 
 type Canal = { id: string; nome: string; telefone: string | null; conectado: boolean };
 type Agendamento = {
@@ -27,6 +29,8 @@ type Agendamento = {
   ultimo_envio_em: string | null;
   ultimo_erro: string | null;
   ultimo_periodo: string | null;
+  /** null = todas as abas. */
+  abas?: AbaDoPdf[] | null;
 };
 type Resposta =
   | { disponivel: false; motivo: string }
@@ -60,6 +64,7 @@ export function AbaEnvioAgendado() {
   const [emails, setEmails] = useState<string[]>([""]);
   const [telefones, setTelefones] = useState<string[]>([]);
   const [canal, setCanal] = useState<string>("");
+  const [abas, setAbas] = useState<AbaDoPdf[] | null>(null);
   const [carregado, setCarregado] = useState(false);
 
   const dados = q.data?.data;
@@ -74,6 +79,7 @@ export function AbaEnvioAgendado() {
       setEmails(a.emails.length > 0 ? a.emails : [""]);
       setTelefones(a.telefones);
       setCanal(a.channel_session_id ?? "");
+      setAbas(a.abas ?? null);
     }
     if (!a?.channel_session_id) {
       const primeiro = dados.canais.find((c) => c.conectado) ?? dados.canais[0];
@@ -102,7 +108,8 @@ export function AbaEnvioAgendado() {
   const emailsOk = emailsLimpos.every((e) => EMAIL.test(e));
   const telefonesOk = telefonesLimpos.every((x) => TELEFONE.test(x));
   const canalOk = telefonesLimpos.length === 0 || !!canal;
-  const podeSalvar = emailsOk && telefonesOk && canalOk && !salvar.isPending;
+  const abasOk = abas === null || abas.length > 0;
+  const podeSalvar = emailsOk && telefonesOk && canalOk && abasOk && !salvar.isPending;
   const a = dados.agendamento;
 
   return (
@@ -122,6 +129,8 @@ export function AbaEnvioAgendado() {
             emails: emailsLimpos,
             telefones: telefonesLimpos,
             channel_session_id: telefonesLimpos.length > 0 ? canal : null,
+            // Sempre enviado: omitir faria o PUT voltar a "todas".
+            abas,
           });
         }}
       >
@@ -160,6 +169,10 @@ export function AbaEnvioAgendado() {
             </select>
             <span className="text-xs text-text-muted">{t("No fuso da empresa. Pode chegar até 15 minutos depois.")}</span>
           </label>
+        </div>
+
+        <div className="rounded-md border border-border p-4">
+          <EscolhaDeAbas valor={abas} onChange={setAbas} />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
@@ -235,6 +248,7 @@ export function AbaEnvioAgendado() {
 
         {!emailsOk ? <p className="text-sm text-error-fg">{t("Confira os e-mails: algum está em formato inválido.")}</p> : null}
         {!telefonesOk ? <p className="text-sm text-error-fg">{t("Confira os telefones: use o formato +5516999999999.")}</p> : null}
+        {!abasOk ? <p className="text-sm text-error-fg">{t("Escolha ao menos uma aba para o PDF.")}</p> : null}
         {!canalOk ? <p className="text-sm text-error-fg">{t("Escolha o número de WhatsApp que vai enviar.")}</p> : null}
 
         {a?.ultimo_envio_em || a?.ultimo_erro ? (
