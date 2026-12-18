@@ -1,3 +1,8 @@
+// @vitest-environment node
+// O PDF precisa do zlib real do Node: sob jsdom o @react-pdf grava streams
+// que nenhum leitor consegue inflar (páginas em branco).
+import { inflateSync } from "node:zlib";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { coletarDadosDoPdf, type DadosDoPdf } from "./coletar";
@@ -134,5 +139,34 @@ describe("PDF do relatório", () => {
     expect(buf.subarray(0, 4).toString()).toBe("%PDF");
     const t = textos(montarRelatorio(cheio, { ...op, logo: "data:image/png;base64,AAAA" })).join("|");
     expect(t).toContain("SOLUTCRM");
+  }, 30_000);
+
+  /** Texto desenhado no PDF: infla os streams e junta as strings dos operadores Tj/TJ. */
+  const textoDoPdf = (buf: Buffer): string => {
+    const bruto = buf.toString("latin1");
+    const re = /stream\r?\n/g;
+    const partes: string[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(bruto))) {
+      const ini = m.index + m[0].length;
+      const fim = bruto.indexOf("endstream", ini);
+      if (fim < 0) break;
+      try {
+        partes.push(inflateSync(buf.subarray(ini, fim)).toString("latin1"));
+      } catch {
+        /* stream que não é deflate (fonte, imagem) */
+      }
+      re.lastIndex = fim + 9;
+    }
+    const hex = [...partes.join("\n").matchAll(/<([0-9a-fA-F]+)>/g)].map((x) => x[1] ?? "");
+    return hex.map((h) => Buffer.from(h, "hex").toString("latin1")).join("");
+  };
+
+  it("o PDF desenhado contém de fato o título e as seções (não só a árvore React)", async () => {
+    const buf = await gerarPdfDoRelatorio(cheio, op);
+    const t = textoDoPdf(buf).replace(/\s+/g, "");
+    expect(t).toContain("Relatório\u00a0Gerencial".replace("\u00a0", ""));
+    expect(t).toContain("ConsumodeIA");
+    expect(t).toContain("Atendimento");
   }, 30_000);
 });
