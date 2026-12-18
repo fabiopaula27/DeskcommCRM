@@ -8,6 +8,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { carregarFacebookSdk, type FBLoginResposta } from "./facebook-sdk";
 
+export const ESPERA_DOS_IDS_MS = 15_000;
+
 type Modo = "novo" | "coexistencia";
 interface Ids {
   phone_number_id: string;
@@ -43,15 +45,34 @@ export function BotaoConectarComMeta(props: {
   const code = useRef<string | null>(null);
   const cancelado = useRef(false);
   const enviado = useRef(false);
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function pararEspera() {
+    if (espera.current) clearTimeout(espera.current);
+    espera.current = null;
+  }
+  useEffect(() => pararEspera, []);
 
   function talvezEnviar() {
     if (enviado.current || cancelado.current || !ids.current || !code.current) return;
     enviado.current = true;
+    pararEspera();
     const corpo = { code: code.current, ...ids.current };
     code.current = null;
     signup.mutate(corpo, {
       onSuccess: (r) => {
-        toast.success(`${t("Conectado:")} ${r.data.displayName} ${r.data.phoneNumber ?? ""}`.trim());
+        const reg = r.data.registro;
+        if (reg && reg.registrado === false) {
+          // Conexão gravada, mas o número não foi registrado na Cloud API.
+          const partes = [
+            `${t("Conectado, mas o número ainda não foi registrado na Meta:")} ${reg.erro ?? t("motivo desconhecido")}`,
+          ];
+          if (reg.naoSalvo) partes.push(t("Não foi possível gravar o resultado — use “Tentar de novo”."));
+          setAviso(partes.join(" "));
+          toast.error(partes.join(" "));
+        } else {
+          toast.success(`${t("Conectado:")} ${r.data.displayName} ${r.data.phoneNumber ?? ""}`.trim());
+        }
         onConectado();
       },
       onSettled: () => setAbrindo(false),
@@ -74,6 +95,7 @@ export function BotaoConectarComMeta(props: {
       if (m.type !== "WA_EMBEDDED_SIGNUP") return;
       if (m.event === "CANCEL" || m.event === "ERROR") {
         cancelado.current = true;
+        pararEspera();
         ids.current = null;
         code.current = null;
         setAbrindo(false);
@@ -95,6 +117,8 @@ export function BotaoConectarComMeta(props: {
     }
     window.addEventListener("message", ouvir);
     return () => window.removeEventListener("message", ouvir);
+    // Registrado uma vez: o estado vive em refs, e `mutate`/`t` são estáveis — re-registrar
+    // a cada render perderia mensagens da janela entre remoção e nova inscrição.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -118,6 +142,17 @@ export function BotaoConectarComMeta(props: {
           }
           code.current = c;
           talvezEnviar();
+          // Code sem os ids da janela: não espera para sempre.
+          if (!enviado.current) {
+            pararEspera();
+            espera.current = setTimeout(() => {
+              espera.current = null;
+              if (enviado.current) return;
+              code.current = null;
+              setAbrindo(false);
+              setAviso(t("A Meta não informou o número escolhido. Nada foi salvo — tente de novo."));
+            }, ESPERA_DOS_IDS_MS);
+          }
         },
         {
           config_id: configId,

@@ -23,6 +23,7 @@ declare global {
 }
 
 const SRC = "https://connect.facebook.net/pt_BR/sdk.js";
+export const CARGA_DO_SDK_MS = 15_000;
 let carregando: Promise<FBSdk> | null = null;
 let iniciadoCom: string | null = null;
 
@@ -40,8 +41,15 @@ export function carregarFacebookSdk(appId: string, graphVersion: string): Promis
   if (window.FB) return Promise.resolve(iniciar(window.FB, appId, graphVersion));
   if (!carregando) {
     carregando = new Promise<FBSdk>((resolve, reject) => {
+      const falhar = () => {
+        carregando = null;
+        reject(new Error("Não foi possível carregar o SDK da Meta."));
+      };
+      const limite = setTimeout(falhar, CARGA_DO_SDK_MS);
       window.fbAsyncInit = () => {
+        clearTimeout(limite);
         if (window.FB) resolve(window.FB);
+        else falhar();
       };
       const s = document.createElement("script");
       s.src = SRC;
@@ -49,8 +57,8 @@ export function carregarFacebookSdk(appId: string, graphVersion: string): Promis
       s.defer = true;
       s.crossOrigin = "anonymous";
       s.onerror = () => {
-        carregando = null;
-        reject(new Error("Não foi possível carregar o SDK da Meta."));
+        clearTimeout(limite);
+        falhar();
       };
       document.body.appendChild(s);
     });

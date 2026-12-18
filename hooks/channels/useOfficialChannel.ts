@@ -62,7 +62,14 @@ export function useEmbeddedSignup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: EmbeddedSignupInput) =>
-      apiClient.post<{ data: { connected: boolean; displayName: string; phoneNumber: string | null } }>(
+      apiClient.post<{
+        data: {
+          connected: boolean;
+          displayName: string;
+          phoneNumber: string | null;
+          registro: { registrado: boolean; erro: string | null; naoSalvo?: boolean } | null;
+        };
+      }>(
         "/api/v1/channels/official/embedded-signup",
         input,
       ),

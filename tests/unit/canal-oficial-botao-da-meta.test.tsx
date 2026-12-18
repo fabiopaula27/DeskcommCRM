@@ -23,6 +23,7 @@ vi.mock("@/lib/api/client", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/connections/ChannelAiAccess", () => ({ ChannelAiAccess: () => null }));
 
+import { toast } from "sonner";
 import { CanalOficialClient } from "@/components/connections/CanalOficialClient";
 
 function estado(over: Record<string, unknown> = {}) {
@@ -75,6 +76,8 @@ beforeEach(() => {
   postMock.mockReset();
   loginMock.mockClear();
   loginCb = null;
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
   window.FB = { init: vi.fn(), login: loginMock as never };
 });
 afterEach(() => {
@@ -171,5 +174,93 @@ describe("canal oficial — botão da janela da Meta", () => {
     act(() => loginCb?.({ authResponse: { code: "c" } }));
     await new Promise((r) => setTimeout(r, 20));
     expect(chamadasAoSignup()).toHaveLength(0);
+  });
+
+  it("embedded-signup com registro recusado e não salvo: mostra o erro, não sucesso", async () => {
+    getMock.mockResolvedValue(estado());
+    postMock.mockResolvedValue({
+      data: {
+        connected: true,
+        displayName: "Loja",
+        phoneNumber: null,
+        registro: { registrado: false, erro: "PIN incorreto", naoSalvo: true },
+      },
+    });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /Conectar com a Meta/ }));
+    await waitFor(() => expect(loginMock).toHaveBeenCalled());
+    postar({ type: "WA_EMBEDDED_SIGNUP", event: "FINISH", data: { phone_number_id: "1", waba_id: "2" } });
+    act(() => loginCb?.({ authResponse: { code: "c" } }));
+    expect(await screen.findByText(/PIN incorreto.*gravar o resultado/)).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("code sem ids da janela: depois do limite, destrava e avisa", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getMock.mockResolvedValue(estado());
+      montar();
+      fireEvent.click(await screen.findByRole("button", { name: /Conectar com a Meta/ }));
+      await waitFor(() => expect(loginMock).toHaveBeenCalled());
+      act(() => loginCb?.({ authResponse: { code: "c" } }));
+      expect(screen.getByRole("button", { name: /Aguardando a janela/ })).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(await screen.findByText(/não informou o número/)).toBeTruthy();
+      expect((screen.getByRole("button", { name: /Conectar com a Meta/ }) as HTMLButtonElement).disabled).toBe(false);
+      expect(chamadasAoSignup()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("canal oficial — tentar de novo o registro do número", () => {
+  const conectado = () =>
+    estado({
+      connected: true,
+      registro: { modo: "novo", erro: "PIN já definido", em: null, temPin: true },
+    });
+
+  it("recusa + naoSalvo: erro com o motivo e o aviso de não gravado", async () => {
+    getMock.mockResolvedValue(conectado());
+    postMock.mockResolvedValue({ data: { registrado: false, erro: "ainda no app", naoSalvo: true } });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /Tentar de novo/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const msg = String(vi.mocked(toast.error).mock.calls.at(-1)![0]);
+    expect(msg).toMatch(/ainda no app/);
+    expect(msg).toMatch(/Não foi possível gravar o resultado/);
+  });
+
+  it("sucesso: aviso de registrado e o PIN revelado some", async () => {
+    getMock.mockResolvedValue(conectado());
+    postMock.mockImplementation(async (url: string) =>
+      url.endsWith("/pin") ? { data: { pin: "123456" } } : { data: { registrado: true, erro: null } },
+    );
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /Ver PIN/ }));
+    expect(await screen.findByText("123456")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Número registrado na Meta."));
+    await waitFor(() => expect(screen.queryByText("123456")).toBeNull());
+  });
+});
+
+describe("facebook-sdk — carga que nunca termina", () => {
+  it("rejeita depois do limite quando fbAsyncInit não dispara", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      delete window.FB;
+      const { carregarFacebookSdk, CARGA_DO_SDK_MS } = await import("@/components/connections/meta/facebook-sdk");
+      const p = carregarFacebookSdk("1", "v22.0");
+      const pego = p.catch((e: Error) => e);
+      vi.advanceTimersByTime(CARGA_DO_SDK_MS);
+      expect(await pego).toBeInstanceOf(Error);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

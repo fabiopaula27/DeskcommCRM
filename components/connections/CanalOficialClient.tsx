@@ -243,7 +243,23 @@ export function CanalOficialClient() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => registrarNumero.mutate()}
+              onClick={() =>
+                registrarNumero.mutate(undefined, {
+                  onSuccess: (r) => {
+                    const sufixo = r.data.naoSalvo
+                      ? ` ${t("Não foi possível gravar o resultado.")}`
+                      : "";
+                    if (r.data.registrado) {
+                      setPin(null);
+                      toast.success(`${t("Número registrado na Meta.")}${sufixo}`);
+                    } else {
+                      toast.error(
+                        `${t("A Meta recusou o registro:")} ${r.data.erro ?? t("motivo desconhecido")}${sufixo}`,
+                      );
+                    }
+                  },
+                })
+              }
               disabled={registrarNumero.isPending}
             >
               {registrarNumero.isPending ? t("Tentando…") : t("Tentar de novo")}
