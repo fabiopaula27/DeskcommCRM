@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  falharUpdate: vi.fn((_c: Record<string, unknown>) => false),
   role: vi.fn(),
   support: vi.fn(),
   audit: vi.fn(),
   registrar: vi.fn(),
+  updates: [] as Record<string, unknown>[],
   linha: null as Record<string, unknown> | null,
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -22,14 +24,20 @@ vi.mock("@/lib/webhooks/secrets", () => ({
   decryptWebhookSecret: async (_: unknown, v: string) => v.replace(/^enc\((.*)\)$/, "$1"),
 }));
 vi.mock("@/lib/supabase/admin", () => {
+  // Linha única da sessão; `falharUpdate(campos)` decide se o UPDATE devolve erro.
   const cadeia: Record<string, unknown> = {
-    select: () => cadeia,
+    _campos: null as Record<string, unknown> | null,
+    select: () => ((cadeia._campos = null), cadeia),
     eq: () => cadeia,
     is: () => cadeia,
     maybeSingle: async () => ({ data: h.linha, error: null }),
-    update: (campos: Record<string, unknown>) => {
+    update: (campos: Record<string, unknown>) => ((cadeia._campos = campos), cadeia),
+    then: (resolve: (v: unknown) => void) => {
+      const campos = cadeia._campos as Record<string, unknown>;
+      h.updates.push(campos);
+      if (h.falharUpdate(campos)) return resolve({ error: { message: "db down" } });
       if (h.linha) Object.assign(h.linha, campos);
-      return cadeia;
+      resolve({ error: null });
     },
   };
   return { createAdminClient: () => ({ from: () => cadeia }) };
@@ -39,6 +47,8 @@ import { POST } from "./route";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.falharUpdate.mockImplementation(() => false);
+  h.updates.length = 0;
   h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
   h.support.mockResolvedValue(null);
   h.registrar.mockResolvedValue({ ok: false, motivo: "Number still in app" });
@@ -85,5 +95,12 @@ describe("POST register", () => {
   it("sem canal → 404", async () => {
     h.linha = null;
     expect((await POST()).status).toBe(404);
+  });
+
+  it("falha ao gravar o PIN → Meta não é chamada", async () => {
+    h.falharUpdate.mockImplementation((c) => "meta_register_pin_encrypted" in c);
+    const { data } = await (await POST()).json();
+    expect(h.registrar).not.toHaveBeenCalled();
+    expect(data.registrado).toBe(false);
   });
 });

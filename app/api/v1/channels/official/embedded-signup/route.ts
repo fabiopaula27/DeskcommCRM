@@ -21,7 +21,11 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { trocarCodePorToken } from "@/lib/channels/meta/cadastro-incorporado-graph";
 import { conectarCanalOficial } from "@/lib/channels/meta/conectar";
-import { registrarNumeroComPinGuardado } from "@/lib/channels/meta/registro-do-numero";
+import {
+  type DesfechoDoRegistro,
+  lerSessaoOficialParaRegistro,
+  registrarNumeroComPinGuardado,
+} from "@/lib/channels/meta/registro-do-numero";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -91,17 +95,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
   }
 
-  const registro =
-    modo === "novo"
-      ? await registrarNumeroComPinGuardado({
-          admin: createAdminClient(),
-          orgId,
-          channelSessionId: resultado.channelSessionId,
-          phoneNumberId: phone_number_id,
-          token: troca.token,
-          pinCifrado: null,
-        })
-      : { registrado: true, erro: null };
+  // Reconexão em `novo` reusa o PIN já guardado: gerar outro trocaria a
+  // verificação em duas etapas do número a cada reconexão.
+  let registro: DesfechoDoRegistro | null = null;
+  if (modo === "novo") {
+    const admin = createAdminClient();
+    const sessao = await lerSessaoOficialParaRegistro(admin, orgId);
+    registro = await registrarNumeroComPinGuardado({
+      admin,
+      orgId,
+      channelSessionId: resultado.channelSessionId,
+      phoneNumberId: phone_number_id,
+      token: troca.token,
+      pinCifrado:
+        sessao?.id === resultado.channelSessionId ? sessao.meta_register_pin_encrypted : null,
+    });
+  }
 
   void audit({
     action: "channel.meta_embedded_signup_connected",

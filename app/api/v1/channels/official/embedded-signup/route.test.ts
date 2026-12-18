@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  falharUpdate: vi.fn((_c: Record<string, unknown>) => false),
   role: vi.fn(),
   support: vi.fn(),
   audit: vi.fn(),
@@ -9,6 +10,8 @@ const h = vi.hoisted(() => ({
   registrar: vi.fn(),
   conectar: vi.fn(),
   rate: vi.fn(),
+  pins: 0,
+  linha: null as Record<string, unknown> | null,
   updates: [] as Record<string, unknown>[],
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -19,20 +22,27 @@ vi.mock("@/lib/channels/meta/conectar", () => ({ conectarCanalOficial: h.conecta
 vi.mock("@/lib/channels/meta/cadastro-incorporado-graph", () => ({
   trocarCodePorToken: h.trocar,
   registrarNumeroNaCloudApi: h.registrar,
-  gerarPin: () => "123456",
+  gerarPin: () => (h.pins++ === 0 ? "123456" : "999999"),
 }));
 vi.mock("@/lib/webhooks/secrets", () => ({
   encryptWebhookSecret: async (_: unknown, v: string) => `enc(${v})`,
   decryptWebhookSecret: async (_: unknown, v: string) => v.replace(/^enc\((.*)\)$/, "$1"),
 }));
 vi.mock("@/lib/supabase/admin", () => {
-  const cadeia = {
-    update(campos: Record<string, unknown>) {
+  // Linha única da sessão; `falharUpdate(campos)` decide se o UPDATE devolve erro.
+  const cadeia: Record<string, unknown> = {
+    _campos: null as Record<string, unknown> | null,
+    select: () => ((cadeia._campos = null), cadeia),
+    eq: () => cadeia,
+    is: () => cadeia,
+    maybeSingle: async () => ({ data: h.linha, error: null }),
+    update: (campos: Record<string, unknown>) => ((cadeia._campos = campos), cadeia),
+    then: (resolve: (v: unknown) => void) => {
+      const campos = cadeia._campos as Record<string, unknown>;
       h.updates.push(campos);
-      return cadeia;
-    },
-    eq() {
-      return cadeia;
+      if (h.falharUpdate(campos)) return resolve({ error: { message: "db down" } });
+      if (h.linha) Object.assign(h.linha, campos);
+      resolve({ error: null });
     },
   };
   return { createAdminClient: () => ({ from: () => cadeia }) };
@@ -50,7 +60,10 @@ const req = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.falharUpdate.mockImplementation(() => false);
   h.updates.length = 0;
+  h.pins = 0;
+  h.linha = { id: "sess-1", meta_phone_number_id: "111", meta_token_encrypted: "enc(t)", meta_register_pin_encrypted: null };
   h.role.mockResolvedValue({ ok: true, org: { orgId: "org-1" }, user: { id: "u1", idioma: "pt-BR" } });
   h.support.mockResolvedValue(null);
   h.rate.mockResolvedValue({ allowed: true });
@@ -108,6 +121,7 @@ describe("POST embedded-signup", () => {
   it("coexistência → sem /register e sem PIN gravado", async () => {
     const r = await POST(req({ ...CORPO, modo: "coexistencia" }));
     expect(r.status).toBe(200);
+    expect((await r.json()).data.registro).toBeNull();
     expect(h.registrar).not.toHaveBeenCalled();
     expect(h.updates.some((u) => "meta_register_pin_encrypted" in u)).toBe(false);
     expect(h.conectar).toHaveBeenCalledWith(
@@ -157,5 +171,27 @@ describe("POST embedded-signup", () => {
     expect((await r.json()).error.code).toBe("phone_number_in_use");
     expect(h.registrar).not.toHaveBeenCalled();
     expect(h.updates).toEqual([]);
+  });
+
+  it("reconexão em novo reusa o PIN guardado", async () => {
+    await POST(req(CORPO));
+    await POST(req(CORPO));
+    const pins = h.registrar.mock.calls.map((c) => c[0].pin);
+    expect(pins).toEqual(["123456", "123456"]);
+  });
+
+  it("falha ao gravar o PIN → Meta não é chamada, erro em pt-BR", async () => {
+    h.falharUpdate.mockImplementation((c) => "meta_register_pin_encrypted" in c);
+    const { data } = await (await POST(req(CORPO))).json();
+    expect(h.registrar).not.toHaveBeenCalled();
+    expect(data.connected).toBe(true);
+    expect(data.registro.registrado).toBe(false);
+    expect(data.registro.erro).toMatch(/Não foi possível guardar o PIN/);
+  });
+
+  it("falha ao gravar o desfecho → resposta marca naoSalvo", async () => {
+    h.falharUpdate.mockImplementation((c) => "meta_register_erro" in c);
+    const { data } = await (await POST(req(CORPO))).json();
+    expect(data.registro).toEqual({ registrado: true, erro: null, naoSalvo: true });
   });
 });
