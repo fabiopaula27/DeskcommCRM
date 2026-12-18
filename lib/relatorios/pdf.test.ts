@@ -33,6 +33,8 @@ describe("PDF do relatório", () => {
           conversas: 3, ativas: 1, pausadas: 0, primeira_resposta_s: 90, enviadas: 10, enviadas_ia: 4, recebidas: 6,
           por_dia: [{ dia: "2026-11-26", total: 3 }], canais: [], atendentes: [{ nome: "Ana", conversas: 3, mensagens: 6, vendas: 0 }],
         },
+        abas: ["atendimento", "templates", "leads", "metas", "funil", "rastreador", "ia"],
+        resumo: { conversas: { atual: 3, anterior: 2 }, leads: { atual: 0, anterior: 0 }, vendas: { atual: 0, anterior: 0 }, receita_cents: { atual: 0, anterior: 0 } },
         leads: null, funil: { funis: [] }, metas: null, templates: null, ia: { tokens: 0, custo_cents: 0, turnos: 0 }, rastreador: null,
       },
       { empresa: "Empresa Teste", sistema: "SOLUTCRM", moeda: "BRL" },
