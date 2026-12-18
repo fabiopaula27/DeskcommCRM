@@ -73121,8 +73121,7 @@ revoke all on public.ai_agent_runs from anon;
 
 notify pgrst, 'reload schema';
 
--- ============================================================================
--- 9059 — O AVISO ESCRITO PELO ADMIN (#1418, fatia 1)
+-- =====================================================================-- 9059 — O AVISO ESCRITO PELO ADMIN (#1418, fatia 1)
 --
 -- Não cria função, então pode ficar depois da VARREDURA anon.
 -- Até aqui todo push do produto nascia de evento de sistema (`kinds.ts`); esta
@@ -75880,7 +75879,7 @@ end
 $$;
 -- ---- fim report_schedules.abas (migration 9128) ----
 
--- ---- novidades (migration 9129) ----
+-- ---- novidades (migration 9130) ----
 -- Novidades da plataforma (publicadas pelo admin) e leitura por usuário.
 -- Tabelas de plataforma: sem organization_id; RLS ligada sem policy, só service role acessa.
 create table if not exists public.platform_news (
@@ -75909,4 +75908,42 @@ alter table public.platform_news_reads enable row level security;
 
 revoke all on table public.platform_news from anon, authenticated;
 revoke all on table public.platform_news_reads from anon, authenticated;
--- ---- fim novidades (migration 9129) ----
+-- ---- fim novidades (migration 9130) ----
+=======
+
+-- ---- meta embedded signup (migration 9130) ----
+alter table public.platform_meta_app
+  add column if not exists app_id text,
+  add column if not exists embedded_signup_config_id text;
+
+alter table public.channel_sessions
+  add column if not exists meta_register_pin_encrypted text,
+  add column if not exists meta_register_erro text,
+  add column if not exists meta_register_em timestamptz,
+  add column if not exists meta_onboarding_modo text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.channel_sessions'::regclass
+      and conname = 'channel_sessions_meta_onboarding_modo_check'
+  ) then
+    alter table public.channel_sessions
+      add constraint channel_sessions_meta_onboarding_modo_check
+      check (meta_onboarding_modo is null or meta_onboarding_modo in ('novo', 'coexistencia'));
+  end if;
+end $$;
+
+comment on column public.platform_meta_app.app_id is
+  'App ID da Meta desta instalação (público: vai ao browser para o FB.init). Piso: META_APP_ID do .env.';
+comment on column public.platform_meta_app.embedded_signup_config_id is
+  'config_id do Embedded Signup (Facebook Login for Business). Piso: META_EMBEDDED_SIGNUP_CONFIG_ID do .env.';
+comment on column public.channel_sessions.meta_register_pin_encrypted is
+  'PIN de 6 dígitos do /register, cifrado (encryptWebhookSecret). Nunca em claro.';
+comment on column public.channel_sessions.meta_register_erro is
+  'Motivo legível da última falha do /register; null quando registrou ou não se aplica.';
+comment on column public.channel_sessions.meta_register_em is
+  'Quando o /register da Cloud API foi concluído com sucesso.';
+comment on column public.channel_sessions.meta_onboarding_modo is
+  'Como o número entrou pelo Embedded Signup: novo | coexistencia.';

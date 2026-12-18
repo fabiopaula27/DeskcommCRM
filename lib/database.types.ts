@@ -5240,6 +5240,10 @@ export type Database = {
           meta_webhook_override_em: string | null;
           meta_webhook_override_erro: string | null;
           meta_webhook_override_uri: string | null;
+          meta_onboarding_modo: string | null;
+          meta_register_em: string | null;
+          meta_register_erro: string | null;
+          meta_register_pin_encrypted: string | null;
           metadata: NonNullable<Json>;
           organization_id: string;
           phone_number: string | null;
@@ -5283,6 +5287,10 @@ export type Database = {
           meta_webhook_override_em?: string | null;
           meta_webhook_override_erro?: string | null;
           meta_webhook_override_uri?: string | null;
+          meta_onboarding_modo?: string | null;
+          meta_register_em?: string | null;
+          meta_register_erro?: string | null;
+          meta_register_pin_encrypted?: string | null;
           metadata?: NonNullable<Json>;
           organization_id: string;
           phone_number?: string | null;
@@ -5325,6 +5333,10 @@ export type Database = {
           meta_webhook_override_em?: string | null;
           meta_webhook_override_erro?: string | null;
           meta_webhook_override_uri?: string | null;
+          meta_onboarding_modo?: string | null;
+          meta_register_em?: string | null;
+          meta_register_erro?: string | null;
+          meta_register_pin_encrypted?: string | null;
           metadata?: NonNullable<Json>;
           organization_id?: string;
           phone_number?: string | null;
@@ -12382,6 +12394,8 @@ export type Database = {
           updated_at: string;
           updated_by: string | null;
           verify_token_created_at: string | null;
+          app_id: string | null;
+          embedded_signup_config_id: string | null;
           verify_token_encrypted: string | null;
         };
         ComputedFields: never;
@@ -12391,6 +12405,8 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           verify_token_created_at?: string | null;
+          app_id?: string | null;
+          embedded_signup_config_id?: string | null;
           verify_token_encrypted?: string | null;
         };
         Update: {
@@ -12399,6 +12415,8 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           verify_token_created_at?: string | null;
+          app_id?: string | null;
+          embedded_signup_config_id?: string | null;
           verify_token_encrypted?: string | null;
         };
         Relationships: [];
