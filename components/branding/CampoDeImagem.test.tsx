@@ -69,6 +69,14 @@ describe("CampoDeImagem", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("erro de rede no envio mostra aviso e mantém a prévia antiga", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderizar();
+    escolher();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Não consegui salvar a imagem agora."));
+    expect(screen.getByRole("img")).toHaveAttribute("src", "https://ex.invalido/antiga.png");
+  });
+
   it("Remover faz DELETE na rota e limpa a prévia", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: { url: null } }) });
     renderizar();

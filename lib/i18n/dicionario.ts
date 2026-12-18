@@ -2458,6 +2458,7 @@ export const DICIONARIO: Traducoes = {
   "Logo da empresa (propostas, contratos e Home)": { es: "Logo de la empresa (propuestas, contratos e inicio)" },
   "Imagem salva": { es: "Imagen guardada" },
   "Imagem removida": { es: "Imagen eliminada" },
+  "Não consegui remover a imagem agora.": { es: "No pude eliminar la imagen ahora." },
   "Sem imagem": { es: "Sin imagen" },
   "PNG ou JPG, até 512 KB.": { es: "PNG o JPG, hasta 512 KB." },
   "A imagem precisa ter até 512 KB.": { es: "La imagen debe tener hasta 512 KB." },

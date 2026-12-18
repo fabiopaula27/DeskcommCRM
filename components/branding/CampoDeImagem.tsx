@@ -78,6 +78,9 @@ export function CampoDeImagem({ rotulo, rota, urlAtual, forma = "quadrada", ajud
       if (gravada !== undefined) setUrl(gravada);
       toast.success(t("Imagem salva"));
       startTransition(() => router.refresh());
+    } catch {
+      // Rede caiu ou a imagem não decodificou: a prévia anterior fica.
+      toast.error(t("Não consegui salvar a imagem agora."));
     } finally {
       setEnviando(false);
       if (entrada.current) entrada.current.value = "";
@@ -95,6 +98,8 @@ export function CampoDeImagem({ rotulo, rota, urlAtual, forma = "quadrada", ajud
       setUrl(null);
       toast.success(t("Imagem removida"));
       startTransition(() => router.refresh());
+    } catch {
+      toast.error(t("Não consegui remover a imagem agora."));
     } finally {
       setEnviando(false);
     }
