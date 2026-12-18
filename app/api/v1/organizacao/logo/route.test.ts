@@ -20,32 +20,55 @@ const ANTERIOR = `${PREFIXO}44444444-4444-4444-8444-444444444444.png`;
 const URL_ANTERIOR = `${BASE}/storage/v1/object/public/brand-logos/${ANTERIOR}`;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
 
-function espiao(settings: Record<string, unknown> | null) {
-  const updates: Array<{ valores: Record<string, unknown>; id: unknown }> = [];
+/**
+ * `leituras`: o que cada `maybeSingle` sucessivo devolve (o último se repete).
+ * O UPDATE só casa quando o `updated_at` filtrado é o da linha ATUAL — que é a
+ * da última leitura; `conflitos` força N UPDATEs seguidos a casar 0 linhas.
+ */
+function espiao(settings: Record<string, unknown> | null, opts: { leituras?: Array<Record<string, unknown>>; conflitos?: number } = {}) {
+  const leituras = opts.leituras ?? [settings ?? {}];
+  let conflitos = opts.conflitos ?? 0;
+  let nLeitura = 0;
+  let versaoAtual = "";
+  const updates: Array<{ valores: Record<string, unknown>; id: unknown; updatedAt: unknown }> = [];
   const uploads: string[] = [];
   const removidos: string[] = [];
+  const ordem: string[] = [];
   const client = {
     from: (tabela: string) => {
       expect(tabela).toBe("organizations");
       let pendente: Record<string, unknown> | null = null;
+      const filtros: Record<string, unknown> = {};
       const b = {
         select: () => b,
         update: (v: Record<string, unknown>) => {
           pendente = v;
           return b;
         },
-        eq: (_col: string, id: unknown) => {
-          if (pendente) updates.push({ valores: pendente, id });
+        eq: (col: string, val: unknown) => {
+          filtros[col] = val;
           return b;
         },
-        maybeSingle: async () => ({ data: { settings }, error: null }),
-        then: (r: (v: unknown) => unknown) => r({ data: [{ id: ORG_ID }], error: null }),
+        maybeSingle: async () => {
+          ordem.push("read");
+          const s = leituras[Math.min(nLeitura, leituras.length - 1)];
+          nLeitura++;
+          versaoAtual = `2026-12-18T10:00:0${nLeitura}.000000+00:00`;
+          return { data: { settings: s, updated_at: versaoAtual }, error: null };
+        },
+        then: (r: (v: unknown) => unknown) => {
+          ordem.push("update");
+          updates.push({ valores: pendente!, id: filtros.id, updatedAt: filtros.updated_at });
+          const casa = filtros.updated_at === versaoAtual && conflitos-- <= 0;
+          return r({ data: casa ? [{ id: ORG_ID }] : [], error: null });
+        },
       };
       return b;
     },
     storage: {
       from: () => ({
         upload: async (p: string) => {
+          ordem.push("upload");
           uploads.push(p);
           return { error: null };
         },
@@ -57,7 +80,7 @@ function espiao(settings: Record<string, unknown> | null) {
     },
   };
   vi.mocked(createAdminClient).mockReturnValue(client as never);
-  return { updates, uploads, removidos };
+  return { updates, uploads, removidos, ordem };
 }
 
 function post(conteudo: BlobPart | null): NextRequest {
@@ -156,6 +179,41 @@ describe("POST /api/v1/organizacao/logo", () => {
     const e = espiao({ documentos: { logo_url: `https://cdn.outro.com/storage/v1/object/public/brand-logos/${ANTERIOR}` } });
     expect((await POST(post(PNG))).status).toBe(200);
     expect(e.removidos).toEqual([]);
+  });
+});
+
+describe("POST /api/v1/organizacao/logo — concorrência", () => {
+  it("lê settings só depois do upload, e filtra o UPDATE por id e updated_at", async () => {
+    const { POST } = await import("./route");
+    const e = espiao({ documentos: {} });
+    await POST(post(PNG));
+    expect(e.ordem.slice(0, 3)).toEqual(["upload", "read", "update"]);
+    expect(e.updates[0]!.updatedAt).toBe("2026-12-18T10:00:01.000000+00:00");
+  });
+
+  it("settings mudou entre leitura e escrita: relê e o objeto gravado tem a chave nova", async () => {
+    const { POST } = await import("./route");
+    const e = espiao(null, {
+      leituras: [{ documentos: { rodape: "r" } }, { documentos: { rodape: "r" }, chave_nova: 1 }],
+      conflitos: 1,
+    });
+    const res = await POST(post(PNG));
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(e.updates).toHaveLength(2);
+    expect(e.updates[1]!.valores).toEqual({
+      settings: { documentos: { rodape: "r", logo_url: data.url }, chave_nova: 1 },
+    });
+  });
+
+  it("3 conflitos seguidos dão 409 e removem o arquivo recém-subido", async () => {
+    const { POST } = await import("./route");
+    const e = espiao({}, { conflitos: 3 });
+    const res = await POST(post(PNG));
+    expect(res.status).toBe(409);
+    expect(e.updates).toHaveLength(3);
+    expect(e.removidos).toEqual([e.uploads[0]]);
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 

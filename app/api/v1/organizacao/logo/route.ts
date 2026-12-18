@@ -40,30 +40,69 @@ function documentosDe(settings: Settings): Record<string, unknown> {
   return d && typeof d === "object" && !Array.isArray(d) ? (d as Record<string, unknown>) : {};
 }
 
-async function lerSettings(orgId: string): Promise<Settings | null> {
+type Lido = { settings: Settings; updatedAt: string };
+
+async function lerSettings(orgId: string): Promise<Lido | null> {
   const { data, error } = await createAdminClient()
     .from("organizations")
-    .select("settings")
+    .select("settings, updated_at")
     .eq("id", orgId)
     .maybeSingle();
   if (error || !data) return null;
-  const s = (data as { settings: unknown }).settings;
-  return s && typeof s === "object" && !Array.isArray(s) ? (s as Settings) : {};
+  const linha = data as { settings: unknown; updated_at: string };
+  const s = linha.settings;
+  return {
+    settings: s && typeof s === "object" && !Array.isArray(s) ? (s as Settings) : {},
+    updatedAt: linha.updated_at,
+  };
 }
 
-/** Troca SÓ `documentos.logo_url`, preservando o resto de `settings` e de `documentos`. */
-async function gravarUrl(orgId: string, settings: Settings, url: string | null): Promise<boolean> {
-  const novo = { ...settings, documentos: { ...documentosDe(settings), logo_url: url } };
-  const { data, error } = await createAdminClient()
-    .from("organizations")
-    .update({ settings: novo })
-    .eq("id", orgId)
-    .select("id");
-  if (error) {
-    logger.error("[organizacao/logo] gravação falhou", { codigo: error.code, detalhe: error.message });
-    return false;
+const TENTATIVAS = 3;
+
+type Gravacao =
+  | { ok: true; anterior: string | null }
+  | { ok: false; motivo: "conflito" | "erro" };
+
+/**
+ * Troca SÓ `documentos.logo_url`, preservando o resto de `settings` e de
+ * `documentos` — com compare-and-set em `updated_at` (o trigger
+ * `trg_organizations_touch` o renova a cada UPDATE). Assim um save concorrente
+ * de Organização/Configurações entre a leitura e a escrita não é sobrescrito:
+ * o UPDATE casa 0 linhas, relê-se e tenta de novo, até `TENTATIVAS` vezes.
+ * O caminho anterior sai da MESMA leitura que a escrita usou.
+ */
+async function gravarUrl(orgId: string, prefixo: string, url: string | null): Promise<Gravacao> {
+  for (let i = 0; i < TENTATIVAS; i++) {
+    const lido = await lerSettings(orgId);
+    if (!lido) return { ok: false, motivo: "erro" };
+    const documentos = documentosDe(lido.settings);
+    const novo = { ...lido.settings, documentos: { ...documentos, logo_url: url } };
+    const { data, error } = await createAdminClient()
+      .from("organizations")
+      .update({ settings: novo })
+      .eq("id", orgId)
+      .eq("updated_at", lido.updatedAt)
+      .select("id");
+    if (error) {
+      logger.error("[organizacao/logo] gravação falhou", { codigo: error.code, detalhe: error.message });
+      return { ok: false, motivo: "erro" };
+    }
+    if (Array.isArray(data) && data.length === 1) {
+      const atual = documentos.logo_url;
+      return {
+        ok: true,
+        anterior: caminhoAnteriorDaUrl(typeof atual === "string" ? atual : null, prefixo, baseDoStorage()),
+      };
+    }
   }
-  return Array.isArray(data) && data.length === 1;
+  logger.warn("[organizacao/logo] settings mudou durante a gravação; desisti", { orgId });
+  return { ok: false, motivo: "conflito" };
+}
+
+function falhaDeGravacao(g: { motivo: "conflito" | "erro" }, requestId: string): Response {
+  return g.motivo === "conflito"
+    ? fail("state_conflict", "As configurações da empresa mudaram enquanto a logo era salva. Tente de novo.", 409, { requestId })
+    : fail("internal_error", "A logo não foi gravada.", 500, { requestId });
 }
 
 async function apagarAnterior(caminho: string | null): Promise<void> {
@@ -112,15 +151,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!imagem.ok) return fail("validation_failed", imagem.mensagem, 422, { requestId });
 
   const base = baseDoStorage();
-  const settings = await lerSettings(orgId);
-  if (!base || !settings) {
-    return fail("internal_error", "Erro ao salvar a logo.", 500, { requestId });
-  }
-  const anterior = caminhoAnteriorDaUrl(
-    documentosDe(settings).logo_url as string | null | undefined,
-    prefixo,
-    base,
-  );
+  if (!base) return fail("internal_error", "Erro ao salvar a logo.", 500, { requestId });
 
   const caminho = caminhoNovoDoLogo(prefixo, imagem.ext);
   const { error: erroUp } = await createAdminClient()
@@ -131,13 +162,15 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Erro ao subir a logo.", 500, { requestId });
   }
 
+  // `settings` é lido SÓ agora, depois do upload, dentro do compare-and-set.
   const url = urlPublicaDoLogo(caminho, base);
-  if (!(await gravarUrl(orgId, settings, url))) {
+  const gravado = await gravarUrl(orgId, prefixo, url);
+  if (!gravado.ok) {
     void createAdminClient().storage.from(BUCKET_DE_LOGOS).remove([caminho]);
-    return fail("internal_error", "A logo não foi gravada.", 500, { requestId });
+    return falhaDeGravacao(gravado, requestId);
   }
 
-  await apagarAnterior(anterior);
+  await apagarAnterior(gravado.anterior);
   await auditar(req, requestId, orgId, authz.user.id, false);
   return ok({ url }, { requestId });
 }
@@ -151,19 +184,10 @@ export async function DELETE(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
 
-  const settings = await lerSettings(orgId);
-  if (!settings) return fail("internal_error", "Erro ao remover a logo.", 500, { requestId });
-  const anterior = caminhoAnteriorDaUrl(
-    documentosDe(settings).logo_url as string | null | undefined,
-    prefixoDosDocumentos(orgId),
-    baseDoStorage(),
-  );
+  const gravado = await gravarUrl(orgId, prefixoDosDocumentos(orgId), null);
+  if (!gravado.ok) return falhaDeGravacao(gravado, requestId);
 
-  if (!(await gravarUrl(orgId, settings, null))) {
-    return fail("internal_error", "A logo não foi removida.", 500, { requestId });
-  }
-
-  await apagarAnterior(anterior);
+  await apagarAnterior(gravado.anterior);
   await auditar(req, requestId, orgId, authz.user.id, true);
   return ok({ url: null }, { requestId });
 }
