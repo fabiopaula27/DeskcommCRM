@@ -66,7 +66,10 @@ export async function updateTenant(input: TenantInput): Promise<UpdateTenantResu
   // derruba o snapshot de todos os membros da organização (antes e depois: uma
   // requisição concorrente pode regravar o valor velho no meio do UPDATE).
   invalidarOrg(activeOrg.orgId);
-  const gravado = await gravarDadosCadastrais(supabase, activeOrg.orgId, parsed.data);
+  // A logo tem escritor próprio (`/api/v1/organizacao/logo`); o Salvar do form
+  // não a grava, mesmo que um cliente antigo ainda mande o campo.
+  const { logo_url: _logo, ...dados } = parsed.data;
+  const gravado = await gravarDadosCadastrais(supabase, activeOrg.orgId, dados);
   if (!gravado.ok) {
     if (gravado.erro === "cnpj_em_uso") {
       return { ok: false, error: "Este CNPJ já pertence a outra organização." };
@@ -85,7 +88,7 @@ export async function updateTenant(input: TenantInput): Promise<UpdateTenantResu
     ip,
     userAgent,
     metadata: {
-      fields_changed: Object.keys(parsed.data),
+      fields_changed: Object.keys(dados),
     },
   });
 

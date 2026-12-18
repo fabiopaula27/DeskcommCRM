@@ -33,12 +33,19 @@ interface Props {
   onSave?: (dados: TenantInput) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Chamado depois de gravar com sucesso (ex.: fechar o diálogo do admin). */
   onSaved?: () => void;
+  /**
+   * O campo de upload da logo, montado pela página (`CampoDeImagem` na rota
+   * `/api/v1/organizacao/logo`). Vem de fora porque a rota grava na org DA
+   * SESSÃO: a gestão de tenants do admin da plataforma não o passa, e não pode
+   * mostrar um campo que gravaria em outra organização.
+   */
+  campoDaLogo?: React.ReactNode;
 }
 
 // A mesma lista de toda tela de fuso — ver `lib/tempo/fusos.ts`.
 const TIMEZONES = FUSOS_OFERECIDOS.map((f) => f.codigo);
 
-export function TenantForm({ initial, onSave, onSaved }: Props) {
+export function TenantForm({ initial, onSave, onSaved, campoDaLogo }: Props) {
   const t = useT();
   const [form, setForm] = useState<TenantInput>(initial);
   const [isPending, startTransition] = useTransition();
@@ -60,8 +67,11 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
       toast.error(t("Dados inválidos."));
       return;
     }
+    // A logo NÃO viaja no Salvar: ela tem rota própria de upload, e mandar o
+    // valor carregado na tela sobrescreveria a logo recém-enviada.
+    const { logo_url: _logo, ...dados } = parsed.data;
     startTransition(async () => {
-      const r = await (onSave ?? updateTenant)(parsed.data);
+      const r = await (onSave ?? updateTenant)(dados);
       if (r.ok) {
         toast.success(t("Organização atualizada."));
         onSaved?.();
@@ -256,19 +266,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               onChange={(e) => set("privacy_policy_url", e.target.value || null)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="logo_url">{t("URL da logo (propostas e contratos)")}</Label>
-            <Input
-              id="logo_url"
-              type="url"
-              placeholder="https://..."
-              value={form.logo_url ?? ""}
-              onChange={(e) => set("logo_url", e.target.value || null)}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("Aparece no cabeçalho do PDF. Use um endereço https de imagem (PNG ou JPG).")}
-            </p>
-          </div>
+          {campoDaLogo ? <div className="col-span-2">{campoDaLogo}</div> : null}
         </div>
 
         <div className="flex sm:justify-end">

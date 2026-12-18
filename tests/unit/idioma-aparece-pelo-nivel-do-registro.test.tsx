@@ -25,6 +25,9 @@ import { REGISTRO_DE_IDIOMAS, type IdiomaRegistrado, type NivelDeIdioma } from "
  * chinês pelo nome, para continuarem valendo no dia em que ele for promovido.
  */
 
+// O campo da foto do perfil (`CampoDeImagem`) usa o router para o refresh.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 vi.mock("@/app/actions/settings/updateProfile", () => ({
   updateProfile: vi.fn(async () => ({ ok: true })),
 }));

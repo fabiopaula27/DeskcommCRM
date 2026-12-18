@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
@@ -18,6 +18,9 @@ import { ProfileForm } from "./_form";
 vi.mock("@/app/actions/settings/updateProfile", () => ({
   updateProfile: vi.fn(async () => ({ ok: true })),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+import { updateProfile } from "@/app/actions/settings/updateProfile";
 
 function renderForm(locale: "pt-BR" | "es", initialLocale: "pt-BR" | "es") {
   return render(
@@ -53,5 +56,15 @@ describe("ProfileForm em espanhol", () => {
   it("a voz do espanhol é tuteio neutro — voseo reprova", () => {
     expect(traduzir("Escreva uma mensagem…", "es")).toBe("Escribe un mensaje…");
     expect(traduzir("Escolha um modelo aprovado…", "es")).toBe("Elige una plantilla aprobada…");
+  });
+});
+
+describe("ProfileForm — a foto não viaja no Salvar", () => {
+  it("o Salvar não envia `avatar_url` (a foto tem rota própria de upload)", async () => {
+    renderForm("pt-BR", "pt-BR");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updateProfile).toHaveBeenCalled());
+    expect(vi.mocked(updateProfile).mock.calls[0]![0]).not.toHaveProperty("avatar_url");
+    expect(document.querySelector("#avatar_url")).toBeNull();
   });
 });

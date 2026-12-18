@@ -8,6 +8,7 @@ import { alineasDoArt15Visiveis, art15DoControlador } from "@/lib/legal/art15";
 import { moedaServidaOu } from "@/lib/money";
 import { logoColadaDe } from "@/lib/propostas/marca-da-organizacao-para-pdf";
 import { createClient } from "@/lib/supabase/server";
+import { CampoDeImagem } from "@/components/branding/CampoDeImagem";
 import { Art15Form } from "./_art15";
 import { ZonaDePerigoDaOrganizacao } from "./_danger-zone";
 import { InboxDaEmpresaForm } from "./_inbox";
@@ -78,6 +79,13 @@ export default async function TenantSettingsPage() {
       </header>
       {row && (
         <TenantForm
+          campoDaLogo={
+            <CampoDeImagem
+              rotulo={traduzir("Logo da empresa (propostas, contratos e Home)", idioma)}
+              rota="/api/v1/organizacao/logo"
+              urlAtual={logoColadaDe(row.settings)}
+            />
+          }
           initial={{
             display_name: row.display_name,
             legal_name: row.legal_name,
