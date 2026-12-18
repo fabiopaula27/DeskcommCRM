@@ -29,6 +29,7 @@ import {
   Gear,
   Key,
   Lock,
+  Megaphone,
   Palette,
   Plugs,
   PuzzlePiece,
@@ -94,6 +95,13 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     description: "Conversas de todas as empresas da instalação numa caixa só",
     group: "operacao",
     icon: ChatsCircle,
+  },
+  {
+    href: "/admin/novidades",
+    label: "Novidades",
+    description: "Avisos de funções novas e correções para todas as empresas",
+    group: "operacao",
+    icon: Megaphone,
   },
   {
     href: "/admin/incidents",
