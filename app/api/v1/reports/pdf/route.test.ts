@@ -58,6 +58,20 @@ describe("GET /api/v1/reports/pdf", () => {
     expect(baixarLogoParaPdf).toHaveBeenCalledWith("https://x/dark.png");
   });
 
+  it("o logo dos documentos da organização vence o da marca", async () => {
+    const { dadosDaEmpresa } = await import("@/lib/relatorios/envio-real");
+    vi.mocked(dadosDaEmpresa).mockResolvedValueOnce({
+      empresa: "Loja",
+      tz: "America/Sao_Paulo",
+      moeda: "BRL",
+      sistema: "SOLUTCRM",
+      marca: { nome: "SOLUTCRM", logoUrl: "https://x/logo.png", logoDarkUrl: "https://x/dark.png" } as never,
+      logoDocumentos: "https://x/pdf.png",
+    });
+    await GET(new NextRequest(`http://x/api/v1/reports/pdf?${JANELA}`));
+    expect(baixarLogoParaPdf).toHaveBeenCalledWith("https://x/pdf.png");
+  });
+
   it("abas escolhidas chegam à coleta", async () => {
     await GET(new NextRequest(`http://x/api/v1/reports/pdf?${JANELA}&abas=ia,funil`));
     expect(vi.mocked(coletarDadosDoPdf).mock.calls[0]![4]).toEqual(["funil", "ia"]);

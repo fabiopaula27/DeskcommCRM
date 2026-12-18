@@ -87,6 +87,7 @@ async function handle(req: NextRequest): Promise<Response> {
         // null (agendamento antigo) = todas as abas.
         abas: linha.abas ?? null,
         marca: e.marca,
+        logoDocumentos: e.logoDocumentos,
       });
       return enviarRelatorio(deps, { emails: linha.emails, telefones: linha.telefones, periodo, empresa: e.empresa, marca: e.marca });
     },

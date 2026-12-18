@@ -239,3 +239,46 @@ describe("DELETE /api/v1/organizacao/logo", () => {
     expect(e.removidos).toEqual([]);
   });
 });
+
+describe("?alvo=pdf — logo exclusivo dos documentos", () => {
+  const PREFIXO_PDF = `org/${ORG_ID}/documentos-pdf/`;
+  const ANTERIOR_PDF = `${PREFIXO_PDF}55555555-5555-4555-8555-555555555555.png`;
+  const URL_ANTERIOR_PDF = `${BASE}/storage/v1/object/public/brand-logos/${ANTERIOR_PDF}`;
+
+  function postPdf(): NextRequest {
+    const f = new FormData();
+    f.append("arquivo", new File([PNG], "logo.png", { type: "image/png" }));
+    return new NextRequest("http://localhost/api/v1/organizacao/logo?alvo=pdf", { method: "POST", body: f });
+  }
+
+  it("POST grava em documentos.logo_pdf_url, sem tocar o logo da empresa, e apaga só o anterior do PDF", async () => {
+    const { POST } = await import("./route");
+    const e = espiao({ documentos: { logo_url: URL_ANTERIOR, logo_pdf_url: URL_ANTERIOR_PDF } });
+    const res = await POST(postPdf());
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(e.uploads[0]).toMatch(new RegExp(`^${PREFIXO_PDF}[0-9a-f-]{36}\\.png$`));
+    expect(e.updates[0]!.valores).toEqual({
+      settings: { documentos: { logo_url: URL_ANTERIOR, logo_pdf_url: data.url } },
+    });
+    expect(e.removidos).toEqual([ANTERIOR_PDF]);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: { removido: false, alvo: "pdf" } }));
+  });
+
+  it("DELETE zera só o logo do PDF", async () => {
+    const { DELETE } = await import("./route");
+    const e = espiao({ documentos: { logo_url: URL_ANTERIOR, logo_pdf_url: URL_ANTERIOR_PDF } });
+    const res = await DELETE(new NextRequest("http://localhost/api/v1/organizacao/logo?alvo=pdf", { method: "DELETE" }));
+    expect(res.status).toBe(200);
+    expect(e.updates[0]!.valores).toEqual({ settings: { documentos: { logo_url: URL_ANTERIOR, logo_pdf_url: null } } });
+    expect(e.removidos).toEqual([ANTERIOR_PDF]);
+  });
+
+  it("alvo desconhecido dá 422 e não grava", async () => {
+    const { DELETE } = await import("./route");
+    const e = espiao({ documentos: {} });
+    const res = await DELETE(new NextRequest("http://localhost/api/v1/organizacao/logo?alvo=xyz", { method: "DELETE" }));
+    expect(res.status).toBe(422);
+    expect(e.updates).toEqual([]);
+  });
+});

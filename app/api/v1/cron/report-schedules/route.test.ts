@@ -11,7 +11,7 @@ vi.mock("@/lib/organizacao/operante", () => ({ idsDeOrgsParadas: async () => [] 
 vi.mock("@/lib/relatorios/limpeza", () => ({ limparPdfsAntigos: async () => 0 }));
 vi.mock("@/lib/relatorios/envio", () => ({ enviarRelatorio: vi.fn(async () => ({ enviado: true, falhas: [] })) }));
 vi.mock("@/lib/relatorios/envio-real", () => ({
-  dadosDaEmpresa: async () => ({ empresa: "Loja", tz: null, moeda: "BRL", sistema: "S", marca: { nome: "S" } }),
+  dadosDaEmpresa: async () => ({ empresa: "Loja", tz: null, moeda: "BRL", sistema: "S", marca: { nome: "S" }, logoDocumentos: null }),
   depsReais: vi.fn(() => ({})),
 }));
 vi.mock("@/lib/relatorios/rodada", () => ({ rodarEnviosAgendados: vi.fn() }));

@@ -44,7 +44,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       abas.abas,
     );
     // Logo fora do ar ou inválida: o cabeçalho sai com o nome da marca, nunca 500.
-    const logo = await baixarLogoParaPdf(e.marca.logoDarkUrl ?? e.marca.logoUrl).catch(() => null);
+    const logo = await baixarLogoParaPdf(e.logoDocumentos ?? e.marca.logoDarkUrl ?? e.marca.logoUrl).catch(() => null);
     const pdf = await gerarPdfDoRelatorio(dados, { empresa: e.empresa, sistema: e.sistema, moeda: e.moeda, logo, geradoEm: new Date(), tz: ctx.tz });
     return new Response(new Uint8Array(pdf), {
       status: 200,

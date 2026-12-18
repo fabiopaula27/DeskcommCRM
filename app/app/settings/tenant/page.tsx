@@ -6,7 +6,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { alineasDoArt15Visiveis, art15DoControlador } from "@/lib/legal/art15";
 import { moedaServidaOu } from "@/lib/money";
-import { logoColadaDe } from "@/lib/propostas/marca-da-organizacao-para-pdf";
+import { logoColadaDe, logoSoDosDocumentosDe } from "@/lib/propostas/marca-da-organizacao-para-pdf";
 import { createClient } from "@/lib/supabase/server";
 import { CampoDeImagem } from "@/components/branding/CampoDeImagem";
 import { Art15Form } from "./_art15";
@@ -80,11 +80,19 @@ export default async function TenantSettingsPage() {
       {row && (
         <TenantForm
           campoDaLogo={
-            <CampoDeImagem
-              rotulo={traduzir("Logo da empresa (propostas, contratos e Home)", idioma)}
-              rota="/api/v1/organizacao/logo"
-              urlAtual={logoColadaDe(row.settings)}
-            />
+            <div className="flex flex-col gap-4">
+              <CampoDeImagem
+                rotulo={traduzir("Logo da empresa (Home)", idioma)}
+                rota="/api/v1/organizacao/logo"
+                urlAtual={logoColadaDe(row.settings)}
+              />
+              <CampoDeImagem
+                rotulo={traduzir("Logo dos documentos (propostas, contratos e relatórios)", idioma)}
+                rota="/api/v1/organizacao/logo?alvo=pdf"
+                urlAtual={logoSoDosDocumentosDe(row.settings)}
+                ajuda={traduzir("PNG ou JPG, até 512 KB. Vazio: os PDFs usam o logo da empresa.", idioma)}
+              />
+            </div>
           }
           initial={{
             display_name: row.display_name,
