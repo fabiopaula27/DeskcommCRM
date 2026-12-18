@@ -4,12 +4,17 @@ const validar = vi.fn();
 const cifrar = vi.fn();
 const registrar = vi.fn();
 const insert = vi.fn();
+const reativar = vi.fn();
+let existente: Record<string, unknown> | null = null;
 
 vi.mock("@/lib/channels/meta/validate-credentials", () => ({
   validateMetaCredentials: (...a: unknown[]) => validar(...a),
 }));
 vi.mock("@/lib/webhooks/secrets", () => ({
   encryptWebhookSecret: (...a: unknown[]) => cifrar(...a),
+}));
+vi.mock("@/lib/channels/reactivate", () => ({
+  reactivateChannelSession: (...a: unknown[]) => reativar(...a),
 }));
 vi.mock("@/lib/channels/meta/webhook-da-sessao", () => ({
   COLUNAS_DO_DESFECHO_DO_WEBHOOK: "x",
@@ -20,7 +25,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => ({
       // busca do canal existente: nenhum
       select: () => ({
-        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: existente, error: null }) }) }),
       }),
       insert: (...a: unknown[]) => ({
         select: () => ({ maybeSingle: async () => insert(...a) }),
@@ -45,13 +50,33 @@ const entrada = {
 describe("conectarCanalOficial", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    existente = null;
     validar.mockResolvedValue({ ok: true, displayPhoneNumber: "+55 11 99999-0000", verifiedName: "Loja" });
     cifrar.mockResolvedValue("cifrado");
     registrar.mockResolvedValue({ registrado: true, url: "u", erro: null, em: "2026-12-18T00:00:00Z" });
   });
 
-  it("23505 no insert (índice único da 0165) vira 409 phone_number_in_use", async () => {
-    insert.mockResolvedValue({ data: null, error: { code: "23505", message: "duplicate key" } });
+  const INDICE = 'duplicate key value violates unique constraint "channel_sessions_meta_phone_number_id_ativo_unique"';
+
+  it("23505 do índice da 0165 no insert vira 409 phone_number_in_use", async () => {
+    insert.mockResolvedValue({ data: null, error: { code: "23505", message: INDICE } });
+    const r = await conectarCanalOficial(entrada);
+    expect(r).toMatchObject({ ok: false, status: 409, code: "phone_number_in_use" });
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it("23505 de OUTRA unicidade não é phone_number_in_use — segue para o 500", async () => {
+    insert.mockResolvedValue({
+      data: null,
+      error: { code: "23505", message: 'duplicate key value violates unique constraint "channel_sessions_org_phone_unique"' },
+    });
+    const r = await conectarCanalOficial(entrada);
+    expect(r).toMatchObject({ ok: false, status: 500, code: "internal_error" });
+  });
+
+  it("23505 do índice da 0165 no caminho de reativação/update também vira 409", async () => {
+    existente = { id: "s-0", webhook_path_token: "tok", display_name: "Loja", archived_at: null };
+    reativar.mockResolvedValue({ error: { code: "23505", message: INDICE }, schemaOutdated: false, reactivated: false });
     const r = await conectarCanalOficial(entrada);
     expect(r).toMatchObject({ ok: false, status: 409, code: "phone_number_in_use" });
     expect(registrar).not.toHaveBeenCalled();

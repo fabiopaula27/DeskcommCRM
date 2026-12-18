@@ -16,7 +16,7 @@ import {
 import { reactivateChannelSession } from "@/lib/channels/reactivate";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 import { traduzir } from "@/lib/i18n/dicionario";
-import type { Idioma } from "@/lib/i18n/idiomas";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -32,6 +32,15 @@ export type ConectarCanalOficialResultado =
     }
   | { ok: false; status: 409 | 422 | 500; code: string; message: string; details?: unknown };
 
+const INDICE_DO_NUMERO_ATIVO = "channel_sessions_meta_phone_number_id_ativo_unique";
+
+/** 23505 que cita o índice único da 0165 (mensagem ou details do PostgREST). */
+function violouIndiceDoNumeroAtivo(erro: unknown): boolean {
+  const e = erro as { code?: string; message?: string | null; details?: string | null } | null;
+  if (e?.code !== "23505") return false;
+  return `${e.message ?? ""} ${e.details ?? ""}`.includes(INDICE_DO_NUMERO_ATIVO);
+}
+
 export async function conectarCanalOficial(input: {
   orgId: string;
   userId: string;
@@ -44,7 +53,7 @@ export async function conectarCanalOficial(input: {
   extras?: Partial<{ meta_onboarding_modo: "novo" | "coexistencia" }>;
 }): Promise<ConectarCanalOficialResultado> {
   const { orgId, userId, requestId, phoneNumberId, wabaId, token, base, extras } = input;
-  const idioma = (input.idioma ?? "pt-BR") as Idioma;
+  const idioma = normalizarIdioma(input.idioma);
   const t = (texto: string) => traduzir(texto, idioma);
 
   // VALIDA ANTES DE GRAVAR — a rota não sabe com quem fala; ela pergunta se a
@@ -167,7 +176,9 @@ export async function conectarCanalOficial(input: {
   if (error) {
     // Índice único da 0165: o mesmo `meta_phone_number_id` já está ATIVO em outra
     // organização. Recusa clara, sem tocar na outra org.
-    if ((error as { code?: string }).code === "23505") {
+    // SÓ esse índice: outras unicidades da mesma escrita (ex.: (org, phone_number),
+    // 0106/0107) não são "número em outra empresa" e seguem para o 500.
+    if (violouIndiceDoNumeroAtivo(error)) {
       return {
         ok: false,
         status: 409,
