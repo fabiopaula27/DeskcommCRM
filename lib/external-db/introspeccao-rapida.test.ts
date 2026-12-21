@@ -24,3 +24,15 @@ describe("catálogo do banco externo", () => {
     expect(sql).toMatch(/not\s+a\.attisdropped/);
   });
 });
+
+describe("consultas montadas sobre o catálogo", () => {
+  // O SQL_CATALOGO trocou os aliases (c./t. → n./cl./a.); quem o estende com
+  // order by / where precisa falar os aliases novos, senão o Postgres recusa e
+  // a tela volta a "Não foi possível ler o catálogo".
+  it("listarTabelas e descreverTabela não usam aliases do information_schema", () => {
+    const usos = fonte.slice(fonte.indexOf("export async function listarTabelas"));
+    expect(usos).not.toMatch(/\bc\.(table_schema|table_name|ordinal_position|column_name)\b/);
+    expect(usos).toMatch(/order by n\.nspname, cl\.relname, a\.attnum/);
+    expect(usos).toMatch(/n\.nspname = \$1 and cl\.relname = \$2/);
+  });
+});

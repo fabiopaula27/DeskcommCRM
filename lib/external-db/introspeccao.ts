@@ -121,7 +121,7 @@ function agrupar(rows: LinhaCatalogo[]): TabelaExterna[] {
 export async function listarTabelas(pool: pg.Pool): Promise<TabelaExterna[]> {
   const { rows } = await consultar<LinhaCatalogo>(
     pool,
-    `${SQL_CATALOGO} order by c.table_schema, c.table_name, c.ordinal_position`,
+    `${SQL_CATALOGO} order by n.nspname, cl.relname, a.attnum`,
   );
   return agrupar(rows);
 }
@@ -135,8 +135,8 @@ export async function descreverTabela(
   const { rows } = await consultar<LinhaCatalogo>(
     pool,
     `${SQL_CATALOGO}
-      and c.table_schema = $1 and c.table_name = $2
-     order by c.ordinal_position`,
+      and n.nspname = $1 and cl.relname = $2
+     order by a.attnum`,
     [schema, tabela],
   );
   const [primeira] = agrupar(rows);
