@@ -281,6 +281,15 @@ export const NAV_CATALOG = [
     sidebar: true,
   },
   {
+    href: "/app/campos-personalizados",
+    label: "Campos personalizados",
+    description: "Os campos extras do negócio e do contato, funil por funil.",
+    icon: "ListChecks",
+    group: "crm",
+    section: "O dia a dia da venda",
+    sidebar: true,
+  },
+  {
     href: "/app/companies",
     label: "Empresas",
     description: "Cadastro B2B — razão social, CNPJ e decisores.",
