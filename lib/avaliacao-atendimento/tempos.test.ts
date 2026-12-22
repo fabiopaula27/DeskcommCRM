@@ -31,6 +31,14 @@ describe("calcularTempos", () => {
   });
 });
 
+describe("timestamp inválido", () => {
+  it("é ignorado, sem NaN", () => {
+    const r = calcularTempos([m("1", "cliente", "10:00"), { ...m("x", "equipe", "10:01", "u"), criado_em: "lixo" }, m("2", "equipe", "10:05", "u")]);
+    expect(r.primeira_resposta_s).toBe(300);
+    expect(r.media_resposta_s).toBe(300);
+  });
+});
+
 describe("funcionarioAvaliado", () => {
   it("o user_id com mais mensagens da equipe", () => {
     expect(funcionarioAvaliado([m("1", "equipe", "10:00", "a"), m("2", "equipe", "10:01", "b"), m("3", "equipe", "10:02", "b")])).toBe("b");

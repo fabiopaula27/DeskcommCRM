@@ -16,7 +16,9 @@ export type Tempos = {
 };
 
 function ordenar(msgs: MensagemAvaliada[]): MensagemAvaliada[] {
-  return [...msgs].sort((a, b) => Date.parse(a.criado_em) - Date.parse(b.criado_em));
+  return msgs
+    .filter((m) => Number.isFinite(Date.parse(m.criado_em)))
+    .sort((a, b) => Date.parse(a.criado_em) - Date.parse(b.criado_em));
 }
 
 /** Espera = do 1º cliente após uma resposta até a próxima resposta da equipe/IA. */

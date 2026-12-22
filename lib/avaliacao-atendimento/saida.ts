@@ -3,28 +3,35 @@ import { z } from "zod";
 import { CRITERIOS, PERFIS, type ConfigDeAvaliacao, type Perfil } from "./config";
 import { arredondar2, classificar, notaDoPerfil, type Classificacao } from "./nota";
 
+const textos = z.array(z.string()).catch([]);
+
+/** Tolerante de propósito: o que a IA erra vira vazio/neutro, nunca derruba a avaliação inteira. */
 export const saidaDaIaSchema = z.object({
-  tipo_atendimento: z.string(),
-  perfis: z.array(z.object({ perfil: z.enum(PERFIS), notas: z.record(z.string(), z.number()) })),
-  pontos_positivos: z.array(z.string()),
-  pontos_negativos: z.array(z.string()),
-  evidencias: z.array(
-    z.object({
-      mensagem_id: z.string(),
-      trecho: z.string(),
-      criterio: z.string(),
-      natureza: z.enum(["fato", "interpretacao"]),
-    }),
-  ),
-  falhas: z.array(z.object({ tipo: z.string(), descricao: z.string(), mensagem_id: z.string().optional() })),
-  recomendacoes: z.array(z.string()),
-  confianca: z.number(),
+  tipo_atendimento: z.string().catch(""),
+  perfis: z
+    .array(
+      z.object({
+        perfil: z.string(),
+        notas: z.record(z.string(), z.coerce.number().catch(Number.NaN)).catch({}),
+      }),
+    )
+    .catch([]),
+  pontos_positivos: textos,
+  pontos_negativos: textos,
+  evidencias: z
+    .array(z.object({ mensagem_id: z.string(), trecho: z.string().catch(""), criterio: z.string().catch(""), natureza: z.string().catch("") }))
+    .catch([]),
+  falhas: z
+    .array(z.object({ tipo: z.string().catch(""), descricao: z.string().catch(""), mensagem_id: z.string().optional().catch(undefined) }))
+    .catch([]),
+  recomendacoes: textos,
+  confianca: z.coerce.number().catch(0),
 });
 
 export type SaidaDaIa = z.infer<typeof saidaDaIaSchema>;
 
-export type EvidenciaSanada = SaidaDaIa["evidencias"][number];
-export type FalhaSanada = SaidaDaIa["falhas"][number];
+export type EvidenciaSanada = { mensagem_id: string; trecho: string; criterio: string; natureza: "fato" | "interpretacao" };
+export type FalhaSanada = { tipo: string; descricao: string; mensagem_id?: string };
 
 export type AvaliacaoCalculada = {
   tipo_atendimento: string;
@@ -43,18 +50,21 @@ const MAX_ITENS = 10;
 const MAX_TEXTO = 500;
 
 const cortar = (s: string) => s.slice(0, MAX_TEXTO);
-const lista = (xs: string[]) => xs.slice(0, MAX_ITENS).map(cortar);
+const lista = (xs: string[]) =>
+  xs.map((x) => x.trim()).filter((x) => x.length > 0).slice(0, MAX_ITENS).map(cortar);
 const clamp = (n: number, min: number, max: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
 
 export function sanearSaida(saida: SaidaDaIa, idsDaConversa: Set<string>, config: ConfigDeAvaliacao): AvaliacaoCalculada {
   const notas_por_perfil: AvaliacaoCalculada["notas_por_perfil"] = {};
   for (const entrada of saida.perfis) {
-    const perfil = entrada.perfil;
+    if (!(PERFIS as readonly string[]).includes(entrada.perfil)) continue;
+    const perfil = entrada.perfil as Perfil;
     if (!config.perfis.includes(perfil) || notas_por_perfil[perfil]) continue;
     const conhecidos = new Set(CRITERIOS[perfil].map((c) => c.chave));
     const notas: Record<string, number> = {};
     for (const [chave, valor] of Object.entries(entrada.notas)) {
       if (!conhecidos.has(chave)) continue;
+      if (!Number.isFinite(valor)) continue;
       notas[chave] = clamp(valor, 0, 10);
     }
     notas_por_perfil[perfil] = { notas, nota: notaDoPerfil(notas, config.pesos[perfil]) };
@@ -75,7 +85,12 @@ export function sanearSaida(saida: SaidaDaIa, idsDaConversa: Set<string>, config
     evidencias: saida.evidencias
       .filter((e) => idsDaConversa.has(e.mensagem_id))
       .slice(0, MAX_ITENS)
-      .map((e) => ({ ...e, trecho: cortar(e.trecho), criterio: cortar(e.criterio) })),
+      .map((e) => ({
+        mensagem_id: e.mensagem_id,
+        trecho: cortar(e.trecho),
+        criterio: cortar(e.criterio),
+        natureza: e.natureza === "fato" ? ("fato" as const) : ("interpretacao" as const),
+      })),
     falhas: saida.falhas
       .filter((f) => f.mensagem_id === undefined || idsDaConversa.has(f.mensagem_id))
       .slice(0, MAX_ITENS)
@@ -83,4 +98,11 @@ export function sanearSaida(saida: SaidaDaIa, idsDaConversa: Set<string>, config
     recomendacoes: lista(saida.recomendacoes),
     confianca: clamp(saida.confianca, 0, 1),
   };
+}
+
+/** Entrada crua da IA: nunca lança; lixo total vira resultado vazio (0, crítico). */
+export function sanearBruto(bruto: unknown, idsDaConversa: Set<string>, config: ConfigDeAvaliacao): AvaliacaoCalculada {
+  const r = saidaDaIaSchema.safeParse(bruto);
+  const saida = r.success ? r.data : saidaDaIaSchema.parse({});
+  return sanearSaida(saida, idsDaConversa, config);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG_DE_AVALIACAO_PADRAO } from "./config";
-import { sanearSaida, saidaDaIaSchema } from "./saida";
+import { sanearBruto, sanearSaida, saidaDaIaSchema } from "./saida";
 
 const ids = new Set(["m1", "m2"]);
 const base = {
@@ -63,5 +63,34 @@ describe("sanearSaida", () => {
     expect(r.pontos_positivos[0]).toHaveLength(500);
     expect(r.confianca).toBe(1);
     expect(sanearSaida({ ...entrada, confianca: -1 }, ids, cfgAtendimento).confianca).toBe(0);
+  });
+});
+
+describe("sanearBruto (tolerância)", () => {
+  it("perfil desconhecido não derruba os demais", () => {
+    const r = sanearBruto({ ...base, perfis: [{ perfil: "vendas", notas: { x: 1 } }, ...base.perfis] }, ids, cfgAtendimento);
+    expect(r.notas_por_perfil.atendimento?.nota).toBe(25);
+  });
+  it("natureza desconhecida vira interpretacao; confianca string e listas ausentes toleradas", () => {
+    const { falhas: _f, ...semFalhas } = base;
+    const r = sanearBruto(
+      { ...semFalhas, confianca: "0.8", evidencias: [{ ...base.evidencias[0], natureza: "opiniao" }] },
+      ids,
+      cfgAtendimento,
+    );
+    expect(r.evidencias[0]?.natureza).toBe("interpretacao");
+    expect(r.confianca).toBe(0.8);
+    expect(r.falhas).toEqual([]);
+  });
+  it("lixo total → 0 e crítico, sem lançar", () => {
+    for (const lixo of ["lixo", null, 42, []]) {
+      const r = sanearBruto(lixo, ids, cfgAtendimento);
+      expect(r.nota_geral).toBe(0);
+      expect(r.classificacao).toBe("critico");
+    }
+  });
+  it("descarta itens em branco antes do limite", () => {
+    const r = sanearBruto({ ...base, pontos_positivos: ["  ", "", "ok"] }, ids, cfgAtendimento);
+    expect(r.pontos_positivos).toEqual(["ok"]);
   });
 });
