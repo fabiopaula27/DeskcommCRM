@@ -27,6 +27,7 @@ function fakeAdmin(total: number, agiu: number, hoje: number) {
         },
         not: () => b,
         in: () => b,
+        or: () => b,
         order: () => b,
         range(de: number, ate: number) {
           op.range = [de, ate];
@@ -63,9 +64,10 @@ describe("resumoDoAgente", () => {
 describe("resumoDoAgente — o limite diário só conta agiu e nada_a_fazer", () => {
   it("cinco erros hoje não atingem um limite de 5", async () => {
     let filtroDoHoje: string[] | null = null;
+    let filtroOr: string | null = null;
     const admin = {
       from() {
-        const op: { head?: boolean; hoje?: boolean; in?: string[] } = {};
+        const op: { head?: boolean; hoje?: boolean; in?: string[]; or?: string } = {};
         const b: Record<string, unknown> = {
           select(_c: string, o?: { head?: boolean }) {
             op.head = Boolean(o?.head);
@@ -81,13 +83,19 @@ describe("resumoDoAgente — o limite diário só conta agiu e nada_a_fazer", ()
             return b;
           },
           not: () => b,
+          or(f: string) {
+            op.or = f;
+            return b;
+          },
           order: () => b,
           range: () => b,
           then(res: (v: unknown) => unknown) {
             if (op.head && op.hoje) {
               filtroDoHoje = op.in ?? null;
+              filtroOr = op.or ?? null;
               // 5 linhas `erro` hoje: só entram se não houver filtro de desfecho.
-              const n = op.in ? op.in.filter((d) => d === "erro").length * 5 : 5;
+              // Erros genéricos (sem reason avaliacao_invalida) não casam com o filtro `or`.
+              const n = op.or ? 0 : op.in ? op.in.filter((d) => d === "erro").length * 5 : 5;
               return Promise.resolve({ count: n, error: null }).then(res);
             }
             if (op.head) return Promise.resolve({ count: 0, error: null }).then(res);
@@ -99,6 +107,8 @@ describe("resumoDoAgente — o limite diário só conta agiu e nada_a_fazer", ()
     } as unknown as SupabaseClient;
     const r = await resumoDoAgente(admin, "org", "ag", { limite: 5, hoje: "HOJE", seteDias: "SETE" });
     expect(r?.limite_atingido_hoje).toBe(false);
-    expect(filtroDoHoje).toEqual(["agiu", "nada_a_fazer", "avaliacao"]);
+    // A conta do limite: os desfechos da lista OU erro de avaliação inválida (cobrada).
+    expect(filtroDoHoje).toBeNull();
+    expect(filtroOr).toBe("outcome.in.(agiu,nada_a_fazer,avaliacao),and(outcome.eq.erro,reason.in.(avaliacao_invalida))");
   });
 });

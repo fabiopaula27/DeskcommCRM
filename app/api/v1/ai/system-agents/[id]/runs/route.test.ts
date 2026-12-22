@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { FILTRO_POSTGREST_CONTA_NO_LIMITE } from "@/lib/agente-do-sistema/regras";
+
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { AGENT_ID, ORG_ID, makeAdmin, mockPapel, type Op } from "../../test-helpers";
@@ -39,9 +41,9 @@ function admin(hojeContadas: number, limite: number, linhasDeCusto = 2, custo = 
       const temAgiu = op.filters.some((f) => f[0] === "eq" && f[1] === "outcome" && f[2] === "agiu");
       const gte = op.filters.find((f) => f[0] === "gte")?.[2] as string | undefined;
       const seteDias = gte !== undefined && Date.now() - Date.parse(gte) > 2 * 86_400_000;
-      // A conta de HOJE é a do limite: só agiu e nada_a_fazer (a mesma lista do worker).
-      const desfechos = op.filters.find((f) => f[0] === "in" && f[1] === "outcome")?.[2];
-      if (op.head && !seteDias && JSON.stringify(desfechos) === JSON.stringify(["agiu", "nada_a_fazer"])) {
+      // A conta de HOJE é a do limite: a mesma regra do worker (`contaNoLimite`).
+      const filtro = op.filters.find((f) => f[0] === "or")?.[1];
+      if (op.head && !seteDias && filtro === FILTRO_POSTGREST_CONTA_NO_LIMITE) {
         return { count: hojeContadas };
       }
       if (op.head && seteDias) return { count: temAgiu ? 1111 : 2222 };

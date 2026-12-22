@@ -18,7 +18,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { UUID_RX } from "@/lib/agente-do-sistema/api";
+import { faltaMigration9133, MENSAGEM_FALTA_9133, UUID_RX } from "@/lib/agente-do-sistema/api";
 import {
   BUCKET_DO_EXEMPLO,
   EXEMPLO_MAX_BYTES,
@@ -90,6 +90,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("id", id)
     .eq("organization_id", organizationId)
     .maybeSingle();
+  if (faltaMigration9133(loadErr)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
   if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
   if (!agente) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 
@@ -118,6 +119,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("organization_id", organizationId);
   if (updErr) {
     await admin.storage.from(BUCKET_DO_EXEMPLO).remove([path]).catch(() => null);
+    if (faltaMigration9133(updErr)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
     return fail("internal_error", "Erro ao gravar o exemplo no agente.", 500, { requestId });
   }
 
@@ -161,6 +163,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
     .eq("id", id)
     .eq("organization_id", organizationId)
     .maybeSingle();
+  if (faltaMigration9133(loadErr)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
   if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
   if (!agente) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 
@@ -174,6 +177,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
       .update({ media_settings: settings })
       .eq("id", id)
       .eq("organization_id", organizationId);
+    if (faltaMigration9133(updErr)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
     if (updErr) return fail("internal_error", "Erro ao remover o exemplo.", 500, { requestId });
     if (exemploPertenceAoAgente(path, organizationId, id)) {
       await admin.storage.from(BUCKET_DO_EXEMPLO).remove([path]).catch(() => null);

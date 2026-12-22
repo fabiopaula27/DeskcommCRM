@@ -214,3 +214,34 @@ describe("/api/v1/ai/system-agents/:id", () => {
     expect((await DELETE(new NextRequest(URL_, { method: "DELETE" }), ctx)).status).toBe(403);
   });
 });
+
+describe("banco sem a migration 9133", () => {
+  it("PATCH media_settings → 409 'Atualize o banco: rode a migration 9133'", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      return { error: { code: "42703", message: "column system_agents.media_settings does not exist" } };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const ms = { foto: { ativo: true, origem: "lead", instrucao: "", exemplo_path: null } };
+    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ media_settings: ms }) }), ctx);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("Atualize o banco: rode a migration 9133");
+  });
+
+  it("PATCH evaluate_after_minutes com update recusado (PGRST204) → 409", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      if (op.op === "update") return { error: { code: "PGRST204", message: "Could not find the 'evaluate_after_minutes' column" } };
+      return { data: LINHA };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ evaluate_after_minutes: 60 }) }), ctx);
+    expect(res.status).toBe(409);
+  });
+});
+

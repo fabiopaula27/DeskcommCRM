@@ -25081,6 +25081,7 @@ as $$
     -- mensagem ('message.failed' saiu aqui na 0417: ele ganhou consumidor;
     -- 'message.outbound'/'message.sending'/'message.sent' saíram na 9134: o
     -- agente do sistema v2 os consome para ler mídia enviada pela equipe)
+    -- (migration 9134: message.sending/sent/outbound saem da lista)
     -- LGPD
     'lgpd.export_delivered',
     'lgpd.export_generated',

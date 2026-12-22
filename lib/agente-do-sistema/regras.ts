@@ -50,6 +50,24 @@ export function ferramentasPermitidas(p: Permissoes): string[] {
  */
 export const DESFECHOS_QUE_CONTAM_NO_LIMITE = ["agiu", "nada_a_fazer", "avaliacao"] as const;
 
+/**
+ * `erro` que CONTA: a avaliação que o modelo respondeu fora do formato foi
+ * cobrada pelo provedor e não é re-tentada (fecha a conversa). Sem lead, sem
+ * mensagens ou falha antes do modelo seguem fora — não houve chamada paga.
+ * Literal (não importa de `avaliacao.ts`, que importa daqui).
+ */
+export const MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE = ["avaliacao_invalida"] as const;
+
+export function contaNoLimite(outcome: string, reason: string | null): boolean {
+  if ((DESFECHOS_QUE_CONTAM_NO_LIMITE as readonly string[]).includes(outcome)) return true;
+  return outcome === "erro" && reason !== null && (MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE as readonly string[]).includes(reason);
+}
+
+/** O mesmo filtro em PostgREST (`.or(...)`), para a tela. */
+export const FILTRO_POSTGREST_CONTA_NO_LIMITE =
+  `outcome.in.(${DESFECHOS_QUE_CONTAM_NO_LIMITE.join(",")}),` +
+  `and(outcome.eq.erro,reason.in.(${MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE.join(",")}))`;
+
 export function dentroDoLimite(execucoesHoje: number, limite: number): boolean {
   return execucoesHoje < limite;
 }

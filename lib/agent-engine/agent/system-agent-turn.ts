@@ -44,7 +44,7 @@ import {
   type MediaSettings,
   type TipoDeMidia,
 } from "@/lib/agente-do-sistema/media-settings";
-import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
+import { DESFECHOS_QUE_CONTAM_NO_LIMITE, MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
 import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
@@ -161,7 +161,7 @@ export interface PortasDoTurno {
   execucoesDesde(orgId: string, agentId: string, desde: Date): Promise<number>;
   leadAtivo(orgId: string, contactId: string, pipelineIds: string[]): Promise<LeadDoTurno | null>;
   etapas(orgId: string, pipelineIds: string[]): Promise<EtapaDoEscopo[]>;
-  mensagens(orgId: string, conversationId: string, limite: number): Promise<LeadContextMessage[]>;
+  mensagens(orgId: string, conversationId: string, limite: number): Promise<MensagemDoTurno[]>;
   atividadesRecentes(orgId: string, leadId: string, desde: Date): Promise<AtividadeRecente[]>;
   /**
    * Provedor e modelo que a chamada do turno vai usar — os MESMOS para a mídia.
@@ -240,22 +240,47 @@ function montarBriefing(input: {
   return linhas.join("\n");
 }
 
+/** Mensagem do turno: o contexto + id (para achar quem acordou) e a legenda crua (sem o derivado). */
+export type MensagemDoTurno = LeadContextMessage & { id?: string; legenda?: string | null };
+
+export const MARCADOR_ARQUIVO_NAO_LIDO = "[arquivo não lido]";
+
 /**
- * "De quem ler": mídia cuja direção não casa com a origem do tipo (ou de tipo
- * desligado/não configurado) perde o `media_storage_path` — o texto da mensagem
- * continua no briefing, só o arquivo não vai ao modelo. Agente sem nenhuma
- * configuração (anterior à v2) mantém o comportamento antigo: mídia do lead.
+ * O que o modelo vê de cada mídia.
+ *
+ * 1. "De quem ler": mídia cuja direção não casa com a origem do tipo (ou de
+ *    tipo desligado/não configurado, ou com `read_media` desligado) perde o
+ *    arquivo E o derivado (OCR/transcrição/visão): o corpo vira a legenda crua
+ *    + `[arquivo não lido]`. Agente sem nenhum tipo configurado (anterior à v2)
+ *    mantém o comportamento antigo: corpo intocado, arquivo só do lead.
+ * 2. Só mídia NOVA vai como arquivo: a da mensagem que acordou o turno
+ *    (`payload.message_id`) e as posteriores — o debounce junta a rajada depois
+ *    dela no mesmo job. A anterior já foi lida num turno anterior: re-anexá-la
+ *    re-cobraria a visão a cada mensagem de texto. Ela segue no texto pelo
+ *    derivado. Mensagem que acordou fora da janela → nenhum arquivo.
  */
-export function filtrarMidiaPorOrigem(mensagens: LeadContextMessage[], settings: MediaSettings): LeadContextMessage[] {
+export function filtrarMidiaPorOrigem(
+  mensagens: MensagemDoTurno[],
+  settings: MediaSettings,
+  opts: { readMedia?: boolean; acordouId?: string | null } = {},
+): MensagemDoTurno[] {
   const legado = semConfiguracaoDeMidia(settings);
-  return mensagens.map((m) => {
+  const readMedia = opts.readMedia ?? true;
+  const desde = opts.acordouId === undefined ? 0 : mensagens.findIndex((m) => m.id === opts.acordouId);
+  return mensagens.map((m, i) => {
     if (!m.media_storage_path) return m;
     const tipo = tipoDaMidia(m.type, m.media_mime);
     const cfg = tipo ? settings[tipo] : undefined;
     const aceita = legado
       ? m.direction === "inbound"
-      : cfg !== undefined && cfg.ativo && origemAceita(cfg.origem, m.direction);
-    return aceita ? m : { ...m, media_storage_path: null };
+      : readMedia && cfg !== undefined && cfg.ativo && origemAceita(cfg.origem, m.direction);
+    if (!aceita) {
+      if (legado) return { ...m, media_storage_path: null };
+      const legenda = (m.legenda ?? "").trim();
+      return { ...m, media_storage_path: null, body: legenda ? `${legenda} ${MARCADOR_ARQUIVO_NAO_LIDO}` : MARCADOR_ARQUIVO_NAO_LIDO };
+    }
+    const nova = desde >= 0 && i >= desde;
+    return nova ? m : { ...m, media_storage_path: null };
   });
 }
 
@@ -353,16 +378,20 @@ export async function executarTurnoDoAgenteDoSistema(
     ]);
     // `read_media` é a chave mestra: desligada, nenhuma mídia e nenhum exemplo.
     const settings = normalizarMediaSettings(agente.media_settings);
+    const vistas = filtrarMidiaPorOrigem(mensagens, settings, {
+      readMedia: agente.read_media,
+      acordouId: payload.message_id,
+    });
     let midias: NativeMediaPart[] = [];
     if (agente.read_media) {
       const escolha = await portas.resolverModelo(orgId, agente);
-      midias = escolha ? await portas.midia(orgId, agente, filtrarMidiaPorOrigem(mensagens, settings), escolha) : [];
+      midias = escolha ? await portas.midia(orgId, agente, vistas, escolha) : [];
     }
     const briefing = montarBriefing({
       agoraBlock: renderAgora(agora, fuso ?? "America/Sao_Paulo"),
       lead,
       etapas,
-      mensagens,
+      mensagens: vistas,
       contactId,
       conversationId: payload.conversation_id,
     });
@@ -578,8 +607,8 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
       const { rows } = await pool.query<{ n: string }>(
         `select count(*)::text as n from system_agent_runs
           where organization_id = $1 and system_agent_id = $2 and created_at >= $3
-            and outcome = any($4::text[])`,
-        [orgId, agentId, desde.toISOString(), [...DESFECHOS_QUE_CONTAM_NO_LIMITE]],
+            and (outcome = any($4::text[]) or (outcome = 'erro' and reason = any($5::text[])))`,
+        [orgId, agentId, desde.toISOString(), [...DESFECHOS_QUE_CONTAM_NO_LIMITE], [...MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE]],
       );
       return Number(rows[0]?.n ?? 0);
     },
@@ -614,6 +643,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
     },
     async mensagens(orgId, conversationId, limite) {
       const { rows } = await pool.query<{
+        id: string;
         direction: "inbound" | "outbound";
         type: string;
         body: string | null;
@@ -623,7 +653,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         media_derived_text: string | null;
         sent_at: Date | string;
       }>(
-        `select direction, type, body, media_url, media_storage_path, media_mime, media_derived_text, sent_at
+        `select id, direction, type, body, media_url, media_storage_path, media_mime, media_derived_text, sent_at
            from messages
           where organization_id = $1 and conversation_id = $2 and direction in ('inbound','outbound')
           order by sent_at desc, id desc
@@ -631,6 +661,8 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         [orgId, conversationId, limite],
       );
       return rows.reverse().map((r) => ({
+        id: r.id,
+        legenda: r.body,
         direction: r.direction,
         body: corpoDaMensagem(r),
         sent_at: new Date(r.sent_at).toISOString(),

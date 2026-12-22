@@ -9,6 +9,7 @@ import {
   executarTurnoDoAgenteDoSistema,
   type AgenteDoTurno,
   type ExecucaoDoAgente,
+  type MensagemDoTurno,
   type PortasDoTurno,
   type SaidaDoModelo,
 } from "./system-agent-turn";
@@ -67,7 +68,7 @@ interface Cenario {
   modelo?: (tools: Record<string, Tool>) => Promise<SaidaDoModelo>;
   /** O provedor/modelo resolvido; `null` = nada configurado. */
   escolha?: { provider: string; model: string } | null;
-  mensagens?: LeadContextMessage[];
+  mensagens?: MensagemDoTurno[];
   /** Exemplo devolvido pela porta; `null` = falhou ao carregar. */
   exemplo?: NativeMediaPart | null;
 }
@@ -81,6 +82,7 @@ function montar(c: Cenario) {
   const mensagensDaMidia: LeadContextMessage[][] = [];
   const exemplosPedidos: { tipo: string; path: string }[] = [];
   const conteudoDoModelo: unknown[] = [];
+  const briefings: string[] = [];
   const atividadesEmitidas: string[] = [];
   let desdeConsultado: Date | null = null;
   const fakeTool = (alvo: unknown[]): Tool =>
@@ -143,6 +145,8 @@ function montar(c: Cenario) {
     }),
     modelo: async ({ tools, messages }) => {
       conteudoDoModelo.push(messages[0]!.content);
+      const c0 = messages[0]!.content;
+      briefings.push(typeof c0 === "string" ? c0 : ((c0 as { type: string; text?: string }[])[0]!.text ?? ""));
       return c.modelo ? c.modelo(tools) : { texto: "Nada a fazer.", inputTokens: 10, outputTokens: 2, costCents: 0.5 };
     },
     registrar: async (run) => {
@@ -154,7 +158,7 @@ function montar(c: Cenario) {
   };
   return {
     portas, runs, movidos, etiquetados, atualizados, midiaPedida, atividadesEmitidas, desde: () => desdeConsultado,
-    mensagensDaMidia, exemplosPedidos, conteudoDoModelo,
+    mensagensDaMidia, exemplosPedidos, conteudoDoModelo, briefings,
   };
 }
 
@@ -548,13 +552,29 @@ describe("revisão final — a contagem do limite no worker", () => {
     expect(hoje).toBe(0);
     expect(params).toContainEqual(["agiu", "nada_a_fazer", "avaliacao"]);
   });
+
+  it("avaliação inválida (erro cobrado) entra na conta do limite", async () => {
+    let sql = "";
+    let params: unknown[] = [];
+    const pool = {
+      query: async (q: string, p: unknown[]) => {
+        sql = q;
+        params = p;
+        return { rows: [{ n: "1" }] };
+      },
+    };
+    const portas = criarPortasDoTurno(pool as never, { log: { info() {}, warn() {}, error() {} } } as never);
+    await portas.execucoesDesde(ORG, AGENTE, AGORA);
+    expect(sql).toMatch(/outcome\s*=\s*'erro'\s+and\s+reason\s*=\s*any/);
+    expect(params).toContainEqual(["avaliacao_invalida"]);
+  });
 });
 
 describe("v2 — leitura guiada e de quem ler", () => {
   const P = `${ORG}/system-agents/${AGENTE}/`;
-  const fotoLead: LeadContextMessage = { direction: "inbound", body: "[imagem]", sent_at: "2026-12-17T11:50:00Z", type: "image", media_storage_path: "w/lead.jpg", media_mime: "image/jpeg" };
-  const fotoEquipe: LeadContextMessage = { direction: "outbound", body: "[imagem]", sent_at: "2026-12-17T11:51:00Z", type: "image", media_storage_path: "w/equipe.jpg", media_mime: "image/jpeg" };
-  const pdfLead: LeadContextMessage = { direction: "inbound", body: "[documento]", sent_at: "2026-12-17T11:52:00Z", type: "document", media_storage_path: "w/lead.pdf", media_mime: "application/pdf" };
+  const fotoLead: MensagemDoTurno = { id: "msg-1", direction: "inbound", body: "[imagem]", sent_at: "2026-12-17T11:50:00Z", type: "image", media_storage_path: "w/lead.jpg", media_mime: "image/jpeg" };
+  const fotoEquipe: MensagemDoTurno = { id: "msg-2", direction: "outbound", body: "[imagem]", sent_at: "2026-12-17T11:51:00Z", type: "image", media_storage_path: "w/equipe.jpg", media_mime: "image/jpeg" };
+  const pdfLead: MensagemDoTurno = { id: "msg-3", direction: "inbound", body: "[documento]", sent_at: "2026-12-17T11:52:00Z", type: "document", media_storage_path: "w/lead.pdf", media_mime: "application/pdf" };
   const todas = [fotoLead, fotoEquipe, pdfLead];
   const comMidia = (msgs: LeadContextMessage[]) => msgs.filter((m) => m.media_storage_path).map((m) => m.media_storage_path);
   const textos = (conteudo: unknown) =>
@@ -641,3 +661,51 @@ describe("v2 — leitura guiada e de quem ler", () => {
     expect(textos(m.conteudoDoModelo[0])).not.toContain("Ler o total");
   });
 });
+
+describe("revisão final v2 — derivado vetado e mídia velha", () => {
+  const OCR_LEAD = "OCR-DO-LEAD-SECRETO";
+  const OCR_EQUIPE = "OCR-DA-EQUIPE-SECRETO";
+  const fotoLead: MensagemDoTurno = {
+    id: "msg-1", direction: "inbound", body: `[imagem] ${OCR_LEAD}`, legenda: null, sent_at: "2026-12-17T11:50:00Z",
+    type: "image", media_storage_path: "w/lead.jpg", media_mime: "image/jpeg",
+  };
+  const fotoEquipe: MensagemDoTurno = {
+    id: "msg-2", direction: "outbound", body: `[imagem] ${OCR_EQUIPE}`, legenda: "segue", sent_at: "2026-12-17T11:51:00Z",
+    type: "image", media_storage_path: "w/equipe.jpg", media_mime: "image/jpeg",
+  };
+  const cfg = (origem: "equipe" | "lead") => ({ media_settings: { foto: { ativo: true, origem, instrucao: "", exemplo_path: null } } });
+
+  it("origem equipe: o derivado da foto do LEAD não chega ao modelo; o da equipe sim", async () => {
+    const m = montar({ mensagens: [fotoLead, fotoEquipe], agente: agente(cfg("equipe")) });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.briefings[0]).not.toContain(OCR_LEAD);
+    expect(m.briefings[0]).toContain("[arquivo não lido]");
+    expect(m.briefings[0]).toContain(OCR_EQUIPE);
+  });
+
+  it("origem lead: o derivado da foto da EQUIPE não chega; a legenda fica", async () => {
+    const m = montar({ mensagens: [fotoLead, fotoEquipe], agente: agente(cfg("lead")) });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.briefings[0]).not.toContain(OCR_EQUIPE);
+    expect(m.briefings[0]).toContain("segue [arquivo não lido]");
+    expect(m.briefings[0]).toContain(OCR_LEAD);
+  });
+
+  it("foto e depois turno só de texto: nenhuma parte de mídia é anexada de novo", async () => {
+    const texto: MensagemDoTurno = { id: "msg-9", direction: "inbound", body: "ok, obrigado", sent_at: "2026-12-17T12:10:00Z" };
+    const m = montar({ mensagens: [fotoLead, texto], agente: agente({ media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "", exemplo_path: null } } }) });
+    const j = job();
+    (j.payload as Record<string, unknown>).message_id = "msg-9";
+    await executarTurnoDoAgenteDoSistema(j, m.portas, AGORA);
+    expect((m.mensagensDaMidia[0] ?? []).filter((x) => x.media_storage_path)).toHaveLength(0);
+    expect(typeof m.conteudoDoModelo[0]).toBe("string");
+  });
+
+  it("rajada no debounce: a foto que acordou e as posteriores entram; a anterior não", async () => {
+    const velha: MensagemDoTurno = { ...fotoLead, id: "msg-0", media_storage_path: "w/velha.jpg", sent_at: "2026-12-17T11:00:00Z" };
+    const m = montar({ mensagens: [velha, fotoLead, fotoEquipe], agente: agente({ media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "", exemplo_path: null } } }) });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.mensagensDaMidia[0]!.filter((x) => x.media_storage_path).map((x) => x.media_storage_path)).toEqual(["w/lead.jpg", "w/equipe.jpg"]);
+  });
+});
+

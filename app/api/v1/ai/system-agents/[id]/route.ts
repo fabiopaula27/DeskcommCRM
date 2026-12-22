@@ -1,4 +1,5 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { faltaMigration9133, MENSAGEM_FALTA_9133 } from "@/lib/agente-do-sistema/api";
 /**
  * GET    /api/v1/ai/system-agents/:id — detalhe (manager+).
  * PATCH  /api/v1/ai/system-agents/:id — edição parcial (admin), audit `system_agent.updated`.
@@ -129,6 +130,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       .eq("id", id)
       .eq("organization_id", organizationId)
       .maybeSingle();
+    if (faltaMigration9133(loadErr)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
     if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
     if (!atual) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
     const gravado = normalizarMediaSettings((atual as { media_settings?: unknown }).media_settings);
@@ -167,6 +169,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       .select(colunas)
       .maybeSingle(),
   );
+  if (faltaMigration9133(error)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
   if (error) return fail("internal_error", "Erro ao atualizar agente do sistema.", 500, { requestId });
   if (!data) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 

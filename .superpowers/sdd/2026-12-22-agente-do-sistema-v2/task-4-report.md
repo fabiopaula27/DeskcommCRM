@@ -28,3 +28,11 @@ Status: DONE — commit cfefc1708aa44c0f8edbaf826ccd71337fd1bc74
 - Índice único parcial em job_queue NÃO criado: `enqueueJob` relança 23505 quando não há `sourceEventId`, e a re-tentativa da fila volta job para `pending` — com outro pending do mesmo agente/contato, o UPDATE de retry violaria o índice e quebraria a fila de outros kinds no mesmo worker. Resta a corrida check-then-insert (janela de ms entre dois eventos de mensagens distintas); o turno é idempotente na prática (lê as últimas mensagens).
 - Rodapé da 9134 corrigido; nota na spec (equipe = toda saída com mídia; com algum tipo configurado, não configurado não é lido).
 - Testes: 8 files, 119 passed; tsc -p tsconfig.json 0.
+
+## Revisão final do branch (fix pass)
+1. Derivado vetado: mídia recusada (origem, tipo desligado/não configurado, ou `read_media=false` com config v2) perde arquivo E derivado; corpo = legenda crua + `[arquivo não lido]`. Agente legado (sem config) inalterado. `MensagemDoTurno` = LeadContextMessage + `id` + `legenda` (body cru do banco).
+2. Mídia velha: só vai como arquivo a mensagem que acordou o turno (`payload.message_id`) e as posteriores (a rajada do debounce entra no mesmo job depois dela). Anterior segue só pelo derivado. Waking fora da janela de 30 → nenhum arquivo. Escolhido sobre "depois do último run" porque o run grava created_at no FIM do turno e perderia mensagem chegada durante ele.
+3. `erro` com reason `avaliacao_invalida` conta no limite (worker SQL, resumo via `.or(FILTRO_POSTGREST_CONTA_NO_LIMITE)`, `contaNoLimite` puro). sem_lead/vazia/falhou não. Corrigiu de quebra o teste de runs/route que já falhava no HEAD (esperava lista de 2).
+4. PATCH e /exemplo: 42703/PGRST204 → 409 `state_conflict` "Atualize o banco: rode a migration 9133 (agente do sistema v2)." (`faltaMigration9133` em api.ts).
+5. Baseline: o teste "o baseline tem a MESMA lista que a última migration" exige a definição no lugar → mantida, com a linha `-- (migration 9134: message.sending/sent/outbound saem da lista)`.
+Testes: 54 files, 800 passed; tsc -p tsconfig.json 0.

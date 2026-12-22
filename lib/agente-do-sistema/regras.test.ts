@@ -9,6 +9,7 @@ import {
   mudancaHumanaRecente,
   podeMoverPara,
 } from "./regras";
+import { contaNoLimite } from "./regras";
 
 const tudo = Object.fromEntries(Object.keys(PERMISSOES_PADRAO).map((k) => [k, true])) as Permissoes;
 const A = "11111111-1111-4111-8111-111111111111";
@@ -108,3 +109,16 @@ describe("systemAgentInputSchema", () => {
     expect(r.read_media).toBe(true);
   });
 });
+
+describe("contaNoLimite — avaliação inválida foi cobrada", () => {
+  it("erro com avaliacao_invalida conta; outros erros e pulos não", () => {
+    expect(contaNoLimite("erro", "avaliacao_invalida")).toBe(true);
+    expect(contaNoLimite("avaliacao", null)).toBe(true);
+    expect(contaNoLimite("agiu", null)).toBe(true);
+    for (const r of ["avaliacao_sem_lead", "avaliacao_vazia", "avaliacao_falhou", "Error: x", null]) {
+      expect(contaNoLimite("erro", r)).toBe(false);
+    }
+    expect(contaNoLimite("pulado:limite_diario", "avaliacao_invalida")).toBe(false);
+  });
+});
+

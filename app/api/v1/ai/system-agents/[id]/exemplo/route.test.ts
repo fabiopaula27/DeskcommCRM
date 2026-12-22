@@ -176,3 +176,21 @@ describe("DELETE /api/v1/ai/system-agents/:id/exemplo", () => {
     expect((await DELETE(new NextRequest(URL_, { method: "DELETE" }), ctx)).status).toBe(422);
   });
 });
+
+describe("exemplo — banco sem a migration 9133", () => {
+  it("POST → 409 com a instrução de atualizar o banco", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      return { error: { code: "42703", message: "column system_agents.media_settings does not exist" } };
+    });
+    (a.client as unknown as { storage: unknown }).storage = { from: vi.fn(() => ({ upload: vi.fn(), remove: vi.fn() })) };
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { POST } = await import("./route");
+    const res = await POST(envio("foto", new File([bytes("png")], "x.png", { type: "image/png" })), ctx);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("Atualize o banco: rode a migration 9133");
+  });
+});
+

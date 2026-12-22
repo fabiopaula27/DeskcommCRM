@@ -75,3 +75,10 @@ export async function referenciaInvalida(
   }
   return null;
 }
+
+/** Coluna da migration 9133 ausente no banco (42703 do Postgres / PGRST204 do PostgREST). */
+export function faltaMigration9133(error: { code?: string } | null | undefined): boolean {
+  return !!error && (error.code === "42703" || error.code === "PGRST204");
+}
+
+export const MENSAGEM_FALTA_9133 = "Atualize o banco: rode a migration 9133 (agente do sistema v2).";
