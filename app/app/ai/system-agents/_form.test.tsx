@@ -2,14 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-const { patchMock } = vi.hoisted(() => ({ patchMock: vi.fn(async () => ({ data: { agent: {} } })) }));
+const { patchMock, deleteMock, toastError } = vi.hoisted(() => ({
+  patchMock: vi.fn(async () => ({ data: { agent: {} } })),
+  deleteMock: vi.fn(async () => ({ data: {} })),
+  toastError: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/lib/api/client", () => ({
-  apiClient: { patch: patchMock, get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+  apiClient: { patch: patchMock, get: vi.fn(), post: vi.fn(), delete: deleteMock },
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 
 vi.mock("@/app/app/ai/agents/[id]/_components/ModelPicker", () => ({
   ModelPicker: (p: { provider: string; value: string; onChange: (m: string) => void }) => (
@@ -33,6 +37,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   patchMock.mockClear();
+  deleteMock.mockClear();
+  toastError.mockClear();
+  vi.unstubAllGlobals();
 });
 
 const AGENTE: SystemAgentRow = {
@@ -173,6 +180,124 @@ describe("SystemAgentForm", () => {
       expect(body.credential_id).toBe("c-inativa");
       expect(body.model).toBe("gpt-4o");
       expect(body.instructions).toBe("novo");
+    });
+  });
+
+  describe("Leitura guiada de foto e documento", () => {
+    const corpo = () => (patchMock.mock.calls[0] as unknown as [string, Record<string, any>])[1];
+
+    it("com 'Ler fotos e documentos' desligado não mostra Foto nem Documento", () => {
+      renderizar({ agent: { ...AGENTE, read_media: false } });
+      expect(screen.queryByRole("switch", { name: "Foto" })).toBeNull();
+      expect(screen.queryByRole("switch", { name: "Documento" })).toBeNull();
+    });
+
+    it("ligado mostra Foto e Documento desligados, sem opções", () => {
+      renderizar();
+      expect(screen.getByRole("switch", { name: "Foto" }).getAttribute("aria-checked")).toBe("false");
+      expect(screen.getByRole("switch", { name: "Documento" })).toBeTruthy();
+      expect(screen.queryByText("De quem ler")).toBeNull();
+      expect(screen.queryByLabelText("Instrução para a IA")).toBeNull();
+    });
+
+    it("tipo ligado mostra De quem ler (padrão Só da equipe), exemplo e instrução; salva em media_settings", async () => {
+      renderizar();
+      await userEvent.click(screen.getByRole("switch", { name: "Foto" }));
+      expect(screen.getByText("De quem ler")).toBeTruthy();
+      expect(screen.getByRole("combobox", { name: "De quem ler" }).textContent).toContain("Só da equipe");
+      expect(screen.getByLabelText("Exemplo de foto").getAttribute("accept")).toBe("image/jpeg,image/png,image/webp");
+      fireEvent.change(screen.getByLabelText("Instrução para a IA"), { target: { value: "Leia o valor" } });
+      await userEvent.click(screen.getByRole("combobox", { name: "De quem ler" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Dos dois" }));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(patchMock).toHaveBeenCalled());
+      expect(corpo().media_settings.foto).toEqual({ ativo: true, origem: "ambos", instrucao: "Leia o valor" });
+      expect(corpo().media_settings.documento).toEqual({ ativo: false, origem: "equipe", instrucao: "" });
+    });
+
+    it("documento aceita só PDF", async () => {
+      renderizar();
+      await userEvent.click(screen.getByRole("switch", { name: "Documento" }));
+      expect(screen.getByLabelText("Exemplo de documento").getAttribute("accept")).toBe("application/pdf");
+    });
+
+    it("mostra o exemplo gravado e Remover chama DELETE com o tipo", async () => {
+      renderizar({
+        agent: {
+          ...AGENTE,
+          media_settings: { foto: { ativo: true, origem: "lead", instrucao: "x", exemplo_path: "org/system-agents/a/foto-exemplo.png" } },
+        },
+      });
+      expect(screen.getByText("foto-exemplo.png")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Remover exemplo de foto" }));
+      await waitFor(() => expect(deleteMock).toHaveBeenCalled());
+      expect((deleteMock.mock.calls[0] as unknown as [string])[0]).toBe(
+        `/api/v1/ai/system-agents/${AGENTE.id}/exemplo?tipo=foto`,
+      );
+      await waitFor(() => expect(screen.queryByText("foto-exemplo.png")).toBeNull());
+    });
+
+    it("envia o exemplo por multipart e mostra o erro do servidor em toast", async () => {
+      const fetchMock = vi.fn(async () => ({
+        ok: false,
+        json: async () => ({ error: { message: "Formato inválido. Envie JPG, PNG ou WebP." } }),
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      renderizar({
+        agent: { ...AGENTE, media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } },
+      });
+      const arq = new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" });
+      await userEvent.upload(screen.getByLabelText("Exemplo de foto"), arq);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe(`/api/v1/ai/system-agents/${AGENTE.id}/exemplo`);
+      expect(init.method).toBe("POST");
+      expect((init.body as FormData).get("tipo")).toBe("foto");
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith("Formato inválido. Envie JPG, PNG ou WebP."));
+    });
+
+    it("upload bem-sucedido passa a mostrar o nome do arquivo", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, json: async () => ({ data: { exemplo_path: "o/system-agents/a/documento-exemplo.pdf" } }) })),
+      );
+      renderizar({
+        agent: { ...AGENTE, media_settings: { documento: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } },
+      });
+      await userEvent.upload(
+        screen.getByLabelText("Exemplo de documento"),
+        new File([new Uint8Array([1])], "x.pdf", { type: "application/pdf" }),
+      );
+      expect(await screen.findByText("documento-exemplo.pdf")).toBeTruthy();
+    });
+  });
+
+  describe("Avaliar o atendimento", () => {
+    it("só mostra as horas quando a permissão está ligada; 2h gravam 120 minutos", async () => {
+      renderizar();
+      expect(screen.queryByLabelText("Avaliar depois de (horas paradas)")).toBeNull();
+      await userEvent.click(screen.getByRole("switch", { name: "Permissão: Avaliar o atendimento" }));
+      const horas = screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement;
+      expect(horas.value).toBe("2");
+      fireEvent.change(horas, { target: { value: "3" } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(patchMock).toHaveBeenCalled());
+      const b = (patchMock.mock.calls[0] as unknown as [string, Record<string, any>])[1];
+      expect(b.evaluate_after_minutes).toBe(180);
+      expect(b.permissions.avaliar).toBe(true);
+    });
+
+    it("lê os minutos gravados em horas e aceita meia hora; fora de 0,5–168 não salva", async () => {
+      renderizar({ agent: { ...AGENTE, evaluate_after_minutes: 30, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
+      const horas = screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement;
+      expect(horas.value).toBe("0.5");
+      fireEvent.change(horas, { target: { value: "200" } });
+      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
+    });
+
+    it("sem a coluna (banco antigo) abre com 120 minutos", async () => {
+      renderizar({ agent: { ...AGENTE, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
+      expect((screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement).value).toBe("2");
     });
   });
 });

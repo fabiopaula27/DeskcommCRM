@@ -25,7 +25,16 @@ import { CredentialPicker } from "@/app/app/ai/agents/[id]/_components/Credentia
 import { ModelPicker, type Provider } from "@/app/app/ai/agents/[id]/_components/ModelPicker";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
-import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import { AVALIAR_APOS_PADRAO, CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import {
+  INSTRUCAO_MAX,
+  TIPOS_DE_MIDIA,
+  normalizarMediaSettings,
+  type ConfigDeMidia,
+  type MediaSettings,
+  type Origem,
+  type TipoDeMidia,
+} from "@/lib/agente-do-sistema/media-settings";
 
 export interface SystemAgentRow {
   id: string;
@@ -38,6 +47,9 @@ export interface SystemAgentRow {
   permissions: Permissoes;
   read_media: boolean;
   daily_run_limit: number;
+  /** Ausentes num banco sem a migration 9133 (a leitura cai no fallback de colunas). */
+  media_settings?: unknown;
+  evaluate_after_minutes?: number | null;
 }
 
 export interface PipelineLite {
@@ -81,6 +93,19 @@ export function empresaInicial(
   if (prefixo && conhecidos.includes(prefixo)) return prefixo;
   return EMPRESA_PADRAO;
 }
+const MIDIA_VAZIA: ConfigDeMidia = { ativo: false, origem: "equipe", instrucao: "", exemplo_path: null };
+const ACCEPT_DO_EXEMPLO: Record<TipoDeMidia, string> = {
+  foto: "image/jpeg,image/png,image/webp",
+  documento: "application/pdf",
+};
+/** Horas na tela, minutos no banco (30..10080). Passo de meia hora para caber o mínimo de 30 min. */
+const HORAS_MIN = 0.5;
+const HORAS_MAX = 168;
+
+function nomeDoArquivo(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
 export interface OtherAgentLite {
   id: string;
   name: string;
@@ -172,12 +197,63 @@ export function SystemAgentForm({
   const [pipelineIds, setPipelineIds] = React.useState<string[]>(agent.pipeline_ids);
   const [permissions, setPermissions] = React.useState<Permissoes>(agent.permissions);
   const [readMedia, setReadMedia] = React.useState(agent.read_media);
+  const [midia, setMidia] = React.useState<Record<TipoDeMidia, ConfigDeMidia>>(() => {
+    const m: MediaSettings = normalizarMediaSettings(agent.media_settings);
+    return { foto: m.foto ?? MIDIA_VAZIA, documento: m.documento ?? MIDIA_VAZIA };
+  });
+  const [enviandoExemplo, setEnviandoExemplo] = React.useState<TipoDeMidia | null>(null);
+  const [horas, setHoras] = React.useState(String((agent.evaluate_after_minutes ?? AVALIAR_APOS_PADRAO) / 60));
   const [limit, setLimit] = React.useState(String(agent.daily_run_limit));
   const [saving, setSaving] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
 
   const limiteNumero = Number(limit);
   const limiteValido = Number.isInteger(limiteNumero) && limiteNumero >= 1 && limiteNumero <= 100000;
+
+  const horasNumero = Number(horas);
+  const horasValidas = horas.trim() !== "" && horasNumero >= HORAS_MIN && horasNumero <= HORAS_MAX;
+  // Só trava o Salvar quando o campo está à vista; escondido, vale o que estava.
+  const horasBloqueiam = permissions.avaliar && !horasValidas;
+
+  function mudarMidia(tipo: TipoDeMidia, parte: Partial<ConfigDeMidia>) {
+    setMidia((m) => ({ ...m, [tipo]: { ...m[tipo], ...parte } }));
+  }
+
+  async function enviarExemplo(tipo: TipoDeMidia, arquivo: File) {
+    setEnviandoExemplo(tipo);
+    try {
+      const form = new FormData();
+      form.append("tipo", tipo);
+      form.append("arquivo", arquivo);
+      const res = await fetch(`/api/v1/ai/system-agents/${agent.id}/exemplo`, { method: "POST", body: form });
+      const json = (await res.json().catch(() => null)) as {
+        data?: { exemplo_path?: string };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !json?.data?.exemplo_path) {
+        toast.error(json?.error?.message ?? t("Não consegui enviar o exemplo."));
+        return;
+      }
+      mudarMidia(tipo, { exemplo_path: json.data.exemplo_path });
+      toast.success(t("Exemplo enviado."));
+    } catch {
+      toast.error(t("Não consegui enviar o exemplo."));
+    } finally {
+      setEnviandoExemplo(null);
+    }
+  }
+
+  async function removerExemplo(tipo: TipoDeMidia) {
+    setEnviandoExemplo(tipo);
+    try {
+      await apiClient.delete(`/api/v1/ai/system-agents/${agent.id}/exemplo?tipo=${tipo}`);
+      mudarMidia(tipo, { exemplo_path: null });
+    } catch (err) {
+      showApiError(err);
+    } finally {
+      setEnviandoExemplo(null);
+    }
+  }
 
   const sobrepostos = otherAgents.filter(
     (o) => o.id !== agent.id && o.pipeline_ids.some((p) => pipelineIds.includes(p)),
@@ -203,7 +279,7 @@ export function SystemAgentForm({
   }
 
   async function salvar() {
-    if (!limiteValido || name.trim() === "" || faltaChave) return;
+    if (!limiteValido || name.trim() === "" || faltaChave || horasBloqueiam) return;
     setSaving(true);
     try {
       await apiClient.patch(`/api/v1/ai/system-agents/${agent.id}`, {
@@ -224,6 +300,14 @@ export function SystemAgentForm({
         permissions,
         read_media: readMedia,
         daily_run_limit: limiteNumero,
+        // `exemplo_path` fica de fora: só a rota /exemplo põe e tira o arquivo.
+        media_settings: Object.fromEntries(
+          TIPOS_DE_MIDIA.map((tp) => [
+            tp,
+            { ativo: midia[tp].ativo, origem: midia[tp].origem, instrucao: midia[tp].instrucao },
+          ]),
+        ),
+        ...(horasValidas ? { evaluate_after_minutes: Math.round(horasNumero * 60) } : {}),
       });
       toast.success(t("Agente do sistema salvo."));
       router.refresh();
@@ -391,6 +475,27 @@ export function SystemAgentForm({
               </div>
             );
           })}
+          {permissions.avaliar ? (
+            <div className="flex max-w-xs flex-col gap-1.5 pl-1">
+              <Label htmlFor="sa-avaliar-horas">{t("Avaliar depois de (horas paradas)")}</Label>
+              <Input
+                id="sa-avaliar-horas"
+                type="number"
+                min={HORAS_MIN}
+                max={HORAS_MAX}
+                step={0.5}
+                value={horas}
+                disabled={!canEdit}
+                onChange={(e) => setHoras(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("A conversa é avaliada depois desse tempo sem mensagem nova. De meia hora a 168 horas.")}
+              </p>
+              {!horasValidas ? (
+                <p className="text-xs text-destructive">{t("Use um valor entre 0,5 e 168 horas.")}</p>
+              ) : null}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -400,6 +505,101 @@ export function SystemAgentForm({
             <Switch id="sa-midia" checked={readMedia} disabled={!canEdit} onCheckedChange={setReadMedia} />
             <Label htmlFor="sa-midia">{t("Ler fotos e documentos")}</Label>
           </div>
+          {readMedia
+            ? TIPOS_DE_MIDIA.map((tipo) => {
+                const c = midia[tipo];
+                const nome = tipo === "foto" ? t("Foto") : t("Documento");
+                return (
+                  <div key={tipo} className="flex flex-col gap-3 rounded-md border border-border p-3">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id={`sa-midia-${tipo}`}
+                        aria-label={nome}
+                        checked={c.ativo}
+                        disabled={!canEdit}
+                        onCheckedChange={(v) => mudarMidia(tipo, { ativo: v })}
+                      />
+                      <Label htmlFor={`sa-midia-${tipo}`}>{nome}</Label>
+                    </div>
+                    {c.ativo ? (
+                      <div className="flex flex-col gap-3 pl-1">
+                        <div className="flex max-w-xs flex-col gap-1.5">
+                          <Label htmlFor={`sa-origem-${tipo}`}>{t("De quem ler")}</Label>
+                          <Select
+                            value={c.origem}
+                            onValueChange={(v) => mudarMidia(tipo, { origem: v as Origem })}
+                            disabled={!canEdit}
+                          >
+                            <SelectTrigger id={`sa-origem-${tipo}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="equipe">{t("Só da equipe")}</SelectItem>
+                              <SelectItem value="lead">{t("Só do lead")}</SelectItem>
+                              <SelectItem value="ambos">{t("Dos dois")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor={`sa-exemplo-${tipo}`}>
+                            {tipo === "foto" ? t("Exemplo de foto") : t("Exemplo de documento")}
+                          </Label>
+                          {c.exemplo_path ? (
+                            <div className="flex items-center gap-2 text-sm">
+                              <span>{nomeDoArquivo(c.exemplo_path)}</span>
+                              {canEdit ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={enviandoExemplo === tipo}
+                                  aria-label={
+                                    tipo === "foto" ? t("Remover exemplo de foto") : t("Remover exemplo de documento")
+                                  }
+                                  onClick={() => removerExemplo(tipo)}
+                                >
+                                  {t("Remover")}
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {canEdit ? (
+                            <Input
+                              id={`sa-exemplo-${tipo}`}
+                              type="file"
+                              accept={ACCEPT_DO_EXEMPLO[tipo]}
+                              disabled={enviandoExemplo === tipo}
+                              onChange={(e) => {
+                                const arq = e.target.files?.[0];
+                                e.target.value = "";
+                                if (arq) void enviarExemplo(tipo, arq);
+                              }}
+                            />
+                          ) : null}
+                          <p className="text-xs text-muted-foreground">
+                            {tipo === "foto"
+                              ? t("Mostra à IA como é uma foto típica. JPG, PNG ou WebP, até 10 MB.")
+                              : t("Mostra à IA como é um documento típico. PDF, até 10 MB.")}
+                          </p>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor={`sa-instrucao-${tipo}`}>{t("Instrução para a IA")}</Label>
+                          <Textarea
+                            id={`sa-instrucao-${tipo}`}
+                            rows={3}
+                            maxLength={INSTRUCAO_MAX}
+                            value={c.instrucao}
+                            disabled={!canEdit}
+                            placeholder={t("Ex.: leia o valor e a data do comprovante.")}
+                            onChange={(e) => mudarMidia(tipo, { instrucao: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            : null}
           <div className="flex max-w-xs flex-col gap-1.5">
             <Label htmlFor="sa-limite">{t("Limite diário de execuções")}</Label>
             <Input
@@ -420,7 +620,7 @@ export function SystemAgentForm({
 
       {canEdit ? (
         <div className="flex gap-2">
-          <Button onClick={salvar} disabled={saving || !limiteValido || name.trim() === "" || faltaChave}>
+          <Button onClick={salvar} disabled={saving || !limiteValido || name.trim() === "" || faltaChave || horasBloqueiam}>
             {t("Salvar")}
           </Button>
           <Button variant="outline" onClick={excluir} disabled={deleting}>
