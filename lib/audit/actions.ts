@@ -400,6 +400,8 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron do lead sem resposta que alertou o atendente ou enfileirou
   // a resposta única da IA (só com efeito).
   "routing.lead_sem_resposta",
+  // Rodada do cron avaliar-atendimento que enfileirou ao menos uma avaliação (só com efeito).
+  "atendimento.avaliacao_enfileirada",
   "attendant.heartbeat_swept",
   // A PRIMEIRA batida de presença de um atendente: é ela que insere a linha e
   // acorda o roteamento (`trg_routing_availability_changed`), efeito que outra
