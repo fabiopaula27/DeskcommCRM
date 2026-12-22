@@ -92,7 +92,7 @@ export type ProfileInput = z.infer<typeof profileSchema>;
 const MOEDAS = MOEDAS_SERVIDAS;
 
 function textoOpcional(max: number) {
-  return z.string().trim().max(max).nullable().optional().transform((v) => (v ? v : v === undefined ? undefined : null));
+  return z.string().trim().max(max).nullable().optional().or(z.literal("").transform(() => null));
 }
 
 export const tenantSchema = z.object({
