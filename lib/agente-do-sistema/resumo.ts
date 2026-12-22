@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
-import { FILTRO_POSTGREST_CONTA_NO_LIMITE, dentroDoLimite } from "./regras";
+import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite } from "./regras";
 
 const PAGINA = 1000;
 const MAX_PAGINAS = 20;
@@ -30,7 +30,7 @@ export async function resumoDoAgente(
 ): Promise<ResumoDoAgente | null> {
   // `execucoes` (7 dias) segue contando toda execução não pulada, `erro`
   // inclusive — é o painel de atividade. Só a conta do LIMITE de hoje usa
-  // `contaNoLimite` (regras.ts), a mesma regra do worker.
+  // DESFECHOS_QUE_CONTAM_NO_LIMITE, a mesma lista do worker.
   const contarHoje = () =>
     admin
       .from("system_agent_runs")
@@ -38,7 +38,7 @@ export async function resumoDoAgente(
       .eq("organization_id", organizationId)
       .eq("system_agent_id", agentId)
       .gte("created_at", janela.hoje)
-      .or(FILTRO_POSTGREST_CONTA_NO_LIMITE);
+      .in("outcome", [...DESFECHOS_QUE_CONTAM_NO_LIMITE]);
   const contar = (desde: string, soAgiu: boolean) => {
     let q = admin
       .from("system_agent_runs")

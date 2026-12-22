@@ -51,7 +51,7 @@ describe("POST /api/v1/ai/system-agents", () => {
     expect(a.ops.find((o) => o.table === "crm_pipelines")?.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
   });
 
-  it("grava media_settings e evaluate_after_minutes (padrão 120)", async () => {
+  it("grava media_settings", async () => {
     mockPapel("admin");
     const a = admin();
     vi.mocked(createAdminClient).mockReturnValue(a.client as never);
@@ -60,7 +60,6 @@ describe("POST /api/v1/ai/system-agents", () => {
     expect(res.status).toBe(201);
     const ins = a.ops.find((o) => o.op === "insert")?.payload as Record<string, unknown>;
     expect(ins.media_settings).toEqual({ documento: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } });
-    expect(ins.evaluate_after_minutes).toBe(120);
   });
 
   it("exemplo_path na criação → 422 (o exemplo sobe depois)", async () => {

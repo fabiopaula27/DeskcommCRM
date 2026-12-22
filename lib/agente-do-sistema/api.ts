@@ -11,13 +11,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const SYSTEM_AGENT_COLUMNS_LEGADO =
   "id, name, enabled, instructions, credential_id, model, pipeline_ids, permissions, read_media, daily_run_limit, created_at, updated_at";
 
-export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_LEGADO}, media_settings, evaluate_after_minutes`;
+export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_LEGADO}, media_settings`;
 
 /**
  * Banco sem a migration 9133 (a imagem nova sobe antes do `update.sh` aplicar o
  * baseline): selecionar as colunas novas falha com 42703 (coluna inexistente) e derrubaria a tela do
  * agente. Quem LÊ tenta o conjunto completo e, nesse erro específico, repete só
- * com o legado — `media_settings` e `evaluate_after_minutes` faltam no resultado
+ * com o legado — `media_settings` falta no resultado
  * e os leitores aplicam o padrão (`normalizarMediaSettings`). A ESCRITA dessas
  * colunas não tem fallback: falha com erro claro.
  */

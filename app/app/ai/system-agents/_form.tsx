@@ -25,7 +25,7 @@ import { CredentialPicker } from "@/app/app/ai/agents/[id]/_components/Credentia
 import { ModelPicker, type Provider } from "@/app/app/ai/agents/[id]/_components/ModelPicker";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
-import { AVALIAR_APOS_PADRAO, CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
 import {
   INSTRUCAO_MAX,
   TIPOS_DE_MIDIA,
@@ -49,7 +49,6 @@ export interface SystemAgentRow {
   daily_run_limit: number;
   /** Ausentes num banco sem a migration 9133 (a leitura cai no fallback de colunas). */
   media_settings?: unknown;
-  evaluate_after_minutes?: number | null;
 }
 
 export interface PipelineLite {
@@ -98,9 +97,6 @@ const ACCEPT_DO_EXEMPLO: Record<TipoDeMidia, string> = {
   foto: "image/jpeg,image/png,image/webp",
   documento: "application/pdf",
 };
-/** Horas na tela, minutos no banco (30..10080). Passo de meia hora para caber o mínimo de 30 min. */
-const HORAS_MIN = 0.5;
-const HORAS_MAX = 168;
 
 function nomeDoArquivo(path: string): string {
   return path.split("/").pop() ?? path;
@@ -134,8 +130,6 @@ function rotuloDaPermissao(chave: Chave, t: Traduzir): string {
       return t("Abrir aviso na Central");
     case "ganho_perda":
       return t("Marcar como ganho ou perdido");
-    case "avaliar":
-      return t("Avaliar o atendimento");
   }
 }
 
@@ -155,8 +149,6 @@ export function rotuloDoResultado(outcome: string, t: Traduzir): string {
       return t("Limite de gasto");
     case "pulado:mudanca_humana_recente":
       return t("Mudança recente de pessoa");
-    case "avaliacao":
-      return t("Avaliação");
     case "erro":
       return t("Erro");
     default:
@@ -202,22 +194,12 @@ export function SystemAgentForm({
     return { foto: m.foto ?? MIDIA_VAZIA, documento: m.documento ?? MIDIA_VAZIA };
   });
   const [enviandoExemplo, setEnviandoExemplo] = React.useState<TipoDeMidia | null>(null);
-  const [horas, setHoras] = React.useState(String((agent.evaluate_after_minutes ?? AVALIAR_APOS_PADRAO) / 60));
   const [limit, setLimit] = React.useState(String(agent.daily_run_limit));
   const [saving, setSaving] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
 
   const limiteNumero = Number(limit);
   const limiteValido = Number.isInteger(limiteNumero) && limiteNumero >= 1 && limiteNumero <= 100000;
-
-  const horasNumero = Number(horas);
-  const horasValidas =
-    horas.trim() !== "" &&
-    horasNumero >= HORAS_MIN &&
-    horasNumero <= HORAS_MAX &&
-    Number.isInteger(horasNumero * 2);
-  // Só trava o Salvar quando o campo está à vista; escondido, vale o que estava.
-  const horasBloqueiam = permissions.avaliar && !horasValidas;
 
   function mudarMidia(tipo: TipoDeMidia, parte: Partial<ConfigDeMidia>) {
     setMidia((m) => ({ ...m, [tipo]: { ...m[tipo], ...parte } }));
@@ -284,7 +266,7 @@ export function SystemAgentForm({
 
   async function salvar() {
     if (saving || enviandoExemplo !== null) return;
-    if (!limiteValido || name.trim() === "" || faltaChave || horasBloqueiam) return;
+    if (!limiteValido || name.trim() === "" || faltaChave) return;
     setSaving(true);
     try {
       await apiClient.patch(`/api/v1/ai/system-agents/${agent.id}`, {
@@ -312,7 +294,6 @@ export function SystemAgentForm({
             { ativo: midia[tp].ativo, origem: midia[tp].origem, instrucao: midia[tp].instrucao },
           ]),
         ),
-        ...(horasValidas ? { evaluate_after_minutes: Math.round(horasNumero * 60) } : {}),
       });
       toast.success(t("Agente do sistema salvo."));
       router.refresh();
@@ -480,27 +461,6 @@ export function SystemAgentForm({
               </div>
             );
           })}
-          {permissions.avaliar ? (
-            <div className="flex max-w-xs flex-col gap-1.5 pl-1">
-              <Label htmlFor="sa-avaliar-horas">{t("Avaliar depois de (horas paradas)")}</Label>
-              <Input
-                id="sa-avaliar-horas"
-                type="number"
-                min={HORAS_MIN}
-                max={HORAS_MAX}
-                step={0.5}
-                value={horas}
-                disabled={!canEdit}
-                onChange={(e) => setHoras(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("A conversa é avaliada depois desse tempo sem mensagem nova. De meia hora a 168 horas.")}
-              </p>
-              {!horasValidas ? (
-                <p className="text-xs text-destructive">{t("Use um valor entre 0,5 e 168 horas, de meia em meia hora.")}</p>
-              ) : null}
-            </div>
-          ) : null}
         </CardContent>
       </Card>
 
@@ -630,7 +590,7 @@ export function SystemAgentForm({
 
       {canEdit ? (
         <div className="flex gap-2">
-          <Button onClick={salvar} disabled={saving || enviandoExemplo !== null || !limiteValido || name.trim() === "" || faltaChave || horasBloqueiam}>
+          <Button onClick={salvar} disabled={saving || enviandoExemplo !== null || !limiteValido || name.trim() === "" || faltaChave}>
             {t("Salvar")}
           </Button>
           <Button variant="outline" onClick={excluir} disabled={deleting}>

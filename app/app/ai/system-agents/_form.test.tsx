@@ -73,12 +73,12 @@ function renderizar(over: Partial<React.ComponentProps<typeof SystemAgentForm>> 
 }
 
 describe("SystemAgentForm", () => {
-  it("renderiza as 9 permissões com o padrão on/on/on/on/off/off/off/off/off", () => {
+  it("renderiza as 8 permissões com o padrão on/on/on/on/off/off/off/off", () => {
     renderizar();
     const switches = screen.getAllByRole("switch", { name: /^Permissão:/ });
-    expect(switches).toHaveLength(9);
+    expect(switches).toHaveLength(8);
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
-      "true", "true", "true", "true", "false", "false", "false", "false", "false",
+      "true", "true", "true", "true", "false", "false", "false", "false",
     ]);
     expect(screen.getByText("Este agente nunca envia mensagens ao cliente.")).toBeTruthy();
   });
@@ -272,35 +272,6 @@ describe("SystemAgentForm", () => {
     });
   });
 
-  describe("Avaliar o atendimento", () => {
-    it("só mostra as horas quando a permissão está ligada; 2h gravam 120 minutos", async () => {
-      renderizar();
-      expect(screen.queryByLabelText("Avaliar depois de (horas paradas)")).toBeNull();
-      await userEvent.click(screen.getByRole("switch", { name: "Permissão: Avaliar o atendimento" }));
-      const horas = screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement;
-      expect(horas.value).toBe("2");
-      fireEvent.change(horas, { target: { value: "3" } });
-      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-      await waitFor(() => expect(patchMock).toHaveBeenCalled());
-      const b = (patchMock.mock.calls[0] as unknown as [string, Record<string, any>])[1];
-      expect(b.evaluate_after_minutes).toBe(180);
-      expect(b.permissions.avaliar).toBe(true);
-    });
-
-    it("lê os minutos gravados em horas e aceita meia hora; fora de 0,5–168 não salva", async () => {
-      renderizar({ agent: { ...AGENTE, evaluate_after_minutes: 30, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
-      const horas = screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement;
-      expect(horas.value).toBe("0.5");
-      fireEvent.change(horas, { target: { value: "200" } });
-      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
-    });
-
-    it("sem a coluna (banco antigo) abre com 120 minutos", async () => {
-      renderizar({ agent: { ...AGENTE, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
-      expect((screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement).value).toBe("2");
-    });
-  });
-
   describe("Corrida entre Salvar e o exemplo", () => {
     it("durante um upload pendente o Salvar fica desabilitado", async () => {
       let soltar: (v: unknown) => void = () => {};
@@ -335,12 +306,5 @@ describe("SystemAgentForm", () => {
       expect(screen.getByText(/O exemplo é salvo na hora/)).toBeTruthy();
     });
 
-    it("1,25 hora é inválida (só múltiplos de 0,5)", async () => {
-      renderizar({ agent: { ...AGENTE, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
-      fireEvent.change(screen.getByLabelText("Avaliar depois de (horas paradas)"), { target: { value: "1.25" } });
-      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
-      fireEvent.change(screen.getByLabelText("Avaliar depois de (horas paradas)"), { target: { value: "1.5" } });
-      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(false);
-    });
   });
 });

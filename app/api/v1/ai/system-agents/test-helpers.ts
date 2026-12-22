@@ -54,7 +54,7 @@ export function makeAdmin(respond: (op: Op) => Resp) {
       ops.push(op);
       const done = () => Promise.resolve({ data: null, error: null, count: null, ...respond(op) });
       const b: Record<string, unknown> = {};
-      for (const f of ["eq", "in", "gte", "not", "like", "is", "or"]) {
+      for (const f of ["eq", "in", "gte", "not", "like", "is"]) {
         b[f] = (col: string, ...rest: unknown[]) => {
           op.filters.push([f, col, rest.length === 1 ? rest[0] : rest]);
           return b;

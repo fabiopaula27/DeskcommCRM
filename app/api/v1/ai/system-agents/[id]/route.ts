@@ -16,13 +16,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  AVALIAR_APOS_MAX,
-  AVALIAR_APOS_MIN,
-  CHAVES_DE_PERMISSAO,
-  PERMISSOES_PADRAO,
-  systemAgentInputSchema,
-} from "@/lib/agente-do-sistema/config";
+import { CHAVES_DE_PERMISSAO, PERMISSOES_PADRAO, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
 import { TIPOS_DE_MIDIA, mediaSettingsSchema, normalizarMediaSettings, type MediaSettings } from "@/lib/agente-do-sistema/media-settings";
 
@@ -54,7 +48,6 @@ const patchSchema = z
     credential_id: shape.credential_id,
     model: shape.model,
     media_settings: mediaSettingsSchema.optional(),
-    evaluate_after_minutes: z.number().int().min(AVALIAR_APOS_MIN).max(AVALIAR_APOS_MAX).optional(),
   })
   .strict();
 

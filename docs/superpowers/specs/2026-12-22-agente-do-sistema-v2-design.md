@@ -1,4 +1,4 @@
-# Agente do sistema v2 — modelo, leitura guiada de arquivos e avaliação do atendimento
+# Agente do sistema v2 — modelo e leitura guiada de arquivos
 
 ## Por quê
 O dono quer que o Agente do sistema (que nunca fala com o cliente) (1) use a IA escolhida como os outros agentes, (2) leia arquivos recorrentes — ex.: o orçamento que ele sempre envia — e tire deles dados específicos, e (3) avalie a qualidade do atendimento dos funis escolhidos.
@@ -24,16 +24,13 @@ O dono quer que o Agente do sistema (que nunca fala com o cliente) (1) use a IA 
 - Um evento por mensagem de saída: vale só o do trigger (`message.sending`/`message.sent`/`message.outbound`, com `message_id` no payload); o `message.sent` explícito da rota de envio (sem `message_id`) é ignorado. Migration 9134 tira esses três tipos da lista de registro.
 
 ## Parte 3 — Avaliar o atendimento
-- Nova permissão **"Avaliar o atendimento"** (`permissions.avaliar`, padrão desligada) + campo **"Avaliar depois de X horas paradas"** (`evaluate_after_minutes`, padrão 120, faixa 30–10080).
-- Abordagem escolhida (A): cron a cada 10 min (mesmo padrão de `cron/lead-sem-resposta`) acha conversas cujo lead está num funil marcado do agente, com última mensagem há mais de X e **sem avaliação desde a última mensagem**; avalia e grava. Conversa que volta a andar é avaliada de novo quando parar. Rejeitada (B): agendar a cada mensagem.
-- Saída: nota 0–10 + comentário curto (o que foi bem, o que melhorar) como **nota na linha do tempo do lead**, e linha em `system_agent_runs` com `outcome = 'avaliacao'` e `actions` contendo `{nota, comentario, atendente_id}`.
-- Conta no limite diário do agente; cron sem efeito não audita (doutrina).
+**Removida a pedido do dono (2026-12-22).** Não há permissão `avaliar`, coluna `evaluate_after_minutes`, desfecho `avaliacao` nem cron de avaliação.
 
 ## SQL (migration + apêndice do baseline)
-`alter table system_agents add column if not exists media_settings jsonb not null default '{}'`, `add column if not exists evaluate_after_minutes int not null default 120` + check de faixa; se `system_agent_runs.outcome` tiver CHECK, incluir `'avaliacao'`.
+`alter table system_agents add column if not exists media_settings jsonb not null default '{}'` + check de objeto. O CHECK de `system_agent_runs.outcome` fica como a 9127 definiu.
 
 ## Ordem de entrega
-Parte 1 → Parte 2 → Parte 3, cada uma testável sozinha.
+Parte 1 → Parte 2, cada uma testável sozinha.
 
 ## Deixado ao construtor
-Texto exato do prompt de avaliação; como achar "última mensagem" e "última avaliação" de forma eficiente; formato da nota na linha do tempo.
+Formato exato do briefing de mídia (instrução + exemplo) enviado ao modelo.

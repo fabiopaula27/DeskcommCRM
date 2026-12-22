@@ -75794,24 +75794,12 @@ grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid
 -- ---- agente do sistema v2 (migration 9133) ----
 alter table public.system_agents
   add column if not exists media_settings jsonb not null default '{}'::jsonb;
-alter table public.system_agents
-  add column if not exists evaluate_after_minutes int not null default 120;
 
--- Constraints: derrubar antes de criar (re-aplicável). Nenhuma linha existente
--- as viola: as colunas nascem com o default, que as satisfaz.
+-- Constraint: derrubar antes de criar (re-aplicável). Nenhuma linha existente
+-- a viola: a coluna nasce com o default, que a satisfaz.
 alter table public.system_agents drop constraint if exists system_agents_media_settings_objeto;
 alter table public.system_agents add constraint system_agents_media_settings_objeto
   check (jsonb_typeof(media_settings) = 'object');
-alter table public.system_agents drop constraint if exists system_agents_evaluate_after_minutes_faixa;
-alter table public.system_agents add constraint system_agents_evaluate_after_minutes_faixa
-  check (evaluate_after_minutes between 30 and 10080);
-
--- Vocabulário de desfecho ampliado com 'avaliacao' (a avaliação de atendimento).
--- A lista é a COMPLETA: a da 9127 mais o valor novo. Coluna de vocabulário
--- fechado com CHECK desde a 9127, então a lista entra aqui, não só no TypeScript.
-alter table public.system_agent_runs drop constraint if exists system_agent_runs_outcome_check;
-alter table public.system_agent_runs add constraint system_agent_runs_outcome_check
-  check (outcome in ('agiu','nada_a_fazer','pulado:desligado','pulado:sem_lead','pulado:limite_diario','pulado:orcamento','pulado:mudanca_humana_recente','erro','avaliacao'));
 -- ---- fim agente do sistema v2 (migration 9133) ----
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----

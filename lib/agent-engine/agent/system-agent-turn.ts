@@ -44,7 +44,7 @@ import {
   type MediaSettings,
   type TipoDeMidia,
 } from "@/lib/agente-do-sistema/media-settings";
-import { DESFECHOS_QUE_CONTAM_NO_LIMITE, MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
+import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
 import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
@@ -83,7 +83,6 @@ export type DesfechoDoAgente =
   | "pulado:limite_diario"
   | "pulado:orcamento"
   | "pulado:mudanca_humana_recente"
-  | "avaliacao"
   | "erro";
 
 export const systemAgentTurnPayloadSchema = z
@@ -131,14 +130,6 @@ export interface SaidaDoModelo {
   costCents: number | null;
 }
 
-/** Ação gravada pelo cron `avaliar-atendimento` (outcome `avaliacao`). */
-export interface AcaoDeAvaliacao {
-  tipo: "avaliacao";
-  nota: number;
-  comentario: string;
-  atendente_id: string | null;
-}
-
 export interface ExecucaoDoAgente {
   organization_id: string;
   system_agent_id: string;
@@ -147,7 +138,7 @@ export interface ExecucaoDoAgente {
   conversation_id: string | null;
   job_id: string | null;
   outcome: DesfechoDoAgente;
-  actions: (AcaoDoTurno | AcaoDeAvaliacao)[];
+  actions: AcaoDoTurno[];
   reason: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
@@ -182,11 +173,8 @@ export interface PortasDoTurno {
   modelo(entrada: {
     orgId: string;
     agente: AgenteDoTurno;
-    /** `null` na avaliação do atendimento (cron): não há job de fila. */
-    jobId: string | null;
+    jobId: string;
     contactId: string;
-    /** Rótulo de custo em `llm_calls`; ausente = `system_agent_turn`. */
-    purpose?: string;
     system: string;
     messages: ModelMessage[];
     tools: Record<string, Tool>;
@@ -607,8 +595,8 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
       const { rows } = await pool.query<{ n: string }>(
         `select count(*)::text as n from system_agent_runs
           where organization_id = $1 and system_agent_id = $2 and created_at >= $3
-            and (outcome = any($4::text[]) or (outcome = 'erro' and reason = any($5::text[])))`,
-        [orgId, agentId, desde.toISOString(), [...DESFECHOS_QUE_CONTAM_NO_LIMITE], [...MOTIVOS_DE_ERRO_QUE_CONTAM_NO_LIMITE]],
+            and outcome = any($4::text[])`,
+        [orgId, agentId, desde.toISOString(), [...DESFECHOS_QUE_CONTAM_NO_LIMITE]],
       );
       return Number(rows[0]?.n ?? 0);
     },
@@ -835,7 +823,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         },
       };
     },
-    async modelo({ orgId, agente, jobId, contactId, purpose, system, messages, tools }) {
+    async modelo({ orgId, agente, jobId, contactId, system, messages, tools }) {
       const provider = await credencial(orgId, agente.credential_id);
       const saida = await runModelCall(
         pool,
@@ -844,7 +832,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
           tenantId: orgId,
           leadId: contactId,
           jobId,
-          purpose: purpose ?? "system_agent_turn",
+          purpose: "system_agent_turn",
           system,
           messages,
           tools,

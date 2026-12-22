@@ -13575,7 +13575,6 @@ export type Database = {
           credential_id: string | null;
           daily_run_limit: number;
           enabled: boolean;
-          evaluate_after_minutes: number;
           id: string;
           instructions: string;
           media_settings: Json;
@@ -13594,7 +13593,6 @@ export type Database = {
           credential_id?: string | null;
           daily_run_limit?: number;
           enabled?: boolean;
-          evaluate_after_minutes?: number;
           id?: string;
           instructions?: string;
           media_settings?: Json;
@@ -13612,7 +13610,6 @@ export type Database = {
           credential_id?: string | null;
           daily_run_limit?: number;
           enabled?: boolean;
-          evaluate_after_minutes?: number;
           id?: string;
           instructions?: string;
           media_settings?: Json;

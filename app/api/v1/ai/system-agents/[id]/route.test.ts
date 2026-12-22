@@ -54,7 +54,7 @@ describe("/api/v1/ai/system-agents/:id", () => {
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system_agent.updated" }));
   });
 
-  it("PATCH grava media_settings, evaluate_after_minutes e permissions.avaliar", async () => {
+  it("PATCH grava media_settings", async () => {
     mockPapel("admin");
     const a = admin();
     vi.mocked(createAdminClient).mockReturnValue(a.client as never);
@@ -63,24 +63,14 @@ describe("/api/v1/ai/system-agents/:id", () => {
     const res = await PATCH(
       new NextRequest(URL_, {
         method: "PATCH",
-        body: JSON.stringify({ media_settings: ms, evaluate_after_minutes: 30, permissions: { avaliar: true } }),
+        body: JSON.stringify({ media_settings: ms }),
       }),
       ctx,
     );
     expect(res.status).toBe(200);
     const up = a.ops.find((o) => o.op === "update");
-    const payload = up?.payload as { media_settings: unknown; evaluate_after_minutes: number; permissions: { avaliar: boolean } };
+    const payload = up?.payload as { media_settings: unknown };
     expect(payload.media_settings).toEqual(ms);
-    expect(payload.evaluate_after_minutes).toBe(30);
-    expect(payload.permissions.avaliar).toBe(true);
-  });
-
-  it.each([29, 10081])("PATCH evaluate_after_minutes=%i → 422", async (n) => {
-    mockPapel("admin");
-    vi.mocked(createAdminClient).mockReturnValue(admin().client as never);
-    const { PATCH } = await import("./route");
-    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ evaluate_after_minutes: n }) }), ctx);
-    expect(res.status).toBe(422);
   });
 
   it("PATCH com origem inválida ou instrução > 2000 → 422", async () => {
@@ -231,16 +221,16 @@ describe("banco sem a migration 9133", () => {
     expect(body.error.message).toContain("Atualize o banco: rode a migration 9133");
   });
 
-  it("PATCH evaluate_after_minutes com update recusado (PGRST204) → 409", async () => {
+  it("PATCH media_settings com update recusado (PGRST204) → 409", async () => {
     mockPapel("admin");
     const a = makeAdmin((op: Op) => {
       if (op.table !== "system_agents") return {};
-      if (op.op === "update") return { error: { code: "PGRST204", message: "Could not find the 'evaluate_after_minutes' column" } };
+      if (op.op === "update") return { error: { code: "PGRST204", message: "Could not find the 'media_settings' column" } };
       return { data: LINHA };
     });
     vi.mocked(createAdminClient).mockReturnValue(a.client as never);
     const { PATCH } = await import("./route");
-    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ evaluate_after_minutes: 60 }) }), ctx);
+    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ media_settings: { foto: { ativo: true, origem: "lead", instrucao: "", exemplo_path: null } } }) }), ctx);
     expect(res.status).toBe(409);
   });
 });

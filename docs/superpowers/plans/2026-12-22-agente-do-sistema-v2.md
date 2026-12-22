@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Nota (2026-12-22):** a avaliação do atendimento (Task 5 e as partes de `permissions.avaliar`, `evaluate_after_minutes` e desfecho `avaliacao` das Tasks 2–3) foi removida a pedido do dono antes do merge. O plano abaixo fica como registro.
+
 **Goal:** Agente do sistema com seletor Empresa/Modelo/Chave, leitura guiada de foto/documento (exemplo + instrução + "de quem ler") e avaliação do atendimento.
 
 **Architecture:** UI em `app/app/ai/system-agents/_form.tsx`; API em `app/api/v1/ai/system-agents/**` + `lib/agente-do-sistema/api.ts`; runtime em `workers/agente-do-sistema.handler.ts` e `lib/agent-engine/agent/system-agent-turn.ts`; avaliação num cron novo no padrão de `app/api/v1/cron/lead-sem-resposta/route.ts`.

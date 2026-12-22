@@ -97,7 +97,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       credential_id: input.credential_id ?? null,
       model: input.model ?? null,
       media_settings: input.media_settings,
-      evaluate_after_minutes: input.evaluate_after_minutes,
       created_by: userId,
     })
     .select("id")
