@@ -130,6 +130,8 @@ export function rotuloDoResultado(outcome: string, t: Traduzir): string {
       return t("Limite de gasto");
     case "pulado:mudanca_humana_recente":
       return t("Mudança recente de pessoa");
+    case "avaliacao":
+      return t("Avaliação");
     case "erro":
       return t("Erro");
     default:

@@ -68,3 +68,15 @@ export function prefixoDoExemplo(orgId: string, agenteId: string): string {
 export function exemploPertenceAoAgente(path: string, orgId: string, agenteId: string): boolean {
   return path.startsWith(prefixoDoExemplo(orgId, agenteId)) && !path.includes("..");
 }
+
+/** MIME pelos primeiros bytes (JPEG, PNG, WebP, PDF) — `null` para qualquer outra coisa. */
+export function mimeDosBytes(b: Uint8Array): string | null {
+  const ate = (...v: number[]) => v.every((x, i) => b[i] === x);
+  if (ate(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (ate(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (ate(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+    return "image/webp";
+  }
+  if (ate(0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
+  return null;
+}

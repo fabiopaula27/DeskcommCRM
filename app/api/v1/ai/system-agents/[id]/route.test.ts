@@ -96,15 +96,42 @@ describe("/api/v1/ai/system-agents/:id", () => {
     }
   });
 
-  it("PATCH com exemplo_path de outra organização → 422 e nada gravado", async () => {
+  it("PATCH nunca muda exemplo_path: ignora o do cliente e preserva o gravado; tipo ausente fica como está", async () => {
     mockPapel("admin");
-    const a = admin();
+    const foto = `${ORG_ID}/system-agents/${AGENT_ID}/foto-exemplo.png`;
+    const doc = `${ORG_ID}/system-agents/${AGENT_ID}/documento-exemplo.pdf`;
+    const gravado = {
+      foto: { ativo: true, origem: "lead", instrucao: "a", exemplo_path: foto },
+      documento: { ativo: true, origem: "ambos", instrucao: "b", exemplo_path: doc },
+    };
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      if (op.op === "update") return { data: { ...LINHA, ...(op.payload as object) } };
+      return { data: { ...LINHA, media_settings: gravado } };
+    });
     vi.mocked(createAdminClient).mockReturnValue(a.client as never);
     const { PATCH } = await import("./route");
-    const ms = { foto: { ativo: true, exemplo_path: "99999999-9999-4999-8999-999999999999/system-agents/x/foto-exemplo.png" } };
-    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ media_settings: ms }) }), ctx);
-    expect(res.status).toBe(422);
-    expect(a.ops.some((o) => o.op === "update")).toBe(false);
+    // só foto, sem exemplo_path; e um exemplo_path forjado de outra org
+    const res = await PATCH(
+      new NextRequest(URL_, {
+        method: "PATCH",
+        body: JSON.stringify({ media_settings: { foto: { ativo: false, origem: "equipe", instrucao: "novo", exemplo_path: "outra-org/x.png" } } }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const up = a.ops.find((o) => o.op === "update")?.payload as { media_settings: typeof gravado };
+    expect(up.media_settings.foto).toEqual({ ativo: false, origem: "equipe", instrucao: "novo", exemplo_path: foto });
+    expect(up.media_settings.documento).toEqual(gravado.documento);
+
+    const res2 = await PATCH(
+      new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ media_settings: { foto: { ativo: true } } }) }),
+      ctx,
+    );
+    expect(res2.status).toBe(200);
+    const up2 = a.ops.filter((o) => o.op === "update")[1]?.payload as { media_settings: typeof gravado };
+    expect(up2.media_settings.foto.exemplo_path).toBe(foto);
+    expect(up2.media_settings.documento.exemplo_path).toBe(doc);
   });
 
   it("GET num banco sem a 9133 recua para as colunas antigas", async () => {
@@ -132,6 +159,26 @@ describe("/api/v1/ai/system-agents/:id", () => {
     expect(res.status).toBe(200);
     expect(tentativas).toHaveLength(2);
     expect(tentativas[1]).not.toContain("media_settings");
+  });
+
+  it("GET com erro que não é coluna inexistente → 500 sem segunda tentativa", async () => {
+    mockPapel("manager");
+    let n = 0;
+    const a = makeAdmin(() => ({ data: LINHA }));
+    const from = a.client.from.bind(a.client);
+    a.client.from = ((t: string) => {
+      const b = from(t) as Record<string, unknown>;
+      b.select = () => {
+        n++;
+        const falha = { maybeSingle: async () => ({ data: null, error: { code: "57014", message: "timeout media_settings" } }), eq: () => falha };
+        return falha;
+      };
+      return b;
+    }) as never;
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { GET } = await import("./route");
+    expect((await GET(new NextRequest(URL_), ctx)).status).toBe(500);
+    expect(n).toBe(1);
   });
 
   it("PATCH fora da faixa → 422", async () => {

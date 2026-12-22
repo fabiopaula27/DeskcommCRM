@@ -15,7 +15,7 @@ export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_LEGADO}, media_setti
 
 /**
  * Banco sem a migration 9133 (a imagem nova sobe antes do `update.sh` aplicar o
- * baseline): selecionar as colunas novas falha com 42703 e derrubaria a tela do
+ * baseline): selecionar as colunas novas falha com 42703 (coluna inexistente) e derrubaria a tela do
  * agente. Quem LÊ tenta o conjunto completo e, nesse erro específico, repete só
  * com o legado — `media_settings` e `evaluate_after_minutes` faltam no resultado
  * e os leitores aplicam o padrão (`normalizarMediaSettings`). A ESCRITA dessas
@@ -26,7 +26,7 @@ export async function lerComFallbackDeColunas<T extends { error: { code?: string
 ): Promise<T> {
   const r = await consulta(SYSTEM_AGENT_COLUMNS);
   const e = r.error;
-  if (e && (e.code === "42703" || /media_settings|evaluate_after_minutes/.test(e.message ?? ""))) {
+  if (e && (e.code === "42703" || e.code === "PGRST204")) {
     return consulta(SYSTEM_AGENT_COLUMNS_LEGADO);
   }
   return r;

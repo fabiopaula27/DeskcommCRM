@@ -70,6 +70,7 @@ export type DesfechoDoAgente =
   | "pulado:limite_diario"
   | "pulado:orcamento"
   | "pulado:mudanca_humana_recente"
+  | "avaliacao"
   | "erro";
 
 export const systemAgentTurnPayloadSchema = z

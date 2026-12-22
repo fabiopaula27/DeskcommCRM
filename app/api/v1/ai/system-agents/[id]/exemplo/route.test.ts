@@ -29,6 +29,18 @@ function setup(existe = true, media: unknown = {}) {
   return { a, upload, remove, from };
 }
 
+const MAGICOS = {
+  png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  jpg: [0xff, 0xd8, 0xff, 0xe0],
+  webp: [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
+  pdf: [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31],
+} as const;
+function bytes(k: keyof typeof MAGICOS, total = 32) {
+  const b = new Uint8Array(total);
+  b.set(MAGICOS[k]);
+  return b;
+}
+
 function envio(tipo: string, arquivo: File | null) {
   const fd = new FormData();
   fd.set("tipo", tipo);
@@ -43,7 +55,7 @@ describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
     mockPapel("admin");
     const s = setup();
     const { POST } = await import("./route");
-    const res = await POST(envio("foto", new File([new Uint8Array(10)], "x.png", { type: "image/png" })), ctx);
+    const res = await POST(envio("foto", new File([bytes("png")], "x.png", { type: "image/png" })), ctx);
     expect(res.status).toBe(201);
     const path = `${ORG_ID}/system-agents/${AGENT_ID}/foto-exemplo.png`;
     expect(s.from).toHaveBeenCalledWith("internal-media");
@@ -66,11 +78,39 @@ describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
     expect(s.upload).not.toHaveBeenCalled();
   });
 
+  it("conteúdo que não é o que o MIME declara (HTML como png, png como pdf) → 415", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+    expect((await POST(envio("foto", new File([html], "x.png", { type: "image/png" })), ctx)).status).toBe(415);
+    expect((await POST(envio("documento", new File([bytes("png")], "x.pdf", { type: "application/pdf" })), ctx)).status).toBe(415);
+    expect(s.upload).not.toHaveBeenCalled();
+  });
+
+  it("a extensão vem do conteúdo: webp e pdf válidos sobem", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    expect((await POST(envio("foto", new File([bytes("webp")], "x.bin", { type: "image/webp" })), ctx)).status).toBe(201);
+    expect(s.upload.mock.calls[0]?.[0]).toMatch(/foto-exemplo\.webp$/);
+    expect((await POST(envio("documento", new File([bytes("pdf")], "x.bin", { type: "application/pdf" })), ctx)).status).toBe(201);
+  });
+
+  it("content-length acima do teto → 413 sem ler o corpo", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    const req = new NextRequest(URL_, { method: "POST", headers: { "content-length": String(11 * 1024 * 1024) }, body: new FormData() });
+    expect((await POST(req, ctx)).status).toBe(413);
+    expect(s.upload).not.toHaveBeenCalled();
+  });
+
   it("mais de 10 MB → 413", async () => {
     mockPapel("admin");
     const s = setup();
     const { POST } = await import("./route");
-    const grande = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "x.pdf", { type: "application/pdf" });
+    const grande = new File([(() => { const g = bytes("pdf", 10 * 1024 * 1024 + 1); return g; })()], "x.pdf", { type: "application/pdf" });
     expect((await POST(envio("documento", grande), ctx)).status).toBe(413);
     expect(s.upload).not.toHaveBeenCalled();
   });
@@ -87,7 +127,7 @@ describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
     mockPapel("admin");
     const s = setup(false);
     const { POST } = await import("./route");
-    const res = await POST(envio("foto", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx);
+    const res = await POST(envio("foto", new File([bytes("png")], "x.png", { type: "image/png" })), ctx);
     expect(res.status).toBe(404);
     expect(s.upload).not.toHaveBeenCalled();
     expect(s.a.ops[0]?.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
@@ -97,7 +137,7 @@ describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
     mockPapel("manager");
     setup();
     const { POST } = await import("./route");
-    const res = await POST(envio("foto", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx);
+    const res = await POST(envio("foto", new File([bytes("png")], "x.png", { type: "image/png" })), ctx);
     expect(res.status).toBe(403);
   });
 
@@ -106,7 +146,7 @@ describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
     const antigo = `${ORG_ID}/system-agents/${AGENT_ID}/foto-exemplo.png`;
     const s = setup(true, { foto: { ativo: true, origem: "lead", instrucao: "i", exemplo_path: antigo } });
     const { POST } = await import("./route");
-    await POST(envio("foto", new File([new Uint8Array(1)], "x.jpg", { type: "image/jpeg" })), ctx);
+    await POST(envio("foto", new File([bytes("jpg")], "x.jpg", { type: "image/jpeg" })), ctx);
     expect(s.remove).toHaveBeenCalledWith([antigo]);
     const up = s.a.ops.find((o) => o.op === "update")?.payload as { media_settings: { foto: { origem: string; instrucao: string } } };
     expect(up.media_settings.foto.origem).toBe("lead");

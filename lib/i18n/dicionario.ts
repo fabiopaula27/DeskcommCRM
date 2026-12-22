@@ -20073,6 +20073,7 @@ export const DICIONARIO: Traducoes = {
   "Abrir aviso na Central": { es: "Abrir aviso en la Central" },
   "Marcar como ganho ou perdido": { es: "Marcar como ganado o perdido" },
   "Avaliar o atendimento": { es: "Evaluar la atención" },
+  "Avaliação": { es: "Evaluación" },
   "Agiu": { es: "Actuó" },
   "Nada a fazer": { es: "Nada que hacer" },
   "Sem lead no funil": { es: "Sin lead en el embudo" },

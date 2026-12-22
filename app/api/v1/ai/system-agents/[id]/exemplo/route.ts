@@ -25,6 +25,7 @@ import {
   MIMES_DO_EXEMPLO,
   TIPOS_DE_MIDIA,
   exemploPertenceAoAgente,
+  mimeDosBytes,
   normalizarMediaSettings,
   prefixoDoExemplo,
   type MediaSettings,
@@ -51,6 +52,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (!authz.ok) return authz.response;
   const organizationId = authz.org.orgId;
 
+  // Recusa antes de ler o corpo: o multipart carrega o arquivo mais um pouco de cabeçalho.
+  const declarado = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declarado) && declarado > EXEMPLO_MAX_BYTES + 64 * 1024) {
+    return fail("payload_too_large", "O arquivo excede o limite de 10 MB.", 413, { requestId });
+  }
+
   const form = await req.formData().catch(() => null);
   if (!form) return fail("validation_failed", "Requisição multipart inválida.", 400, { requestId });
 
@@ -63,8 +70,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (arquivo.size > EXEMPLO_MAX_BYTES) {
     return fail("payload_too_large", "O arquivo excede o limite de 10 MB.", 413, { requestId });
   }
-  const ext = MIMES_DO_EXEMPLO[tipo][arquivo.type.toLowerCase()];
-  if (!ext) {
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  // O MIME declarado é do cliente: vale o que os primeiros bytes dizem.
+  const sniffed = mimeDosBytes(bytes);
+  const ext = sniffed ? MIMES_DO_EXEMPLO[tipo][sniffed] : undefined;
+  if (!sniffed || !ext) {
     return fail(
       "unsupported_media_type",
       tipo === "foto" ? "Formato inválido. Envie JPG, PNG ou WebP." : "Formato inválido. Envie um PDF.",
@@ -87,10 +97,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const anterior = settings[tipo]?.exemplo_path ?? null;
   const path = `${prefixoDoExemplo(organizationId, id)}${tipo}-exemplo.${ext}`;
 
-  const bytes = new Uint8Array(await arquivo.arrayBuffer());
   const { error: upErr } = await admin.storage
     .from(BUCKET_DO_EXEMPLO)
-    .upload(path, bytes, { contentType: arquivo.type, upsert: true });
+    .upload(path, bytes, { contentType: sniffed, upsert: true });
   if (upErr) {
     logger.error("[system-agents/exemplo] upload falhou", { detalhe: upErr.message, requestId });
     return fail("internal_error", "Falha ao salvar o arquivo.", 500, { requestId });
@@ -124,7 +133,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     resourceType: "system_agent",
     resourceId: id,
     requestId,
-    metadata: { tipo, mime: arquivo.type, size: arquivo.size },
+    metadata: { tipo, mime: sniffed, size: arquivo.size },
   });
 
   return ok({ exemplo_path: path }, { status: 201, requestId });

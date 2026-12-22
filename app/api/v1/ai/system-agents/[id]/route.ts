@@ -23,7 +23,7 @@ import {
   systemAgentInputSchema,
 } from "@/lib/agente-do-sistema/config";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
-import { exemploPertenceAoAgente, mediaSettingsSchema } from "@/lib/agente-do-sistema/media-settings";
+import { TIPOS_DE_MIDIA, mediaSettingsSchema, normalizarMediaSettings, type MediaSettings } from "@/lib/agente-do-sistema/media-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -102,15 +102,6 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("validation_failed", "Nada para atualizar.", 422, { requestId });
   }
 
-  for (const cfg of Object.values(input.media_settings ?? {})) {
-    if (cfg?.exemplo_path && !exemploPertenceAoAgente(cfg.exemplo_path, organizationId, id)) {
-      return fail("validation_failed", "Exemplo não pertence a este agente.", 422, {
-        requestId,
-        details: { field: "media_settings" },
-      });
-    }
-  }
-
   const admin = createAdminClient();
   let invalido: Awaited<ReturnType<typeof referenciaInvalida>>;
   try {
@@ -127,7 +118,26 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const update: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
-    if (k !== "permissions" && v !== undefined) update[k] = v;
+    if (k !== "permissions" && k !== "media_settings" && v !== undefined) update[k] = v;
+  }
+  if (input.media_settings) {
+    // Fusão por tipo com o gravado: tipo ausente fica como está, e `exemplo_path`
+    // NUNCA vem do cliente — só a rota `/exemplo` põe e tira o arquivo.
+    const { data: atual, error: loadErr } = await admin
+      .from("system_agents")
+      .select("media_settings")
+      .eq("id", id)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
+    if (!atual) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
+    const gravado = normalizarMediaSettings((atual as { media_settings?: unknown }).media_settings);
+    const fundido: MediaSettings = { ...gravado };
+    for (const tipo of TIPOS_DE_MIDIA) {
+      const novo = input.media_settings[tipo];
+      if (novo) fundido[tipo] = { ...novo, exemplo_path: gravado[tipo]?.exemplo_path ?? null };
+    }
+    update.media_settings = fundido;
   }
   if (input.permissions) {
     const { data: atual, error: loadErr } = await admin
