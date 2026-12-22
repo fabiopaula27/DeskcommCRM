@@ -211,7 +211,11 @@ export function SystemAgentForm({
   const limiteValido = Number.isInteger(limiteNumero) && limiteNumero >= 1 && limiteNumero <= 100000;
 
   const horasNumero = Number(horas);
-  const horasValidas = horas.trim() !== "" && horasNumero >= HORAS_MIN && horasNumero <= HORAS_MAX;
+  const horasValidas =
+    horas.trim() !== "" &&
+    horasNumero >= HORAS_MIN &&
+    horasNumero <= HORAS_MAX &&
+    Number.isInteger(horasNumero * 2);
   // Só trava o Salvar quando o campo está à vista; escondido, vale o que estava.
   const horasBloqueiam = permissions.avaliar && !horasValidas;
 
@@ -279,6 +283,7 @@ export function SystemAgentForm({
   }
 
   async function salvar() {
+    if (saving || enviandoExemplo !== null) return;
     if (!limiteValido || name.trim() === "" || faltaChave || horasBloqueiam) return;
     setSaving(true);
     try {
@@ -552,7 +557,7 @@ export function SystemAgentForm({
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  disabled={enviandoExemplo === tipo}
+                                  disabled={enviandoExemplo !== null || saving}
                                   aria-label={
                                     tipo === "foto" ? t("Remover exemplo de foto") : t("Remover exemplo de documento")
                                   }
@@ -568,7 +573,7 @@ export function SystemAgentForm({
                               id={`sa-exemplo-${tipo}`}
                               type="file"
                               accept={ACCEPT_DO_EXEMPLO[tipo]}
-                              disabled={enviandoExemplo === tipo}
+                              disabled={enviandoExemplo !== null || saving}
                               onChange={(e) => {
                                 const arq = e.target.files?.[0];
                                 e.target.value = "";
@@ -576,6 +581,9 @@ export function SystemAgentForm({
                               }}
                             />
                           ) : null}
+                          <p className="text-xs text-muted-foreground">
+                            {t("O exemplo é salvo na hora, sem precisar clicar em Salvar.")}
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             {tipo === "foto"
                               ? t("Mostra à IA como é uma foto típica. JPG, PNG ou WebP, até 10 MB.")
@@ -620,7 +628,7 @@ export function SystemAgentForm({
 
       {canEdit ? (
         <div className="flex gap-2">
-          <Button onClick={salvar} disabled={saving || !limiteValido || name.trim() === "" || faltaChave || horasBloqueiam}>
+          <Button onClick={salvar} disabled={saving || enviandoExemplo !== null || !limiteValido || name.trim() === "" || faltaChave || horasBloqueiam}>
             {t("Salvar")}
           </Button>
           <Button variant="outline" onClick={excluir} disabled={deleting}>

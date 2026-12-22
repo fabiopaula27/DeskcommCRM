@@ -300,4 +300,47 @@ describe("SystemAgentForm", () => {
       expect((screen.getByLabelText("Avaliar depois de (horas paradas)") as HTMLInputElement).value).toBe("2");
     });
   });
+
+  describe("Corrida entre Salvar e o exemplo", () => {
+    it("durante um upload pendente o Salvar fica desabilitado", async () => {
+      let soltar: (v: unknown) => void = () => {};
+      vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => { soltar = r; })));
+      renderizar({
+        agent: { ...AGENTE, media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } },
+      });
+      await userEvent.upload(
+        screen.getByLabelText("Exemplo de foto"),
+        new File([new Uint8Array([1])], "a.png", { type: "image/png" }),
+      );
+      await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true));
+      soltar({ ok: true, json: async () => ({ data: { exemplo_path: "o/system-agents/a/foto-exemplo.png" } }) });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(false));
+    });
+
+    it("durante o salvamento o upload fica desabilitado", async () => {
+      let soltar: (v: unknown) => void = () => {};
+      patchMock.mockImplementationOnce(() => new Promise((r) => { soltar = r as (v: unknown) => void; }) as never);
+      renderizar({
+        agent: { ...AGENTE, media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect((screen.getByLabelText("Exemplo de foto") as HTMLInputElement).disabled).toBe(true));
+      soltar({ data: {} });
+    });
+
+    it("avisa que o exemplo é salvo na hora", () => {
+      renderizar({
+        agent: { ...AGENTE, media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } },
+      });
+      expect(screen.getByText(/O exemplo é salvo na hora/)).toBeTruthy();
+    });
+
+    it("1,25 hora é inválida (só múltiplos de 0,5)", async () => {
+      renderizar({ agent: { ...AGENTE, permissions: { ...PERMISSOES_PADRAO, avaliar: true } } });
+      fireEvent.change(screen.getByLabelText("Avaliar depois de (horas paradas)"), { target: { value: "1.25" } });
+      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
+      fireEvent.change(screen.getByLabelText("Avaliar depois de (horas paradas)"), { target: { value: "1.5" } });
+      expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(false);
+    });
+  });
 });

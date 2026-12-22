@@ -20087,6 +20087,7 @@ export const DICIONARIO: Traducoes = {
   "Mostra à IA como é um documento típico. PDF, até 10 MB.": { es: "Muestra a la IA cómo es un documento típico. PDF, hasta 10 MB." },
   "Não consegui enviar o exemplo.": { es: "No pude enviar el ejemplo." },
   "Exemplo enviado.": { es: "Ejemplo enviado." },
+  "O exemplo é salvo na hora, sem precisar clicar em Salvar.": { es: "El ejemplo se guarda al instante, sin necesidad de pulsar Guardar." },
   "Avaliar depois de (horas paradas)": { es: "Evaluar después de (horas detenida)" },
   "A conversa é avaliada depois desse tempo sem mensagem nova. De meia hora a 168 horas.": { es: "La conversación se evalúa tras este tiempo sin mensajes nuevos. De media hora a 168 horas." },
   "Use um valor entre 0,5 e 168 horas.": { es: "Usa un valor entre 0,5 y 168 horas." },
