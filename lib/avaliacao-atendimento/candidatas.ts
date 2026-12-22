@@ -13,13 +13,17 @@ export const LIMITE_POR_RODADA = 50;
 const JANELA_MAXIMA_MS = 7 * 24 * 3600_000;
 const LOTE_DE_CONTATOS = 150;
 const LIMITE_DE_LEADS = 5000;
+const PAGINA_DE_LEADS = 1000;
+const LOTE_DE_IDS = 100;
 /**
  * O executor grava `ultima_mensagem_em` = max(messages.sent_at) das mensagens
- * inbound/outbound que não são reação; `conversations.last_message_at` vem de
- * outra coluna/gatilho e pode divergir por segundos (ou ser mais novo, se a
- * última coisa foi uma reação). Daí a tolerância aqui e, como rede de
- * segurança, a exclusão por `system_agent_runs` (nada_a_fazer/erro depois da
- * última mensagem) — sem ela a divergência reenfileiraria para sempre.
+ * inbound/outbound que não são reação; `conversations.last_message_at` pode
+ * divergir por segundos, ou ficar bem mais novo se o último evento foi uma
+ * reação. Defesas, em camadas: (1) tolerância de 5 s; (2) se a avaliação existe
+ * mas parece velha, confere a última mensagem REAL no banco (a mesma régua do
+ * executor); (3) rede de segurança: run `avaliou`/`nada_a_fazer`/`erro` criado
+ * depois da última mensagem exclui — sem isso a divergência reenfileiraria
+ * para sempre.
  */
 const TOLERANCIA_MS = 5_000;
 
@@ -79,16 +83,25 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
 
   // O filtro de lead entra ANTES do limite de conversas: conversa sem lead
   // aberto no funil do agente nunca ocupa a janela.
-  const leads = ler<Linha>(
-    await admin
-      .from("crm_leads")
-      .select("contact_id")
-      .eq("organization_id", orgId)
-      .eq("status", "open")
-      .in("pipeline_id", pipelines)
-      .limit(LIMITE_DE_LEADS),
-    "crm_leads",
-  );
+  // Ordem determinística + paginação até o teto: o que cai fora do teto é o
+  // lead mais antigo em atividade, não um conjunto arbitrário.
+  const leads: Linha[] = [];
+  for (let de = 0; de < LIMITE_DE_LEADS; de += PAGINA_DE_LEADS) {
+    const pagina = ler<Linha>(
+      await admin
+        .from("crm_leads")
+        .select("contact_id")
+        .eq("organization_id", orgId)
+        .eq("status", "open")
+        .in("pipeline_id", pipelines)
+        .order("last_activity_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: true })
+        .range(de, de + PAGINA_DE_LEADS - 1),
+      "crm_leads",
+    );
+    leads.push(...pagina);
+    if (pagina.length < PAGINA_DE_LEADS) break;
+  }
   const contatos = [...new Set(leads.map((l) => l.contact_id as string).filter(Boolean))];
 
   const jobs = ler<Linha>(
@@ -122,36 +135,47 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
     if (convs.length === 0) continue;
 
     const ids = convs.map((c) => c.id as string);
-    const avaliadas = ler<Linha>(
-      await admin
-        .from("service_evaluations")
-        .select("conversation_id, ultima_mensagem_em")
-        .eq("organization_id", orgId)
-        .eq("system_agent_id", agentId)
-        .in("conversation_id", ids),
-      "service_evaluations",
-    );
-    const recusas = ler<Linha>(
-      await admin
-        .from("system_agent_runs")
-        .select("conversation_id, created_at")
-        .eq("organization_id", orgId)
-        .eq("system_agent_id", agentId)
-        .in("outcome", ["nada_a_fazer", "erro"])
-        .in("conversation_id", ids),
-      "system_agent_runs",
-    );
+    const avaliadas: Linha[] = [];
+    const recusas: Linha[] = [];
+    for (let k = 0; k < ids.length; k += LOTE_DE_IDS) {
+      const fatia = ids.slice(k, k + LOTE_DE_IDS);
+      avaliadas.push(
+        ...ler<Linha>(
+          await admin
+            .from("service_evaluations")
+            .select("conversation_id, ultima_mensagem_em")
+            .eq("organization_id", orgId)
+            .eq("system_agent_id", agentId)
+            .in("conversation_id", fatia),
+          "service_evaluations",
+        ),
+      );
+      recusas.push(
+        ...ler<Linha>(
+          await admin
+            .from("system_agent_runs")
+            .select("conversation_id, created_at")
+            .eq("organization_id", orgId)
+            .eq("system_agent_id", agentId)
+            .in("outcome", ["avaliou", "nada_a_fazer", "erro"])
+            .in("conversation_id", fatia),
+          "system_agent_runs",
+        ),
+      );
+    }
 
     for (const c of convs) {
       if (saida.length >= LIMITE_POR_RODADA) break;
       const convId = c.id as string;
       const ultima = new Date(c.last_message_at as string).getTime();
-      const avaliada = avaliadas.some(
-        (e) =>
-          e.conversation_id === convId &&
-          e.ultima_mensagem_em != null &&
-          new Date(e.ultima_mensagem_em as string).getTime() >= ultima - TOLERANCIA_MS,
-      );
+      const feitas = avaliadas.filter((e) => e.conversation_id === convId && e.ultima_mensagem_em != null);
+      const ultimaAvaliada = feitas.reduce((m, e) => Math.max(m, new Date(e.ultima_mensagem_em as string).getTime()), -Infinity);
+      let avaliada = feitas.length > 0 && ultimaAvaliada >= ultima - TOLERANCIA_MS;
+      if (!avaliada && feitas.length > 0) {
+        // Avaliação existe mas parece velha: pode ser só reação/evento que mexeu em last_message_at.
+        const real = await ultimaMensagemReal(admin, orgId, convId);
+        avaliada = real != null && ultimaAvaliada >= real - TOLERANCIA_MS;
+      }
       // Recusada (sem equipe, sem lead, erro): só volta com mensagem nova.
       const recusada = recusas.some(
         (r) => r.conversation_id === convId && new Date(r.created_at as string).getTime() >= ultima,
@@ -166,4 +190,22 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
     }
   }
   return saida;
+}
+
+/** Mesma régua do executor: inbound/outbound que não é reação. */
+async function ultimaMensagemReal(admin: SupabaseClient, orgId: string, conversationId: string): Promise<number | null> {
+  const linhas = ler<Linha>(
+    await admin
+      .from("messages")
+      .select("sent_at")
+      .eq("organization_id", orgId)
+      .eq("conversation_id", conversationId)
+      .in("direction", ["inbound", "outbound"])
+      .neq("type", "reaction")
+      .order("sent_at", { ascending: false })
+      .limit(1),
+    "messages",
+  );
+  const t = linhas[0]?.sent_at;
+  return t ? new Date(t as string).getTime() : null;
 }
