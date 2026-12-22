@@ -23,7 +23,7 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
   const admin = createAdminClient();
   const orgId = activeOrg.orgId;
 
-  const [{ data: agentRow }, { data: others }, { data: pipelines }, { data: credentials }] = await Promise.all([
+  const [{ data: agentRow }, { data: others }, { data: pipelines }, { data: credentials }, provedoresOferecidos] = await Promise.all([
     admin.from("system_agents").select(SYSTEM_AGENT_COLUMNS).eq("id", id).eq("organization_id", orgId).maybeSingle(),
     admin.from("system_agents").select("id, name, pipeline_ids").eq("organization_id", orgId).neq("id", id),
     admin.from("crm_pipelines").select("id, name").eq("organization_id", orgId).order("name", { ascending: true }),
@@ -32,8 +32,24 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
       .select("id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at")
       .eq("organization_id", orgId)
       .eq("is_active", true),
+    idsDosProvedoresOferecidos(admin),
   ]);
   if (!agentRow) notFound();
+
+  // A chave gravada no agente pode estar inativa: sem ela na lista a tela não
+  // deriva a empresa e abriria como "Padrão" sobre uma config que existe.
+  const COLUNAS_CHAVE = "id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at";
+  const lista = (credentials ?? []) as CredentialLite[];
+  const salvaId = (agentRow as unknown as SystemAgentRow).credential_id;
+  if (salvaId && !lista.some((c) => c.id === salvaId)) {
+    const { data: salva } = await admin
+      .from("ai_provider_credentials_safe")
+      .select(COLUNAS_CHAVE)
+      .eq("organization_id", orgId)
+      .eq("id", salvaId)
+      .maybeSingle();
+    if (salva) lista.push(salva as CredentialLite);
+  }
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -41,8 +57,8 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
         agent={agentRow as unknown as SystemAgentRow}
         otherAgents={(others ?? []) as OtherAgentLite[]}
         pipelines={(pipelines ?? []) as Array<{ id: string; name: string }>}
-        credentials={(credentials ?? []) as CredentialLite[]}
-        provedoresOferecidos={await idsDosProvedoresOferecidos(admin)}
+        credentials={lista}
+        provedoresOferecidos={provedoresOferecidos}
         canEdit={canEdit}
       />
     </div>

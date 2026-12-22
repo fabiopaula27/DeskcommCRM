@@ -179,7 +179,15 @@ export function SystemAgentForm({
     (o) => o.id !== agent.id && o.pipeline_ids.some((p) => pipelineIds.includes(p)),
   );
 
+  // Empresa que a tela não soube derivar de uma config JÁ gravada: enquanto a
+  // pessoa não mexer nela, o que está gravado segue valendo (nunca vira null calado).
+  const [empresaTocada, setEmpresaTocada] = React.useState(false);
+  const configGravadaSemEmpresa =
+    !empresaTocada && empresa === EMPRESA_PADRAO && (agent.credential_id !== null || agent.model !== null);
+  const faltaChave = empresa !== EMPRESA_PADRAO && credentialId === "";
+
   function trocarEmpresa(nova: string) {
+    setEmpresaTocada(true);
     // Chave e modelo dependem da empresa: trocar uma deixa a outra sem sentido.
     setEmpresa(nova);
     setCredentialId("");
@@ -191,15 +199,23 @@ export function SystemAgentForm({
   }
 
   async function salvar() {
-    if (!limiteValido || name.trim() === "") return;
+    if (!limiteValido || name.trim() === "" || faltaChave) return;
     setSaving(true);
     try {
       await apiClient.patch(`/api/v1/ai/system-agents/${agent.id}`, {
         name: name.trim(),
         enabled,
         instructions,
-        credential_id: empresa === EMPRESA_PADRAO || credentialId === "" ? null : credentialId,
-        model: empresa === EMPRESA_PADRAO || model.trim() === "" ? null : model.trim(),
+        credential_id: configGravadaSemEmpresa
+          ? agent.credential_id
+          : empresa === EMPRESA_PADRAO || credentialId === ""
+            ? null
+            : credentialId,
+        model: configGravadaSemEmpresa
+          ? agent.model
+          : empresa === EMPRESA_PADRAO || model.trim() === ""
+            ? null
+            : model.trim(),
         pipeline_ids: pipelineIds,
         permissions,
         read_media: readMedia,
@@ -282,6 +298,11 @@ export function SystemAgentForm({
                 </SelectContent>
               </Select>
             </div>
+            {configGravadaSemEmpresa ? (
+              <p className="text-xs text-muted-foreground">
+                {t("A chave e o modelo já gravados continuam valendo até você escolher uma empresa.")}
+              </p>
+            ) : null}
             {empresa === EMPRESA_PADRAO ? (
               <p className="text-xs text-muted-foreground">
                 {t("Usa a empresa, o modelo e a chave que a organização já escolheu.")}
@@ -304,6 +325,11 @@ export function SystemAgentForm({
                   disabled={!canEdit}
                   id="sa-credencial"
                 />
+                {faltaChave ? (
+                  <p className="text-xs text-destructive">
+                    {t("Escolha a chave de acesso da empresa de inteligência artificial.")}
+                  </p>
+                ) : null}
               </>
             )}
           </div>
@@ -390,7 +416,7 @@ export function SystemAgentForm({
 
       {canEdit ? (
         <div className="flex gap-2">
-          <Button onClick={salvar} disabled={saving || !limiteValido || name.trim() === ""}>
+          <Button onClick={salvar} disabled={saving || !limiteValido || name.trim() === "" || faltaChave}>
             {t("Salvar")}
           </Button>
           <Button variant="outline" onClick={excluir} disabled={deleting}>

@@ -147,11 +147,32 @@ describe("SystemAgentForm", () => {
       await userEvent.click(screen.getByRole("combobox", { name: "Empresa de inteligência artificial" }));
       await userEvent.click(await screen.findByRole("option", { name: /Anthropic/ }));
       expect(screen.getByTestId("model-picker").getAttribute("data-provider")).toBe("anthropic");
+      expect((screen.getByLabelText("Modelo") as HTMLInputElement).value).toBe("");
+      expect(screen.queryByText(/Minha OpenAI/)).toBeNull();
+    });
+
+    it("empresa escolhida sem chave: não salva e mostra o erro", async () => {
+      renderizar({ credentials: CREDS });
+      await userEvent.click(screen.getByRole("combobox", { name: "Empresa de inteligência artificial" }));
+      await userEvent.click(await screen.findByRole("option", { name: /Anthropic/ }));
+      expect(screen.getByText("Escolha a chave de acesso da empresa de inteligência artificial.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(patchMock).not.toHaveBeenCalled();
+    });
+
+    it("chave salva fora da lista ativa + modelo solto: editar só o resto mantém os dois", async () => {
+      renderizar({
+        credentials: CREDS,
+        agent: { ...AGENTE, credential_id: "c-inativa", model: "gpt-4o" },
+      });
+      fireEvent.change(screen.getByLabelText("Instruções"), { target: { value: "novo" } });
       fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
       await waitFor(() => expect(patchMock).toHaveBeenCalled());
       const body = (patchMock.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
-      expect(body.credential_id).toBeNull();
-      expect(body.model).toBeNull();
+      expect(body.credential_id).toBe("c-inativa");
+      expect(body.model).toBe("gpt-4o");
+      expect(body.instructions).toBe("novo");
     });
   });
 });

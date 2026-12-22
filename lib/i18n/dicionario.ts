@@ -2878,6 +2878,9 @@ export const DICIONARIO: Traducoes = {
     es: "Usa la empresa, el modelo y la clave que la organización ya eligió.",
   },
   "Modelo padrão da empresa": { es: "Modelo predeterminado de la empresa" },
+  "A chave e o modelo já gravados continuam valendo até você escolher uma empresa.": {
+    es: "La clave y el modelo ya guardados siguen vigentes hasta que elijas una empresa.",
+  },
   "Empresa de inteligência artificial": { es: "Empresa de inteligencia artificial" },
   "Credencial selecionada está com status": {
     es: "La credencial seleccionada tiene el estado",
