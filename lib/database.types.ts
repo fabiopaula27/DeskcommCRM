@@ -13516,6 +13516,85 @@ export type Database = {
           },
         ];
       };
+      service_evaluations: {
+        Row: {
+          classificacao: string | null;
+          confianca: number | null;
+          contact_id: string | null;
+          conversation_id: string;
+          created_at: string;
+          evidencias: Json;
+          falhas: Json;
+          id: string;
+          lead_id: string | null;
+          modelo: string | null;
+          nota_geral: number | null;
+          notas: Json;
+          organization_id: string;
+          perfis: Json;
+          pontos_negativos: Json;
+          pontos_positivos: Json;
+          recomendacoes: Json;
+          status: string;
+          system_agent_id: string | null;
+          tempos: Json;
+          tipo_atendimento: string | null;
+          ultima_mensagem_em: string | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          classificacao?: string | null;
+          confianca?: number | null;
+          contact_id?: string | null;
+          conversation_id: string;
+          created_at?: string;
+          evidencias?: Json;
+          falhas?: Json;
+          id?: string;
+          lead_id?: string | null;
+          modelo?: string | null;
+          nota_geral?: number | null;
+          notas?: Json;
+          organization_id: string;
+          perfis?: Json;
+          pontos_negativos?: Json;
+          pontos_positivos?: Json;
+          recomendacoes?: Json;
+          status?: string;
+          system_agent_id?: string | null;
+          tempos?: Json;
+          tipo_atendimento?: string | null;
+          ultima_mensagem_em?: string | null;
+          user_id?: string | null;
+        };
+        Update: {
+          classificacao?: string | null;
+          confianca?: number | null;
+          contact_id?: string | null;
+          conversation_id?: string;
+          created_at?: string;
+          evidencias?: Json;
+          falhas?: Json;
+          id?: string;
+          lead_id?: string | null;
+          modelo?: string | null;
+          nota_geral?: number | null;
+          notas?: Json;
+          organization_id?: string;
+          perfis?: Json;
+          pontos_negativos?: Json;
+          pontos_positivos?: Json;
+          recomendacoes?: Json;
+          status?: string;
+          system_agent_id?: string | null;
+          tempos?: Json;
+          tipo_atendimento?: string | null;
+          ultima_mensagem_em?: string | null;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       system_agent_runs: {
         Row: {
           actions: Json;
@@ -13575,8 +13654,10 @@ export type Database = {
           credential_id: string | null;
           daily_run_limit: number;
           enabled: boolean;
+          evaluation_settings: Json;
           id: string;
           instructions: string;
+          kind: string;
           media_settings: Json;
           model: string | null;
           name: string;
@@ -13593,8 +13674,10 @@ export type Database = {
           credential_id?: string | null;
           daily_run_limit?: number;
           enabled?: boolean;
+          evaluation_settings?: Json;
           id?: string;
           instructions?: string;
+          kind?: string;
           media_settings?: Json;
           model?: string | null;
           name: string;
@@ -13610,8 +13693,10 @@ export type Database = {
           credential_id?: string | null;
           daily_run_limit?: number;
           enabled?: boolean;
+          evaluation_settings?: Json;
           id?: string;
           instructions?: string;
+          kind?: string;
           media_settings?: Json;
           model?: string | null;
           name?: string;

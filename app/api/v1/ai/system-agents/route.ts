@@ -16,7 +16,12 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
-import { SYSTEM_AGENT_COLUMNS, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
+import {
+  MENSAGEM_FALTA_9135,
+  faltaMigration9133,
+  lerComFallbackDeColunas,
+  referenciaInvalida,
+} from "@/lib/agente-do-sistema/api";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +62,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   const parsed = systemAgentInputSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return fail("validation_failed", "Campos inválidos.", 422, { requestId, details: parsed.error.flatten() });
+    const dePesos = parsed.error.issues.some((i) => i.path[0] === "evaluation_settings");
+    return fail("validation_failed", "Campos inválidos.", dePesos ? 400 : 422, {
+      requestId,
+      details: parsed.error.flatten(),
+    });
   }
   const input = parsed.data;
   // O agente ainda não existe: não há pasta de exemplo a apontar. O exemplo
@@ -83,6 +92,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
+  const grava9135 = input.kind !== "padrao" || input.evaluation_settings !== undefined;
   const { data: created, error } = await admin
     .from("system_agents")
     .insert({
@@ -97,10 +107,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       credential_id: input.credential_id ?? null,
       model: input.model ?? null,
       media_settings: input.media_settings,
+      // Só quando o operador pede: sem isto um banco sem a 9135 segue criando agente padrão.
+      ...(grava9135 ? { kind: input.kind, evaluation_settings: input.evaluation_settings ?? {} } : {}),
       created_by: userId,
     })
     .select("id")
     .single();
+  if (grava9135 && faltaMigration9133(error)) return fail("state_conflict", MENSAGEM_FALTA_9135, 409, { requestId });
   if (error || !created) return fail("internal_error", "Erro ao criar agente do sistema.", 500, { requestId });
 
   void audit({

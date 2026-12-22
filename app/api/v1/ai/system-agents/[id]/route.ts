@@ -1,5 +1,5 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { faltaMigration9133, MENSAGEM_FALTA_9133 } from "@/lib/agente-do-sistema/api";
+import { faltaMigration9133, MENSAGEM_FALTA_9133, MENSAGEM_FALTA_9135 } from "@/lib/agente-do-sistema/api";
 /**
  * GET    /api/v1/ai/system-agents/:id — detalhe (manager+).
  * PATCH  /api/v1/ai/system-agents/:id — edição parcial (admin), audit `system_agent.updated`.
@@ -16,6 +16,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { evaluationSettingsSchema } from "@/lib/avaliacao-atendimento/config";
 import { CHAVES_DE_PERMISSAO, PERMISSOES_PADRAO, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
 import { TIPOS_DE_MIDIA, mediaSettingsSchema, normalizarMediaSettings, type MediaSettings } from "@/lib/agente-do-sistema/media-settings";
@@ -48,6 +49,8 @@ const patchSchema = z
     credential_id: shape.credential_id,
     model: shape.model,
     media_settings: mediaSettingsSchema.optional(),
+    kind: z.enum(["padrao", "atendimento"]).optional(),
+    evaluation_settings: evaluationSettingsSchema.optional(),
   })
   .strict();
 
@@ -89,7 +92,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   }
   const parsed = patchSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return fail("validation_failed", "Campos inválidos.", 422, { requestId, details: parsed.error.flatten() });
+    const dePesos = parsed.error.issues.some((i) => i.path[0] === "evaluation_settings");
+    return fail("validation_failed", "Campos inválidos.", dePesos ? 400 : 422, {
+      requestId,
+      details: parsed.error.flatten(),
+    });
   }
   const input = parsed.data;
   if (Object.keys(input).length === 0) {
@@ -162,7 +169,10 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       .select(colunas)
       .maybeSingle(),
   );
-  if (faltaMigration9133(error)) return fail("state_conflict", MENSAGEM_FALTA_9133, 409, { requestId });
+  if (faltaMigration9133(error)) {
+    const so9135 = !input.media_settings && (input.kind !== undefined || input.evaluation_settings !== undefined);
+    return fail("state_conflict", so9135 ? MENSAGEM_FALTA_9135 : MENSAGEM_FALTA_9133, 409, { requestId });
+  }
   if (error) return fail("internal_error", "Erro ao atualizar agente do sistema.", 500, { requestId });
   if (!data) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 

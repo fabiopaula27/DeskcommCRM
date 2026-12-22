@@ -235,3 +235,84 @@ describe("banco sem a migration 9133", () => {
   });
 });
 
+
+describe("/api/v1/ai/system-agents/:id — agente de atendimento (9135)", () => {
+  it("PATCH grava kind e evaluation_settings completos", async () => {
+    mockPapel("admin");
+    const a = admin();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      new NextRequest(URL_, {
+        method: "PATCH",
+        body: JSON.stringify({ kind: "atendimento", evaluation_settings: { perfis: ["atendimento"], nota_minima_alerta: 70 } }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const up = a.ops.find((o) => o.op === "update")?.payload as {
+      kind: string;
+      evaluation_settings: { perfis: string[]; nota_minima_alerta: number; avaliar_apos_horas: number };
+    };
+    expect(up.kind).toBe("atendimento");
+    expect(up.evaluation_settings).toMatchObject({ perfis: ["atendimento"], nota_minima_alerta: 70, avaliar_apos_horas: 2 });
+  });
+
+  it("PATCH com pesos que não somam 100 → 400 sem update", async () => {
+    mockPapel("admin");
+    const a = admin();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      new NextRequest(URL_, {
+        method: "PATCH",
+        body: JSON.stringify({ evaluation_settings: { pesos: { atendimento: { comunicacao: 10 } } } }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(a.ops.some((o) => o.op === "update")).toBe(false);
+  });
+
+  it("PATCH kind num banco sem a 9135 → 409 'migration 9135'", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.op === "update") return { error: { code: "PGRST204", message: "Could not find the 'kind' column" } };
+      return { data: LINHA };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ kind: "atendimento" }) }), ctx);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("9135");
+  });
+
+  it("GET num banco com a 9133 mas sem a 9135 recua só as colunas novas", async () => {
+    mockPapel("manager");
+    const tentativas: string[] = [];
+    const a = makeAdmin(() => ({ data: LINHA }));
+    const from = a.client.from.bind(a.client);
+    a.client.from = ((t: string) => {
+      const b = from(t) as Record<string, unknown>;
+      const select = b.select as (c: string) => unknown;
+      b.select = (c: string) => {
+        tentativas.push(c);
+        if (c.includes("evaluation_settings")) {
+          const e = { code: "42703", message: "column system_agents.kind does not exist" };
+          const falha = { maybeSingle: async () => ({ data: null, error: e }), eq: () => falha };
+          return falha;
+        }
+        return select(c);
+      };
+      return b;
+    }) as never;
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest(URL_), ctx);
+    expect(res.status).toBe(200);
+    expect(tentativas).toHaveLength(2);
+    expect(tentativas[1]).toContain("media_settings");
+    expect(tentativas[1]).not.toContain("kind");
+  });
+});

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { evaluationSettingsSchema } from "@/lib/avaliacao-atendimento/config";
+
 import { mediaSettingsSchema } from "./media-settings";
 
 export const CHAVES_DE_PERMISSAO = [
@@ -58,6 +60,13 @@ export const systemAgentInputSchema = z.object({
   credential_id: z.string().uuid().nullable().optional(),
   model: z.string().max(200).nullable().optional(),
   media_settings: mediaSettingsSchema.default({}),
+  /** Tipo do agente (migration 9135). Agentes existentes seguem `padrao`. */
+  kind: z.enum(["padrao", "atendimento"]).default("padrao"),
+  /**
+   * Opcional de propósito: sem ele a API não toca a coluna, e um banco sem a
+   * 9135 continua criando e editando agentes padrão.
+   */
+  evaluation_settings: evaluationSettingsSchema.optional(),
 });
 
 export type SystemAgentInput = z.infer<typeof systemAgentInputSchema>;

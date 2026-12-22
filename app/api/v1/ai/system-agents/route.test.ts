@@ -121,3 +121,67 @@ describe("GET /api/v1/ai/system-agents", () => {
     expect((await GET(new NextRequest("http://localhost/api/v1/ai/system-agents"))).status).toBe(403);
   });
 });
+
+describe("POST /api/v1/ai/system-agents — agente de atendimento (9135)", () => {
+  it("agente padrão sem evaluation_settings não toca as colunas novas", async () => {
+    mockPapel("admin");
+    const a = admin();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { POST } = await import("./route");
+    const res = await POST(post(VALIDO));
+    expect(res.status).toBe(201);
+    const ins = a.ops.find((o) => o.op === "insert")?.payload as Record<string, unknown>;
+    expect(ins).not.toHaveProperty("kind");
+    expect(ins).not.toHaveProperty("evaluation_settings");
+  });
+
+  it("kind=atendimento grava kind e a configuração padrão completa", async () => {
+    mockPapel("admin");
+    const a = admin();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { POST } = await import("./route");
+    const res = await POST(post({ ...VALIDO, kind: "atendimento", evaluation_settings: { avaliar_apos_horas: 4 } }));
+    expect(res.status).toBe(201);
+    const ins = a.ops.find((o) => o.op === "insert")?.payload as {
+      kind: string;
+      evaluation_settings: { avaliar_apos_horas: number; perfis: string[] };
+    };
+    expect(ins.kind).toBe("atendimento");
+    expect(ins.evaluation_settings.avaliar_apos_horas).toBe(4);
+    expect(ins.evaluation_settings.perfis).toEqual(["atendimento", "comercial"]);
+  });
+
+  it("pesos que não somam 100 → 400 e nada inserido", async () => {
+    mockPapel("admin");
+    const a = admin();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({ ...VALIDO, kind: "atendimento", evaluation_settings: { pesos: { atendimento: { comunicacao: 10 } } } }),
+    );
+    expect(res.status).toBe(400);
+    expect(a.ops.some((o) => o.op === "insert")).toBe(false);
+  });
+
+  it("kind desconhecido → 422", async () => {
+    mockPapel("admin");
+    vi.mocked(createAdminClient).mockReturnValue(admin().client as never);
+    const { POST } = await import("./route");
+    expect((await POST(post({ ...VALIDO, kind: "outro" }))).status).toBe(422);
+  });
+
+  it("banco sem a 9135 → 409 com a mensagem da migration", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table === "crm_pipelines") return { data: [{ id: PIPE_ID }] };
+      if (op.op === "insert") return { error: { code: "PGRST204", message: "Could not find the 'kind' column" } };
+      return {};
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { POST } = await import("./route");
+    const res = await POST(post({ ...VALIDO, kind: "atendimento" }));
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("9135");
+  });
+});
