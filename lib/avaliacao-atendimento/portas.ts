@@ -56,7 +56,7 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
     async execucoesDesde(orgId, agentId, desde) {
       const { rows } = await pool.query<{ n: string }>(
         `select count(*)::text as n from system_agent_runs
-          where organization_id = $1 and system_agent_id = $2 and created_at >= $3 and outcome = 'avaliou'`,
+          where organization_id = $1 and system_agent_id = $2 and created_at >= $3 and outcome in ('avaliou','erro')`,
         [orgId, agentId, desde.toISOString()],
       );
       return Number(rows[0]?.n ?? 0);
@@ -116,7 +116,16 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
       );
       return rows.length > 0;
     },
-    async modelo({ orgId, agente, jobId, contactId, system, prompt }) {
+    async errosDaConversa(orgId, agentId, conversationId, desde) {
+      const { rows } = await pool.query<{ n: string }>(
+        `select count(*)::text as n from system_agent_runs
+          where organization_id = $1 and system_agent_id = $2 and conversation_id = $3
+            and outcome = 'erro' and created_at >= $4`,
+        [orgId, agentId, conversationId, desde],
+      );
+      return Number(rows[0]?.n ?? 0);
+    },
+    async modelo({ orgId, agente, jobId, leadId, system, prompt }) {
       const { rows } = await pool.query<{ credential_id: string | null; model: string | null }>(
         "select credential_id, model from system_agents where organization_id = $1 and id = $2",
         [orgId, agente.id],
@@ -129,7 +138,7 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
         deps.llmCfg,
         {
           tenantId: orgId,
-          leadId: contactId,
+          leadId,
           jobId,
           purpose: "system_agent_turn",
           system,
