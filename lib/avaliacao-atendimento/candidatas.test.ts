@@ -11,7 +11,11 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       let linhas = [...(tabelas[tabela] ?? [])];
       const q: Record<string, unknown> = {
         select: () => q,
-        eq: (c: string, v: unknown) => ((linhas = linhas.filter((l) => l[c] === v)), q),
+        eq: (c: string, v: unknown) => {
+          const [col, chave] = c.split("->>");
+          linhas = linhas.filter((l) => (chave ? (l[col!] as Linha | null)?.[chave] === v : l[c] === v));
+          return q;
+        },
         in: (c: string, vs: unknown[]) => ((linhas = linhas.filter((l) => vs.includes(l[c]))), q),
         gt: (c: string, v: string) => ((linhas = linhas.filter((l) => String(l[c]) > v)), q),
         lt: (c: string, v: string) => ((linhas = linhas.filter((l) => String(l[c]) < v)), q),
@@ -37,7 +41,7 @@ const lead = (id: string, over: Linha = {}): Linha => ({
 
 describe("selecionarCandidatas", () => {
   it("devolve a conversa parada há mais que o prazo, com contact_id", async () => {
-    const admin = fakeAdmin({ system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], job_queue: [] });
+    const admin = fakeAdmin({ system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], job_queue: [], system_agent_runs: [] });
     const r = await selecionarCandidatas(admin, AGORA);
     expect(r).toEqual([{ organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", contact_id: "c-a" }]);
   });
@@ -71,7 +75,7 @@ describe("selecionarCandidatas", () => {
 
   it("não reavalia sem mensagem nova, mas reavalia com mensagem posterior", async () => {
     const ev = { organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", ultima_mensagem_em: h(3) };
-    const base = { system_agents: [agente], crm_leads: [lead("a")], job_queue: [], service_evaluations: [ev] };
+    const base = { system_agents: [agente], crm_leads: [lead("a")], job_queue: [], system_agent_runs: [], service_evaluations: [ev] };
     expect(await selecionarCandidatas(fakeAdmin({ ...base, conversations: [conv("a")] }), AGORA)).toEqual([]);
     expect(await selecionarCandidatas(fakeAdmin({ ...base, conversations: [conv("a", { last_message_at: h(2.5) })] }), AGORA)).toHaveLength(1);
   });
@@ -80,6 +84,48 @@ describe("selecionarCandidatas", () => {
     const job = { organization_id: "o1", kind: "system_agent_turn", status: "pending", payload: { system_agent_id: "ag1", conversation_id: "a", modo: "avaliacao" } };
     const admin = fakeAdmin({ system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], job_queue: [job] });
     expect(await selecionarCandidatas(admin, AGORA)).toEqual([]);
+  });
+
+  it("recusada não volta: run nada_a_fazer/erro depois da última mensagem exclui; mensagem nova reabre", async () => {
+    const base = { system_agents: [agente], crm_leads: [lead("a"), lead("b")], job_queue: [], service_evaluations: [] };
+    const runs = [
+      { organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", outcome: "nada_a_fazer", created_at: h(1) },
+      { organization_id: "o1", system_agent_id: "ag1", conversation_id: "b", outcome: "erro", created_at: h(4) },
+    ];
+    const r = await selecionarCandidatas(fakeAdmin({ ...base, conversations: [conv("a"), conv("b")], system_agent_runs: runs }), AGORA);
+    expect(r.map((c) => c.conversation_id)).toEqual(["b"]); // b: run de antes da última mensagem
+  });
+
+  it("conversas inelegíveis (sem lead) não escondem uma elegível mais antiga", async () => {
+    const lixo = Array.from({ length: 250 }, (_, i) => conv(`x${i}`, { last_message_at: h(3 + i / 1000) }));
+    const velha = conv("velha", { last_message_at: h(100) });
+    const admin = fakeAdmin({
+      system_agents: [agente], conversations: [...lixo, velha], crm_leads: [lead("velha")], service_evaluations: [], job_queue: [], system_agent_runs: [],
+    });
+    expect((await selecionarCandidatas(admin, AGORA)).map((c) => c.conversation_id)).toEqual(["velha"]);
+  });
+
+  it("cota justa: um agente com muitas conversas não esvazia o outro, e as sobras são preenchidas", async () => {
+    const ag2 = { ...agente, id: "ag2", pipeline_ids: ["p2"] };
+    const a = Array.from({ length: 80 }, (_, i) => `a${i}`);
+    const b = ["b0", "b1"];
+    const admin = fakeAdmin({
+      system_agents: [ag2, agente],
+      conversations: [...a, ...b].map((i) => conv(i)),
+      crm_leads: [...a.map((i) => lead(i)), ...b.map((i) => lead(i, { pipeline_id: "p2" }))],
+      service_evaluations: [], job_queue: [], system_agent_runs: [],
+    });
+    const r = await selecionarCandidatas(admin, AGORA);
+    expect(r).toHaveLength(LIMITE_POR_RODADA);
+    expect(r.filter((c) => c.system_agent_id === "ag2")).toHaveLength(2);
+    expect(r.filter((c) => c.system_agent_id === "ag1")).toHaveLength(48);
+  });
+
+  it("job running também bloqueia; job de outro agente ou de outro modo não", async () => {
+    const mk = (status: string, agent: string, modo: string) => ({ organization_id: "o1", kind: "system_agent_turn", status, payload: { system_agent_id: agent, conversation_id: "a", modo } });
+    const base = { system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], system_agent_runs: [] };
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, job_queue: [mk("running", "ag1", "avaliacao")] }), AGORA)).toEqual([]);
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, job_queue: [mk("pending", "ag9", "avaliacao"), mk("pending", "ag1", "turno")] }), AGORA)).toHaveLength(1);
   });
 
   it("limita a LIMITE_POR_RODADA no total", async () => {
