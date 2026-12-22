@@ -94,3 +94,23 @@ describe("sanearBruto (tolerância)", () => {
     expect(r.pontos_positivos).toEqual(["ok"]);
   });
 });
+
+describe("sanearBruto (item torto não apaga a lista)", () => {
+  it("perfil malformado não zera os outros", () => {
+    const r = sanearBruto({ ...base, perfis: [{ perfil: "atendimento", notas: { comunicacao: 8 } }, { lixo: true }] }, ids, cfgAtendimento);
+    expect(r.notas_por_perfil.atendimento?.notas).toEqual({ comunicacao: 8 });
+  });
+  it("evidência sem mensagem_id some, a válida fica", () => {
+    const r = sanearBruto({ ...base, evidencias: [{ trecho: "x", criterio: "c", natureza: "fato" }, base.evidencias[0]] }, ids, cfgAtendimento);
+    expect(r.evidencias).toHaveLength(1);
+    expect(r.evidencias[0]?.mensagem_id).toBe("m1");
+  });
+  it("item null em lista de textos some", () => {
+    const r = sanearBruto({ ...base, pontos_positivos: ["ok", null] }, ids, cfgAtendimento);
+    expect(r.pontos_positivos).toEqual(["ok"]);
+  });
+  it("nota null ou vazia é pulada, não vira 0", () => {
+    const r = sanearBruto({ ...base, perfis: [{ perfil: "atendimento", notas: { comunicacao: null, resolucao: "", empatia: "7" } }] }, ids, cfgAtendimento);
+    expect(r.notas_por_perfil.atendimento?.notas).toEqual({ empatia: 7 });
+  });
+});

@@ -3,27 +3,46 @@ import { z } from "zod";
 import { CRITERIOS, PERFIS, type ConfigDeAvaliacao, type Perfil } from "./config";
 import { arredondar2, classificar, notaDoPerfil, type Classificacao } from "./nota";
 
-const textos = z.array(z.string()).catch([]);
+/** Valida item a item: um item torto some, o resto da lista fica. */
+function listaTolerante<T extends z.ZodType>(item: T) {
+  return z.unknown().optional().transform((v): z.output<T>[] => {
+    if (!Array.isArray(v)) return [];
+    return v.flatMap((i) => {
+      const r = item.safeParse(i);
+      return r.success ? [r.data as z.output<T>] : [];
+    });
+  });
+}
+
+/** Notas: null/""/não numérico são puladas (nunca viram 0). */
+const notasTolerantes = z
+  .unknown()
+  .optional()
+  .transform((v): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return out;
+    for (const [k, x] of Object.entries(v)) {
+      if (x === null || x === undefined || x === "" || typeof x === "boolean") continue;
+      const n = Number(x);
+      if (Number.isFinite(n)) out[k] = n;
+    }
+    return out;
+  });
+
+const textos = listaTolerante(z.string());
 
 /** Tolerante de propósito: o que a IA erra vira vazio/neutro, nunca derruba a avaliação inteira. */
 export const saidaDaIaSchema = z.object({
   tipo_atendimento: z.string().catch(""),
-  perfis: z
-    .array(
-      z.object({
-        perfil: z.string(),
-        notas: z.record(z.string(), z.coerce.number().catch(Number.NaN)).catch({}),
-      }),
-    )
-    .catch([]),
+  perfis: listaTolerante(z.object({ perfil: z.string(), notas: notasTolerantes })),
   pontos_positivos: textos,
   pontos_negativos: textos,
-  evidencias: z
-    .array(z.object({ mensagem_id: z.string(), trecho: z.string().catch(""), criterio: z.string().catch(""), natureza: z.string().catch("") }))
-    .catch([]),
-  falhas: z
-    .array(z.object({ tipo: z.string().catch(""), descricao: z.string().catch(""), mensagem_id: z.string().optional().catch(undefined) }))
-    .catch([]),
+  evidencias: listaTolerante(
+    z.object({ mensagem_id: z.string(), trecho: z.string().catch(""), criterio: z.string().catch(""), natureza: z.string().catch("") }),
+  ),
+  falhas: listaTolerante(
+    z.object({ tipo: z.string().catch(""), descricao: z.string().catch(""), mensagem_id: z.string().optional().catch(undefined) }),
+  ),
   recomendacoes: textos,
   confianca: z.coerce.number().catch(0),
 });
