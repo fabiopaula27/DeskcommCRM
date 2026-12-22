@@ -29,6 +29,12 @@ interface OrgRow {
   media_retention_days: number;
   media_retention_enforced: boolean;
   dpo_email: string | null;
+  trade_name: string | null;
+  company_email: string | null;
+  company_phone: string | null;
+  company_address: string | null;
+  company_zip: string | null;
+  company_city_uf: string | null;
   privacy_policy_url: string | null;
   /** Portas escolhidas pela EMPRESA (issue #1341). Opaco aqui: quem lê é `lerInterface`. */
   interface_settings: unknown;
@@ -48,7 +54,7 @@ export default async function TenantSettingsPage() {
   const { data } = await supabase
     .from("organizations")
     .select(
-      "display_name, legal_name, cnpj, country, timezone, locale, currency, media_retention_days, media_retention_enforced, dpo_email, privacy_policy_url, interface_settings, settings",
+      "display_name, legal_name, cnpj, country, timezone, locale, currency, media_retention_days, media_retention_enforced, dpo_email, trade_name, company_email, company_phone, company_address, company_zip, company_city_uf, privacy_policy_url, interface_settings, settings",
     )
     .eq("id", activeOrg.orgId)
     .maybeSingle();
@@ -112,6 +118,12 @@ export default async function TenantSettingsPage() {
             media_retention_days: row.media_retention_days,
             media_retention_enforced: row.media_retention_enforced,
             dpo_email: row.dpo_email,
+            trade_name: row.trade_name,
+            company_email: row.company_email,
+            company_phone: row.company_phone,
+            company_address: row.company_address,
+            company_zip: row.company_zip,
+            company_city_uf: row.company_city_uf,
             privacy_policy_url: row.privacy_policy_url,
             logo_url: logoColadaDe(row.settings),
           }}

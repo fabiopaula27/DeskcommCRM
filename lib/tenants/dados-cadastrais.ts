@@ -42,6 +42,8 @@ export async function gravarDadosCadastrais(
       media_retention_enforced: dados.media_retention_enforced,
       dpo_email: dados.dpo_email ?? null,
       privacy_policy_url: dados.privacy_policy_url ?? null,
+      // Ausente = não mexe (a gestão da plataforma reenvia o schema sem estes campos).
+      ...camposDaContratada(dados),
     })
     .eq("id", orgId);
   // #3696: nome, idioma, fuso, moeda e país viajam no snapshot de cada membro.
@@ -64,4 +66,12 @@ export async function gravarDadosCadastrais(
     return { ok: false, erro: error.message };
   }
   return { ok: true };
+}
+
+const CAMPOS_DA_CONTRATADA = ["trade_name", "company_email", "company_phone", "company_address", "company_zip", "company_city_uf"] as const;
+
+function camposDaContratada(dados: TenantInput): Partial<Record<(typeof CAMPOS_DA_CONTRATADA)[number], string | null>> {
+  const out: Partial<Record<(typeof CAMPOS_DA_CONTRATADA)[number], string | null>> = {};
+  for (const k of CAMPOS_DA_CONTRATADA) if (dados[k] !== undefined) out[k] = dados[k] ?? null;
+  return out;
 }

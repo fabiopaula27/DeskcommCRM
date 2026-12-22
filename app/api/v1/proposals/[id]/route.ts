@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { lerContratadoDaOrganizacao } from "@/lib/propostas/contratado-da-organizacao";
 import { lerContratanteDoContato } from "@/lib/propostas/contratante-do-contato";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import {
@@ -257,32 +258,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
 }
 
-/** Razão social primeiro, depois o nome de exibição; vazio quando não há nenhum. */
-function nomeDaOrganizacao(o: { legal_name: string | null; display_name: string | null }): string {
-  for (const bruto of [o.legal_name, o.display_name]) {
-    const v = (bruto ?? "").trim();
-    if (v !== "") return v;
-  }
-  return "";
-}
-
 async function snapshotDoContrato(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
   contactId: string | null,
 ): Promise<DadosDoContrato> {
   const contratante = parteVazia();
-  const contratado = parteVazia();
-  const { data: org } = await supabase
-    .from("organizations")
-    .select("legal_name, display_name, cnpj")
-    .eq("id", orgId)
-    .maybeSingle();
-  if (org) {
-    const o = org as { legal_name: string | null; display_name: string | null; cnpj: string | null };
-    contratado.nome = nomeDaOrganizacao(o).slice(0, 200);
-    contratado.documento = (o.cnpj ?? "").slice(0, 40);
-  }
+  const contratado = (await lerContratadoDaOrganizacao(supabase, orgId)) ?? parteVazia();
   if (contactId) {
     const puxado = await lerContratanteDoContato(supabase, orgId, contactId);
     if (puxado) Object.assign(contratante, puxado);

@@ -75975,3 +75975,11 @@ update public.agent_inbox_items i
 create unique index if not exists agent_inbox_meta_token_invalid_aberto_unico
   on public.agent_inbox_items (organization_id, kind, ref_id)
   where status = 'open' and kind = 'meta_token_invalid';
+
+-- ---- dados da empresa contratada (migration 9132) ----
+alter table public.organizations add column if not exists trade_name text;
+alter table public.organizations add column if not exists company_email text;
+alter table public.organizations add column if not exists company_phone text;
+alter table public.organizations add column if not exists company_address text;
+alter table public.organizations add column if not exists company_zip text;
+alter table public.organizations add column if not exists company_city_uf text;

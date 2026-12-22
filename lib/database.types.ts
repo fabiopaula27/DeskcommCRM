@@ -11799,6 +11799,12 @@ export type Database = {
           currency: string;
           display_name: string;
           dpo_email: string | null;
+          company_address: string | null;
+          company_city_uf: string | null;
+          company_email: string | null;
+          company_phone: string | null;
+          company_zip: string | null;
+          trade_name: string | null;
           id: string;
           interface_settings: NonNullable<Json>;
           legal_name: string;
@@ -11836,6 +11842,12 @@ export type Database = {
           currency?: string;
           display_name: string;
           dpo_email?: string | null;
+          company_address?: string | null;
+          company_city_uf?: string | null;
+          company_email?: string | null;
+          company_phone?: string | null;
+          company_zip?: string | null;
+          trade_name?: string | null;
           id?: string;
           interface_settings?: NonNullable<Json>;
           legal_name: string;
@@ -11872,6 +11884,12 @@ export type Database = {
           currency?: string;
           display_name?: string;
           dpo_email?: string | null;
+          company_address?: string | null;
+          company_city_uf?: string | null;
+          company_email?: string | null;
+          company_phone?: string | null;
+          company_zip?: string | null;
+          trade_name?: string | null;
           id?: string;
           interface_settings?: NonNullable<Json>;
           legal_name?: string;

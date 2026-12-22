@@ -120,6 +120,60 @@ export function TenantForm({ initial, onSave, onSaved, campoDaLogo }: Props) {
             />
           </div>
           <div className="space-y-2">
+            <Label htmlFor="trade_name">{t("Nome fantasia")}</Label>
+            <Input
+              id="trade_name"
+              type="text"
+              value={form.trade_name ?? ""}
+              onChange={(e) => set("trade_name", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company_email">{t("E-mail da empresa")}</Label>
+            <Input
+              id="company_email"
+              type="email"
+              value={form.company_email ?? ""}
+              onChange={(e) => set("company_email", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company_phone">{t("Telefone da empresa")}</Label>
+            <Input
+              id="company_phone"
+              type="text"
+              value={form.company_phone ?? ""}
+              onChange={(e) => set("company_phone", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company_address">{t("Endereço da empresa")}</Label>
+            <Input
+              id="company_address"
+              type="text"
+              value={form.company_address ?? ""}
+              onChange={(e) => set("company_address", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company_zip">{t("CEP da empresa")}</Label>
+            <Input
+              id="company_zip"
+              type="text"
+              value={form.company_zip ?? ""}
+              onChange={(e) => set("company_zip", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company_city_uf">{t("Cidade/UF da empresa")}</Label>
+            <Input
+              id="company_city_uf"
+              type="text"
+              value={form.company_city_uf ?? ""}
+              onChange={(e) => set("company_city_uf", e.target.value || null)}
+            />
+          </div>
+          <div className="space-y-2">
             <Label htmlFor="timezone">{t("Fuso horário")}</Label>
             <Select value={form.timezone} onValueChange={(v) => set("timezone", v)}>
               <SelectTrigger id="timezone">

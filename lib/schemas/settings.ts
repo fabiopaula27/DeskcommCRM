@@ -91,6 +91,10 @@ export type ProfileInput = z.infer<typeof profileSchema>;
  */
 const MOEDAS = MOEDAS_SERVIDAS;
 
+function textoOpcional(max: number) {
+  return z.string().trim().max(max).nullable().optional().transform((v) => (v ? v : v === undefined ? undefined : null));
+}
+
 export const tenantSchema = z.object({
   display_name: z.string().min(1).max(120),
   legal_name: z.string().min(1).max(200),
@@ -134,6 +138,13 @@ export const tenantSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal("").transform(() => null)),
+  /** Dados da empresa contratada (migration 9132): preenchem o contratado de propostas e contratos. */
+  trade_name: textoOpcional(200),
+  company_email: z.string().email().max(200).nullable().optional().or(z.literal("").transform(() => null)),
+  company_phone: textoOpcional(40),
+  company_address: textoOpcional(300),
+  company_zip: textoOpcional(20),
+  company_city_uf: textoOpcional(120),
   privacy_policy_url: z
     .string()
     .url()

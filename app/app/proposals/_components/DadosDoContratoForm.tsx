@@ -72,15 +72,44 @@ export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, 
     }
   }
 
+  /** Completa só os campos vazios do contratado com os dados da Organização. */
+  async function puxarDaEmpresa() {
+    if (!propostaId) return;
+    setPuxando(true);
+    try {
+      const res = await fetch(`/api/v1/proposals/${propostaId}/dados-da-empresa`, { credentials: "same-origin" });
+      const corpo = (await res.json().catch(() => null)) as
+        | { data?: { contratado?: Parte }; error?: { message?: string } }
+        | null;
+      if (!res.ok || !corpo?.data?.contratado) {
+        toast.error(corpo?.error?.message ?? t("Não foi possível puxar os dados da empresa"));
+        return;
+      }
+      const agora = atual.current;
+      onChange({ ...agora, contratado: completarVazios(agora.contratado, corpo.data.contratado) });
+      toast.success(t("Dados da empresa preenchidos nos campos vazios"));
+    } catch {
+      toast.error(t("Não foi possível puxar os dados da empresa"));
+    } finally {
+      setPuxando(false);
+    }
+  }
+
   function parte(lado: "contratante" | "contratado", titulo: string) {
     return (
       <fieldset className="space-y-2 rounded-md border p-3">
         <legend className="px-1 text-sm font-semibold">{titulo}</legend>
-        {lado === "contratante" && propostaId ? (
+        {propostaId ? (
           <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" disabled={desabilitado || puxando} onClick={puxarDoContato}>
-              {t("Puxar dados do contato")}
-            </Button>
+            {lado === "contratante" ? (
+              <Button type="button" variant="outline" size="sm" disabled={desabilitado || puxando} onClick={puxarDoContato}>
+                {t("Puxar dados do contato")}
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled={desabilitado || puxando} onClick={puxarDaEmpresa}>
+                {t("Puxar dados da empresa")}
+              </Button>
+            )}
           </div>
         ) : null}
         <div className="grid gap-2 sm:grid-cols-2">
