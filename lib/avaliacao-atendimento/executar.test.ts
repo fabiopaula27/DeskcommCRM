@@ -193,4 +193,20 @@ describe("executarAvaliacao", () => {
     expect(p.gravar).toHaveBeenCalledTimes(1);
     expect(registrar).toHaveBeenCalledTimes(1);
   });
+
+  it("só perfis desconhecidos após saneamento → erro saida_invalida, sem gravar nem avisar", async () => {
+    const p = portas({
+      modelo: vi.fn(async () => ({
+        objeto: { perfis: [{ perfil: "vendas", notas: { x: 9 } }] },
+        inputTokens: 2,
+        outputTokens: 2,
+        costCents: 0,
+      })),
+    });
+    expect(await executarAvaliacao(p, job)).toBe("erro");
+    expect(p.gravar).not.toHaveBeenCalled();
+    expect(p.aviso).not.toHaveBeenCalled();
+    expect(vi.mocked(p.registrar).mock.calls[0]![0].reason).toBe("saida_invalida");
+    expect(p.registrar).toHaveBeenCalledTimes(1);
+  });
 });
