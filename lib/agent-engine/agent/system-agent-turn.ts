@@ -877,6 +877,23 @@ export function createSystemAgentTurnHandler(deps: InboundTurnDeps) {
   return async function handleSystemAgentTurn(job: JobRow, pool: pg.Pool, ctx: { workerId: string }): Promise<void> {
     void ctx;
     const log = withFields(deps.log, { job_id: job.id, tenant_id: job.organization_id });
+    const bruto = job.payload as { modo?: unknown } | null;
+    if (bruto?.modo === "avaliacao") {
+      // Agente de atendimento: só avalia e grava; nunca age sobre o CRM.
+      const [{ executarAvaliacao }, { criarPortasDaAvaliacao }] = await Promise.all([
+        import("@/lib/avaliacao-atendimento/executar"),
+        import("@/lib/avaliacao-atendimento/portas"),
+      ]);
+      const p = z
+        .object({ system_agent_id: z.string().uuid(), conversation_id: z.string().uuid() })
+        .parse(job.payload);
+      await executarAvaliacao(
+        criarPortasDaAvaliacao(pool, { ...deps, log }),
+        { id: job.id, organization_id: job.organization_id, payload: { ...p, modo: "avaliacao" } },
+        deps.clock?.() ?? new Date(),
+      );
+      return;
+    }
     await executarTurnoDoAgenteDoSistema(job, criarPortasDoTurno(pool, { ...deps, log }), deps.clock?.() ?? new Date());
   };
 }
