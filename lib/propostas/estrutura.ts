@@ -79,6 +79,8 @@ export interface Parte {
   cep: string;
   telefone: string;
   email: string;
+  representante_nome: string;
+  representante_cpf: string;
 }
 export interface DadosDoContrato {
   contratante: Parte;
@@ -143,6 +145,8 @@ const parteSchema = z.object({
   cep: campo(20),
   telefone: campo(40),
   email: campo(200),
+  representante_nome: campo(200),
+  representante_cpf: campo(20),
 });
 
 export const dadosDoContratoSchema = z.object({
@@ -239,5 +243,5 @@ export function lerTipoDocumento(v: unknown): TipoDocumento {
 }
 
 export function parteVazia(): Parte {
-  return { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" };
+  return { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" };
 }

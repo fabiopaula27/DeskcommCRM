@@ -157,8 +157,8 @@ describe("montarPdfDaProposta", () => {
   });
   it("repassa ao PDF tipo, visual, parcelas e contrato (com cidade e data)", async () => {
     const contrato = {
-      contratante: { nome: "Maria", documento: "123", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
-      contratado: { nome: "Loja X", documento: "", endereco: "", cidade_uf: "Recife/PE", cep: "", telefone: "", email: "" },
+      contratante: { nome: "Maria", documento: "123", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" },
+      contratado: { nome: "Loja X", documento: "", endereco: "", cidade_uf: "Recife/PE", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" },
       inicio: "2026-01-02",
       termino: null,
     };

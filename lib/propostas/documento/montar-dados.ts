@@ -35,6 +35,7 @@ function parteComoVariaveis(p: Parte | undefined): Record<string, string | null>
   return {
     nome: v(p?.nome), documento: v(p?.documento), endereco: v(p?.endereco), cidade_uf: v(p?.cidade_uf),
     cep: v(p?.cep), telefone: v(p?.telefone), email: v(p?.email),
+    representante_nome: v(p?.representante_nome), representante_cpf: v(p?.representante_cpf),
   };
 }
 

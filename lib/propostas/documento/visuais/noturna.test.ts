@@ -20,6 +20,8 @@ const parte = (nome: string, documento: string) => ({
   cep: "14.340-000",
   telefone: "(16) 99633-9666",
   email: "cliente@exemplo.com",
+  representante_nome: "",
+  representante_cpf: "",
 });
 
 const CONTRATO: DadosDoContrato = {

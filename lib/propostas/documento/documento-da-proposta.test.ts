@@ -134,8 +134,8 @@ describe("seções livres guardam o texto bruto", () => {
         template_slug: null,
         secoes: [{ id: "observacoes", titulo: "OBSERVAÇÕES", texto: "CNPJ {{contratante.documento}}" }],
         contrato: {
-          contratante: { nome: "N", documento: "60.363.026/0001-26", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
-          contratado: { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" },
+          contratante: { nome: "N", documento: "60.363.026/0001-26", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" },
+          contratado: { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" },
           inicio: null,
           termino: null,
         },

@@ -5,9 +5,9 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { lerContratanteDoContato } from "@/lib/propostas/contratante-do-contato";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import {
   MAX_PARCELAS,
@@ -284,18 +284,8 @@ async function snapshotDoContrato(
     contratado.documento = (o.cnpj ?? "").slice(0, 40);
   }
   if (contactId) {
-    const { data: contato } = await supabase
-      .from("contacts")
-      .select("name, display_name, phone_number, email")
-      .eq("organization_id", orgId)
-      .eq("id", contactId)
-      .maybeSingle();
-    if (contato) {
-      const c = contato as { name: string | null; display_name: string | null; phone_number: string | null; email: string | null };
-      contratante.nome = (nomeDoContato(c) ?? "").slice(0, 200);
-      contratante.telefone = (c.phone_number ?? "").slice(0, 40);
-      contratante.email = (c.email ?? "").slice(0, 200);
-    }
+    const puxado = await lerContratanteDoContato(supabase, orgId, contactId);
+    if (puxado) Object.assign(contratante, puxado);
   }
   return { contratante, contratado, inicio: null, termino: null };
 }

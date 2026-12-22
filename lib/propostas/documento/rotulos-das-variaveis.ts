@@ -15,6 +15,8 @@ export const ROTULO_DA_VARIAVEL: Readonly<Record<string, string>> = Object.freez
   "contratante.cep": "CEP do contratante",
   "contratante.telefone": "Telefone do contratante",
   "contratante.email": "E-mail do contratante",
+  "contratante.representante_nome": "Nome do representante do contratante",
+  "contratante.representante_cpf": "CPF do representante do contratante",
   "contratado.nome": "Nome do contratado",
   "contratado.documento": "CNPJ/CPF do contratado",
   "contratado.endereco": "Endereço do contratado",

@@ -59,7 +59,7 @@ describe("montarEntradaDeProntidao", () => {
 });
 
 describe("prontidão do contrato", () => {
-  const parte = { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "" };
+  const parte = { nome: "", documento: "", endereco: "", cidade_uf: "", cep: "", telefone: "", email: "", representante_nome: "", representante_cpf: "" };
   const contrato = {
     contratante: { ...parte, nome: "Cliente SA", documento: "" },
     contratado: { ...parte, nome: "Nós Ltda" },

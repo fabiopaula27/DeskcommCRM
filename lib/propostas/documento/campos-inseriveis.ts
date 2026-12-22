@@ -2,7 +2,7 @@
 // Cada um é um caminho que `montarDadosDoDocumento` preenche (spec de 16/12).
 import { rotuloDaVariavel } from "./rotulos-das-variaveis";
 
-const PARTE = ["nome", "documento", "endereco", "cidade_uf", "cep", "telefone", "email"] as const;
+const PARTE = ["nome", "documento", "endereco", "cidade_uf", "cep", "telefone", "email", "representante_nome", "representante_cpf"] as const;
 
 export const GRUPOS_DE_CAMPOS: ReadonlyArray<{ grupo: string; campos: ReadonlyArray<{ caminho: string; rotulo: string }> }> = [
   { grupo: "Contratante", caminhos: PARTE.map((k) => `contratante.${k}`) },

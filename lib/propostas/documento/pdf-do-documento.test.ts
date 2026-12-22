@@ -109,6 +109,8 @@ const parte = (nome: string) => ({
   cep: "01000-000",
   telefone: "11 99999-0000",
   email: "x@y.com",
+  representante_nome: "",
+  representante_cpf: "",
 });
 const CONTRATO: DadosDoContrato = {
   contratante: parte("Cliente SA"),
