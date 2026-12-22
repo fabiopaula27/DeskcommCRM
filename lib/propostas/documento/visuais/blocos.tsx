@@ -17,6 +17,7 @@ import {
   type VisualSlug,
 } from "../../estrutura";
 import { formatarMoeda } from "../../moeda";
+import { linhaDoRepresentante } from "../linha-do-representante";
 import type { SecaoRenderizada } from "../renderer";
 
 export interface ItemDoPdf {
@@ -172,7 +173,7 @@ export function TabelaDeParcelas({ d, cor }: { d: DocumentoPdfInput; cor: string
   );
 }
 
-function DadosDaParte({ parte }: { parte: Parte }): React.ReactElement {
+function DadosDaParte({ parte, representante = false }: { parte: Parte; representante?: boolean }): React.ReactElement {
   const linhas = [
     parte.nome,
     parte.documento ? `CNPJ/CPF: ${parte.documento}` : "",
@@ -180,6 +181,7 @@ function DadosDaParte({ parte }: { parte: Parte }): React.ReactElement {
     [parte.cidade_uf, parte.cep ? `CEP ${parte.cep}` : ""].filter(Boolean).join(" — "),
     parte.telefone ? `Tel.: ${parte.telefone}` : "",
     parte.email,
+    representante ? linhaDoRepresentante(parte) : "",
   ].filter((l) => l.length > 0);
   return (
     <View>
@@ -212,7 +214,7 @@ export function BlocoDasPartes({
       <View style={s.partes}>
         <View style={s.parte}>
           <Text style={etiqueta}>CONTRATANTE</Text>
-          <DadosDaParte parte={c.contratante} />
+          <DadosDaParte parte={c.contratante} representante />
         </View>
         <View style={[s.parte, { marginRight: 0 }]}>
           <Text style={etiqueta}>CONTRATADO</Text>

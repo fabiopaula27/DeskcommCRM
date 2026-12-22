@@ -18,6 +18,7 @@ import React from "react";
 
 import type { Parte } from "../../estrutura";
 import { formatarMoeda } from "../../moeda";
+import { linhaDoRepresentante } from "../linha-do-representante";
 import {
   corDeDestaque,
   dataBR,
@@ -187,7 +188,7 @@ function Partes({ d }: { d: DocumentoPdfInput }): React.ReactElement {
           <Quadro
             rotulo="CONTRATANTE"
             nome={c.contratante.nome}
-            linhas={linhasDaParte(c.contratante)}
+            linhas={[...linhasDaParte(c.contratante), linhaDoRepresentante(c.contratante)].filter(Boolean)}
           />
           <Quadro
             rotulo="CONTRATADO"

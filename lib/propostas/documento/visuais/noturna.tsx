@@ -34,6 +34,7 @@ import React from "react";
 
 import type { Parte } from "../../estrutura";
 import { formatarMoeda } from "../../moeda";
+import { linhaDoRepresentante } from "../linha-do-representante";
 import { dataBR, ehContrato, rotuloDaForma, type DocumentoPdfInput, type ItemDoPdf } from "./blocos";
 
 // --- fontes ---
@@ -628,7 +629,11 @@ function Capa({ d }: { d: DocumentoPdfInput }): React.ReactElement {
             lado="direita"
             rotulo={contrato ? "CONTRATANTE" : "DESTINATÁRIO"}
             nome={contratante?.nome || d.destinatario.nome}
-            linhas={contratante ? [comRotulo(contratante.documento), contratante.telefone.trim(), contratante.email.trim()] : []}
+            linhas={
+              contratante
+                ? [comRotulo(contratante.documento), contratante.telefone.trim(), contratante.email.trim(), linhaDoRepresentante(contratante)]
+                : []
+            }
           />
       </View>
 

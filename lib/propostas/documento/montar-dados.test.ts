@@ -110,6 +110,9 @@ describe("montarDadosDoDocumento — campos do contrato (spec de 16/12)", () => 
     ) as Record<string, Record<string, unknown>>;
     expect(dados.contratante!.documento).toBe("60.363.026/0001-26");
     expect(dados.contratado!.nome).toBe("Agência");
+    // Representante é só do contratante.
+    expect(Object.keys(dados.contratado!)).not.toContain("representante_nome");
+    expect(Object.keys(dados.contratante!)).toContain("representante_nome");
     expect(dados.contrato!.inicio).toBe("02/01/2026");
     expect(dados.contrato!.termino).toBe("28/06/2026");
   });

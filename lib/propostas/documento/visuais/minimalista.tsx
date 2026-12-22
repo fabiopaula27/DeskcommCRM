@@ -17,6 +17,7 @@ import {
 import React from "react";
 
 import { formatarMoeda } from "../../moeda";
+import { linhaDoRepresentante } from "../linha-do-representante";
 import {
   corDeDestaque,
   dataBR,
@@ -274,6 +275,9 @@ export function VisualMinimalista(d: DocumentoPdfInput): React.ReactElement<Docu
             </View>
           ))}
         </View>
+        {contrato && linhaDoRepresentante(c?.contratante) ? (
+          <Text style={s.metaValor}>{linhaDoRepresentante(c?.contratante)}</Text>
+        ) : null}
 
         {/* Serviços e pagamento vêm primeiro; as seções preenchidas depois (modelo do contrato nº 18). */}
         {d.itens.length > 0 ? <TituloDeSecao n={++n} texto="SERVIÇOS" cor={cor} /> : null}

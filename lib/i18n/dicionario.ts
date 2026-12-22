@@ -20117,6 +20117,12 @@ export const DICIONARIO: Traducoes = {
   "Excluir o campo? Os valores já preenchidos continuam guardados.": { es: "¿Eliminar el campo? Los valores ya completados siguen guardados." },
   "Os campos extras do negócio e do contato, funil por funil.": { es: "Los campos extra del negocio y del contacto, embudo por embudo." },
   "O funil aceita no máximo 50 campos do negócio. Os campos do contato não entram nesta conta.": { es: "El embudo acepta como máximo 50 campos del negocio. Los campos del contacto no entran en esta cuenta." },
+  "Representante — Nome": { es: "Representante — Nombre" },
+  "Representante — CPF": { es: "Representante — CPF" },
+  "Puxar dados do contato": { es: "Traer datos del contacto" },
+  "Dados do contato preenchidos nos campos vazios": { es: "Datos del contacto completados en los campos vacíos" },
+  "Esta proposta não tem contato vinculado": { es: "Esta propuesta no tiene contacto vinculado" },
+  "Não foi possível puxar os dados do contato": { es: "No fue posible traer los datos del contacto" },
 };
 
 /**

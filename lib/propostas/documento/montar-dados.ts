@@ -30,13 +30,18 @@ function diasEntre(inicio: string, fim: string): number {
  * envio recusava toda proposta com modelo (spec de 26/09, §1.5).
  */
 /** Campo vazio vira `null`, para a troca de variáveis tratá-lo como pendência. */
+const v = (x: string | undefined) => (x && x.trim().length > 0 ? x.trim() : null);
+
 function parteComoVariaveis(p: Parte | undefined): Record<string, string | null> {
-  const v = (x: string | undefined) => (x && x.trim().length > 0 ? x.trim() : null);
   return {
     nome: v(p?.nome), documento: v(p?.documento), endereco: v(p?.endereco), cidade_uf: v(p?.cidade_uf),
     cep: v(p?.cep), telefone: v(p?.telefone), email: v(p?.email),
-    representante_nome: v(p?.representante_nome), representante_cpf: v(p?.representante_cpf),
   };
+}
+
+/** Só o contratante tem representante (`{{contratante.representante_*}}`). */
+function contratanteComoVariaveis(p: Parte | undefined): Record<string, string | null> {
+  return { ...parteComoVariaveis(p), representante_nome: v(p?.representante_nome), representante_cpf: v(p?.representante_cpf) };
 }
 
 function dataBR(iso: string | null | undefined): string | null {
@@ -94,7 +99,7 @@ export function montarDadosDoDocumento(
       validity_days: proposta.valid_until ? diasEntre(proposta.created_at, proposta.valid_until) : null,
     },
     approval: { date: LINHA_EM_BRANCO },
-    contratante: parteComoVariaveis(contrato?.contratante),
+    contratante: contratanteComoVariaveis(contrato?.contratante),
     contratado: parteComoVariaveis(contrato?.contratado),
     contrato: { inicio: dataBR(contrato?.inicio), termino: dataBR(contrato?.termino) },
   };

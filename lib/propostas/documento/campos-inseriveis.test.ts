@@ -23,3 +23,13 @@ describe("gruposDeCampos", () => {
     expect(gruposDeCampos(true).map((g) => g.grupo)).toEqual(["Contratante", "Contratado", "Contrato", "Proposta"]);
   });
 });
+
+describe("representante", () => {
+  const caminhos = (grupo: string) => gruposDeCampos(true).find((g) => g.grupo === grupo)!.campos.map((c) => c.caminho);
+  it("é só do contratante", () => {
+    expect(caminhos("Contratante")).toContain("contratante.representante_nome");
+    expect(caminhos("Contratante")).toContain("contratante.representante_cpf");
+    expect(caminhos("Contratado")).not.toContain("contratado.representante_nome");
+    expect(caminhos("Contratado")).toHaveLength(7);
+  });
+});

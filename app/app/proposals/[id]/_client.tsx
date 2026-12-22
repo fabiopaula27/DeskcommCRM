@@ -578,6 +578,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
       {proposta.tipo_documento === "contrato" && (
         <DadosDoContratoForm
+          propostaId={id}
           contrato={proposta.contrato ?? CONTRATO_VAZIO}
           desabilitado={!editavel}
           onChange={(c) => setProposta((p) => p && { ...p, contrato: c })}
