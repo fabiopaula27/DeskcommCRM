@@ -16,7 +16,12 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { evaluationSettingsSchema } from "@/lib/avaliacao-atendimento/config";
+import {
+  evaluationSettingsParcialSchema,
+  evaluationSettingsSchema,
+  fundirConfigDeAvaliacao,
+  normalizarConfigDeAvaliacao,
+} from "@/lib/avaliacao-atendimento/config";
 import { CHAVES_DE_PERMISSAO, PERMISSOES_PADRAO, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
 import { TIPOS_DE_MIDIA, mediaSettingsSchema, normalizarMediaSettings, type MediaSettings } from "@/lib/agente-do-sistema/media-settings";
@@ -50,7 +55,7 @@ const patchSchema = z
     model: shape.model,
     media_settings: mediaSettingsSchema.optional(),
     kind: z.enum(["padrao", "atendimento"]).optional(),
-    evaluation_settings: evaluationSettingsSchema.optional(),
+    evaluation_settings: evaluationSettingsParcialSchema.optional(),
   })
   .strict();
 
@@ -119,7 +124,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const update: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
-    if (k !== "permissions" && k !== "media_settings" && v !== undefined) update[k] = v;
+    if (k !== "permissions" && k !== "media_settings" && k !== "evaluation_settings" && v !== undefined) update[k] = v;
   }
   if (input.media_settings) {
     // Fusão por tipo com o gravado: tipo ausente fica como está, e `exemplo_path`
@@ -140,6 +145,28 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       if (novo) fundido[tipo] = { ...novo, exemplo_path: gravado[tipo]?.exemplo_path ?? null };
     }
     update.media_settings = fundido;
+  }
+  if (input.evaluation_settings) {
+    // Fusão sobre o gravado: mandar só `nota_minima_alerta` não pode zerar pesos
+    // nem horas já personalizados. A soma 100 vale para o resultado fundido.
+    const { data: atual, error: loadErr } = await admin
+      .from("system_agents")
+      .select("evaluation_settings")
+      .eq("id", id)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (faltaMigration9133(loadErr)) return fail("state_conflict", MENSAGEM_FALTA_9135, 409, { requestId });
+    if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
+    if (!atual) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
+    const gravado = normalizarConfigDeAvaliacao((atual as { evaluation_settings?: unknown }).evaluation_settings);
+    const fundido = evaluationSettingsSchema.safeParse(fundirConfigDeAvaliacao(gravado, input.evaluation_settings));
+    if (!fundido.success) {
+      return fail("validation_failed", "Campos inválidos.", 400, {
+        requestId,
+        details: { fieldErrors: { evaluation_settings: fundido.error.issues.map((i) => i.message) } },
+      });
+    }
+    update.evaluation_settings = fundido.data;
   }
   if (input.permissions) {
     const { data: atual, error: loadErr } = await admin

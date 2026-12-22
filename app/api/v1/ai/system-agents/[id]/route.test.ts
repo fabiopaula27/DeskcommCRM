@@ -316,3 +316,68 @@ describe("/api/v1/ai/system-agents/:id — agente de atendimento (9135)", () => 
     expect(tentativas[1]).not.toContain("kind");
   });
 });
+
+describe("PATCH evaluation_settings mescla sobre o gravado", () => {
+  const GRAVADO = {
+    perfis: ["atendimento"],
+    pesos: { atendimento: { comunicacao: 25, agilidade: 0 } },
+    avaliar_apos_horas: 6,
+    alerta_central: false,
+    nota_minima_alerta: 50,
+  };
+
+  function adminComGravado() {
+    return makeAdmin((op: Op) => {
+      if (op.op === "update") return { data: { ...LINHA, ...(op.payload as object) } };
+      return { data: { ...LINHA, evaluation_settings: GRAVADO } };
+    });
+  }
+
+  it("só nota_minima_alerta mantém pesos, horas, alerta e perfis gravados", async () => {
+    mockPapel("admin");
+    const a = adminComGravado();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ evaluation_settings: { nota_minima_alerta: 70 } }) }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const up = a.ops.find((o) => o.op === "update")?.payload as {
+      evaluation_settings: {
+        perfis: string[];
+        pesos: { atendimento: Record<string, number> };
+        avaliar_apos_horas: number;
+        alerta_central: boolean;
+        nota_minima_alerta: number;
+      };
+    };
+    const es = up.evaluation_settings;
+    expect(es.nota_minima_alerta).toBe(70);
+    expect(es.avaliar_apos_horas).toBe(6);
+    expect(es.alerta_central).toBe(false);
+    expect(es.perfis).toEqual(["atendimento"]);
+    expect(es.pesos.atendimento).toMatchObject({ comunicacao: 25, agilidade: 0 });
+  });
+
+  it("pesos parciais fundem por critério e a soma 100 vale para o fundido", async () => {
+    mockPapel("admin");
+    const a = adminComGravado();
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    // gravado soma 100 (25 no lugar de 15, 0 no lugar de 10); mudar só um critério quebra a soma → 400
+    const ruim = await PATCH(
+      new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ evaluation_settings: { pesos: { atendimento: { empatia: 20 } } } }) }),
+      ctx,
+    );
+    expect(ruim.status).toBe(400);
+    const bom = await PATCH(
+      new NextRequest(URL_, {
+        method: "PATCH",
+        body: JSON.stringify({ evaluation_settings: { pesos: { atendimento: { empatia: 10, proatividade: 15 } } } }),
+      }),
+      ctx,
+    );
+    expect(bom.status).toBe(200);
+  });
+});

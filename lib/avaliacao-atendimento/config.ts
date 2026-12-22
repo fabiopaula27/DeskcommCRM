@@ -117,3 +117,40 @@ export function normalizarConfigDeAvaliacao(raw: unknown): ConfigDeAvaliacao {
   const r = evaluationSettingsSchema.safeParse(raw ?? {});
   return r.success ? r.data : evaluationSettingsSchema.parse({});
 }
+
+/**
+ * Entrada PARCIAL (PATCH): só o que o operador mandou, sem defaults — senão não
+ * dá para distinguir "não mandou" de "mandou o padrão". A validade (chaves,
+ * limites, soma 100) é checada DEPOIS da fusão, por `evaluationSettingsSchema`.
+ */
+export const evaluationSettingsParcialSchema = z
+  .object({
+    perfis: z.array(z.enum(PERFIS)),
+    pesos: z
+      .object({
+        atendimento: z.record(z.string(), z.number()),
+        comercial: z.record(z.string(), z.number()),
+      })
+      .partial()
+      .strict(),
+    avaliar_apos_horas: z.number(),
+    alerta_central: z.boolean(),
+    nota_minima_alerta: z.number(),
+  })
+  .partial()
+  .strict();
+
+export type ConfigDeAvaliacaoParcial = z.infer<typeof evaluationSettingsParcialSchema>;
+
+/** Funde o parcial sobre o gravado (pesos por perfil, chave a chave) — devolve o objeto cru, ainda a validar. */
+export function fundirConfigDeAvaliacao(gravado: ConfigDeAvaliacao, parcial: ConfigDeAvaliacaoParcial): unknown {
+  const { pesos, ...resto } = parcial;
+  return {
+    ...gravado,
+    ...resto,
+    pesos: {
+      atendimento: { ...gravado.pesos.atendimento, ...(pesos?.atendimento ?? {}) },
+      comercial: { ...gravado.pesos.comercial, ...(pesos?.comercial ?? {}) },
+    },
+  };
+}
