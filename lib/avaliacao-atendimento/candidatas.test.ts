@@ -176,6 +176,12 @@ describe("selecionarCandidatas", () => {
     expect(Math.max(...tamanhos)).toBeLessThanOrEqual(100);
   });
 
+  it("agente de organização parada não gera candidatas", async () => {
+    const tabelas = { system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], job_queue: [], system_agent_runs: [] };
+    expect(await selecionarCandidatas(fakeAdmin({ ...tabelas, organizations: [{ id: "o1", status: "suspended" }] }), AGORA)).toEqual([]);
+    expect(await selecionarCandidatas(fakeAdmin({ ...tabelas, organizations: [{ id: "o2", status: "suspended" }] }), AGORA)).toHaveLength(1);
+  });
+
   it("limita a LIMITE_POR_RODADA no total", async () => {
     const ids = Array.from({ length: LIMITE_POR_RODADA + 10 }, (_, i) => `c${i}`);
     const admin = fakeAdmin({

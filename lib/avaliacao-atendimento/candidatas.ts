@@ -7,6 +7,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
+
 import { normalizarConfigDeAvaliacao } from "./config";
 
 export const LIMITE_POR_RODADA = 50;
@@ -42,6 +44,8 @@ function ler<T>(r: { data: unknown; error: { message?: string } | null }, onde: 
 }
 
 export async function selecionarCandidatas(admin: SupabaseClient, agora: Date): Promise<Candidata[]> {
+  // Organização suspensa/redigida/arquivada não gasta IA: nunca entra na varredura.
+  const paradas = new Set(await idsDeOrgsParadas(admin));
   const agentes = ler<Linha>(
     await admin
       .from("system_agents")
@@ -49,7 +53,9 @@ export async function selecionarCandidatas(admin: SupabaseClient, agora: Date): 
       .eq("kind", "atendimento")
       .eq("enabled", true),
     "system_agents",
-  ).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  )
+    .filter((a) => !paradas.has(a.organization_id as string))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   if (agentes.length === 0) return [];
 
   // Cada agente junta até o teto da rodada; a divisão justa vem depois.
