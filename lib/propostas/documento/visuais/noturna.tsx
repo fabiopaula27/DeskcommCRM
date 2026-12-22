@@ -117,7 +117,7 @@ const s = StyleSheet.create({
     paddingTop: 29,
   },
   capaTopo: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-  logoCapa: { height: 28, maxWidth: 130, objectFit: "contain", marginTop: 8 },
+  logoCapa: { height: 44, maxWidth: 200, objectFit: "contain", marginTop: 8 },
   marcaTextoCapa: { ...TITULO_BASE, fontSize: 15, color: "#FFFFFF", marginTop: 12 },
   contatos: { alignItems: "flex-end" },
   telefone: { fontWeight: 600, fontSize: 9.3, color: "#FFFFFF", lineHeight: 1.55 },
@@ -151,7 +151,7 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  logoFaixa: { height: 16, maxWidth: 90, objectFit: "contain" },
+  logoFaixa: { height: 24, maxWidth: 135, objectFit: "contain" },
   marcaTextoFaixa: { ...TITULO_BASE, fontSize: 11, color: "#FFFFFF" },
   faixaDireita: { alignItems: "flex-end" },
   faixaSobretitulo: { fontWeight: 500, fontSize: 8.4, letterSpacing: 1.5, color: SOBRETITULO_BAIXO },
@@ -278,6 +278,7 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
   },
   rodapeTexto: { fontSize: 8.5, color: RODAPE },
+  rodapeEsquerda: { fontSize: 8.5, color: RODAPE, maxWidth: "58%", maxLines: 1, textOverflow: "ellipsis" },
 });
 
 // --- regras puras (testadas) ---
@@ -370,14 +371,22 @@ function Faixa({ d, rotulo }: { d: DocumentoPdfInput; rotulo: (pagina: number, t
   );
 }
 
+/** Nome fantasia do contratado; sem ele, o nome da marca quando difere da razão social. */
+function nomeFantasia(fantasia: string | undefined, razao: string, marca: string | null | undefined): string {
+  const f = (fantasia ?? "").trim();
+  if (f) return f;
+  return marca && marca !== razao ? marca : "";
+}
+
 function Rodape({ d }: { d: DocumentoPdfInput }): React.ReactElement {
   const doc = d.contrato?.contratado.documento.trim();
-  const esquerda = [d.marca.app_name ?? d.contrato?.contratado.nome ?? "", doc ? comRotulo(doc) : ""]
+  const fantasia = d.contrato?.contratado.nome_fantasia?.trim();
+  const esquerda = [fantasia || d.marca.app_name || d.contrato?.contratado.nome || "", doc ? comRotulo(doc) : ""]
     .filter(Boolean)
     .join(" · ");
   return (
     <View style={s.rodape} fixed>
-      <Text style={s.rodapeTexto}>{esquerda}</Text>
+      <Text style={s.rodapeEsquerda}>{esquerda}</Text>
       <Text
         style={s.rodapeTexto}
         render={({ pageNumber, totalPages }) => `${nomeDoDocumento(d)} · Página ${pageNumber} de ${totalPages}`}
@@ -432,8 +441,12 @@ function Quadro({ pares }: { pares: Array<[string, string, string, string]> }): 
             <Text style={s.quadroValor}>{ou(v1)}</Text>
           </View>
           <View style={s.quadroCelula}>
-            <Text style={s.quadroRotulo}>{r2}</Text>
-            <Text style={s.quadroValor}>{ou(v2)}</Text>
+            {r2 ? (
+              <>
+                <Text style={s.quadroRotulo}>{r2}</Text>
+                <Text style={s.quadroValor}>{ou(v2)}</Text>
+              </>
+            ) : null}
           </View>
         </View>
       ))}
@@ -569,6 +582,7 @@ function Capa({ d }: { d: DocumentoPdfInput }): React.ReactElement {
   const contrato = ehContrato(d) ? (d.contrato ?? null) : null;
   const contratado: Parte | null = contrato?.contratado ?? null;
   const contratante: Parte | null = contrato?.contratante ?? null;
+  const representante = (contratante?.representante_nome ?? "").trim();
   const enderecoDoContratado = contratado
     ? [contratado.endereco.trim(), contratado.cidade_uf.trim()].filter(Boolean).join(" · ")
     : "";
@@ -621,18 +635,20 @@ function Capa({ d }: { d: DocumentoPdfInput }): React.ReactElement {
             rotulo={contrato ? "CONTRATADA" : "EMITENTE"}
             nome={contratado?.nome || d.marca.app_name || ""}
             linhas={[
-              contratado && d.marca.app_name && d.marca.app_name !== contratado.nome ? d.marca.app_name : "",
+              contratado ? nomeFantasia(contratado.nome_fantasia, contratado.nome, d.marca.app_name) : "",
               contratado ? comRotulo(contratado.documento) : "",
             ]}
           />
           <CartaoDaParte
             lado="direita"
-            rotulo={contrato ? "CONTRATANTE" : "DESTINATÁRIO"}
-            nome={contratante?.nome || d.destinatario.nome}
+            rotulo={representante ? "REPRESENTANTE" : contrato ? "CONTRATANTE" : "DESTINATÁRIO"}
+            nome={representante || contratante?.nome || d.destinatario.nome}
             linhas={
-              contratante
-                ? [comRotulo(contratante.documento), contratante.telefone.trim(), contratante.email.trim(), linhaDoRepresentante(contratante)]
-                : []
+              representante && contratante
+                ? [contratante.representante_cpf.trim() ? `CPF ${contratante.representante_cpf.trim()}` : "", contratante.telefone.trim()]
+                : contratante
+                  ? [comRotulo(contratante.documento), contratante.telefone.trim(), contratante.email.trim(), linhaDoRepresentante(contratante)]
+                  : []
             }
           />
       </View>
@@ -643,9 +659,9 @@ function Capa({ d }: { d: DocumentoPdfInput }): React.ReactElement {
           <Quadro
             pares={[
               ["CLIENTE", contratante.nome, "CPF / CNPJ", contratante.documento],
-              ["EMPRESA", "", "TELEFONE", contratante.telefone],
+              ["TELEFONE", contratante.telefone, "E-MAIL", contratante.email],
               ["ENDEREÇO", contratante.endereco, "CEP", contratante.cep],
-              ["CIDADE / ESTADO", contratante.cidade_uf, "E-MAIL", contratante.email],
+              ["CIDADE / ESTADO", contratante.cidade_uf, "", ""],
             ]}
           />
         </>
@@ -722,7 +738,7 @@ export function VisualNoturna(d: DocumentoPdfInput): React.ReactElement<Document
                     rotulo="CONTRATADA"
                     nome={contrato.contratado.nome}
                     linhas={[
-                      d.marca.app_name && d.marca.app_name !== contrato.contratado.nome ? d.marca.app_name : "",
+                      nomeFantasia(contrato.contratado.nome_fantasia, contrato.contratado.nome, d.marca.app_name),
                       comRotulo(contrato.contratado.documento),
                     ]}
                   />

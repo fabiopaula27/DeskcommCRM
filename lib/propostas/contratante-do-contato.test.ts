@@ -30,6 +30,7 @@ describe("contratanteDoContato", () => {
       email: "f@acme.com",
       representante_nome: "Fabio",
       representante_cpf: "123.456.789-00",
+      nome_fantasia: "",
     });
   });
   it("sem razão social, o nome é o do contato", () => {

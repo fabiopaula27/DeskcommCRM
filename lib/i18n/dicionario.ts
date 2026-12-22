@@ -20119,6 +20119,7 @@ export const DICIONARIO: Traducoes = {
   "O funil aceita no máximo 50 campos do negócio. Os campos do contato não entram nesta conta.": { es: "El embudo acepta como máximo 50 campos del negocio. Los campos del contacto no entran en esta cuenta." },
   "Representante — Nome": { es: "Representante — Nombre" },
   "Representante — CPF": { es: "Representante — CPF" },
+  "Contratado — Nome fantasia": { es: "Contratado — Nombre comercial" },
   "Puxar dados do contato": { es: "Traer datos del contacto" },
   "Dados do contato preenchidos nos campos vazios": { es: "Datos del contacto completados en los campos vacíos" },
   "Esta proposta não tem contato vinculado": { es: "Esta propuesta no tiene contacto vinculado" },

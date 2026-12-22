@@ -22,6 +22,7 @@ const parte = (nome: string, documento: string) => ({
   email: "cliente@exemplo.com",
   representante_nome: "",
   representante_cpf: "",
+  nome_fantasia: "",
 });
 
 const CONTRATO: DadosDoContrato = {
@@ -116,4 +117,29 @@ describe("linhasDaClausula", () => {
       { tipo: "paragrafo", texto: "Último." },
     ]);
   });
+});
+
+describe("visual Noturna — representante e nome fantasia", () => {
+  const COM: DocumentoPdfInput = {
+    ...BASE,
+    contrato: {
+      ...CONTRATO,
+      contratante: { ...CONTRATO.contratante, representante_nome: "Ricardo Vogliatec", representante_cpf: "123.456.789-00" },
+      contratado: { ...CONTRATO.contratado, nome_fantasia: "Agência Gestor da Web" },
+    },
+  };
+
+  it("cartão Representante com nome, CPF e telefone; Contratada com nome fantasia; sem linha Empresa", async () => {
+    const texto = semEspacos(await extractPdfText(await renderDocumentoPdf(COM)));
+    for (const t of ["REPRESENTANTE", "Ricardo Vogliatec", "CPF 123.456.789-00", "(16) 99633-9666", "Agência Gestor da Web", "CNPJ 16.907.328/0001-26"]) {
+      expect(texto).toContain(semEspacos(t));
+    }
+    expect(texto).not.toContain("EMPRESA");
+    expect(texto).not.toContain(semEspacos("Representante: Ricardo"));
+  }, 30_000);
+
+  it("rodapé usa o nome fantasia", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...COM, marca: { ...COM.marca, app_name: null } }));
+    expect(semEspacos(texto)).toContain(semEspacos("Agência Gestor da Web · CNPJ 16.907.328/0001-26"));
+  }, 30_000);
 });

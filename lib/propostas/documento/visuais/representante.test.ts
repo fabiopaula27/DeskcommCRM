@@ -39,12 +39,15 @@ function entrada(visual: VisualSlug, rep: { nome: string; cpf: string }): Docume
 describe.each<VisualSlug>(["padrao", "executivo", "minimalista", "noturna"])("visual %s", (visual) => {
   it("mostra o representante do contratante", async () => {
     const texto = semEspacos(await extractPdfText(await renderDocumentoPdf(entrada(visual, { nome: "Fabio", cpf: "123.456.789-00" }))));
-    expect(texto).toContain(semEspacos("Representante: Fabio, CPF 123.456.789-00"));
+    // A Noturna mostra o representante num cartão próprio ("REPRESENTANTE"); as outras, numa linha.
+    const esperado = visual === "noturna" ? "REPRESENTANTEFabioCPF123.456.789-00" : "Representante: Fabio, CPF 123.456.789-00";
+    expect(texto).toContain(semEspacos(esperado));
     expect(texto).not.toContain(semEspacos("Zé Contratado"));
   }, 30_000);
 
   it("sem representante, nenhuma linha", async () => {
     const texto = semEspacos(await extractPdfText(await renderDocumentoPdf(entrada(visual, { nome: "", cpf: "" }))));
     expect(texto).not.toContain("Representante:");
+    expect(texto).not.toContain("REPRESENTANTE");
   }, 30_000);
 });

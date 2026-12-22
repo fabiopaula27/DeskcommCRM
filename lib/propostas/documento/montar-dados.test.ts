@@ -102,6 +102,7 @@ describe("montarDadosDoDocumento — aprovação (D2 da spec de 26/09)", () => {
 describe("montarDadosDoDocumento — campos do contrato (spec de 16/12)", () => {
   const parte = (nome: string, documento: string) => ({
     nome, documento, endereco: "Rua A, 1", cidade_uf: "Brodowski/SP", cep: "14340-000", telefone: "16 9999-0000", email: "a@b.com", representante_nome: "", representante_cpf: "",
+  nome_fantasia: "",
   });
   it("contratante, contratado e datas viram variáveis", () => {
     const dados = montarDadosDoDocumento(

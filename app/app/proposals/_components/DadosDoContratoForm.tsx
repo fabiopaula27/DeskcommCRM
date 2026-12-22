@@ -34,6 +34,10 @@ const CAMPOS_DO_REPRESENTANTE: ReadonlyArray<{ chave: keyof Parte; rotulo: strin
   { chave: "representante_cpf", rotulo: "Representante — CPF", max: 20 },
 ];
 
+const CAMPOS_DO_CONTRATADO: ReadonlyArray<{ chave: keyof Parte; rotulo: string; max: number }> = [
+  { chave: "nome_fantasia", rotulo: "Contratado — Nome fantasia", max: 200 },
+];
+
 /** As duas partes e a vigência do contrato. Grava junto com o "Salvar" do editor. */
 export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, propostaId }: DadosDoContratoFormProps) {
   const t = useT();
@@ -98,8 +102,7 @@ export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, 
               </div>
             );
           })}
-          {lado === "contratante"
-            ? CAMPOS_DO_REPRESENTANTE.map((c) => {
+          {(lado === "contratante" ? CAMPOS_DO_REPRESENTANTE : CAMPOS_DO_CONTRATADO).map((c) => {
                 const id = `contrato-${lado}-${c.chave}`;
                 return (
                   <div key={c.chave} className="space-y-1">
@@ -113,8 +116,7 @@ export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, 
                     />
                   </div>
                 );
-              })
-            : null}
+              })}
         </div>
       </fieldset>
     );
