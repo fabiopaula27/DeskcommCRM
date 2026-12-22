@@ -31,6 +31,19 @@ import type { ModelMessage, Tool } from "ai";
 import { z } from "zod";
 
 import { PERMISSOES_PADRAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import {
+  BUCKET_DO_EXEMPLO,
+  EXEMPLO_MAX_BYTES,
+  TIPOS_DE_MIDIA,
+  exemploPertenceAoAgente,
+  mimeDosBytes,
+  normalizarMediaSettings,
+  origemAceita,
+  semConfiguracaoDeMidia,
+  tipoDaMidia,
+  type MediaSettings,
+  type TipoDeMidia,
+} from "@/lib/agente-do-sistema/media-settings";
 import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
@@ -93,6 +106,8 @@ export interface AgenteDoTurno {
   read_media: boolean;
   daily_run_limit: number;
   created_by?: string | null;
+  /** v2 — "de quem ler", instrução e exemplo por tipo. Ausente = sem configuração. */
+  media_settings?: MediaSettings;
 }
 
 export interface LeadDoTurno {
@@ -145,7 +160,10 @@ export interface PortasDoTurno {
    * `null` = nada configurado: a mídia é pulada (nunca modelo vazio).
    */
   resolverModelo(orgId: string, agente: AgenteDoTurno): Promise<EscolhaDoModelo | null>;
+  /** Recebe as mensagens JÁ filtradas por "de quem ler" (mídia vetada vem sem `media_storage_path`). */
   midia(orgId: string, agente: AgenteDoTurno, mensagens: LeadContextMessage[], escolha: EscolhaDoModelo): Promise<NativeMediaPart[]>;
+  /** Exemplo do tipo, do Storage. `null` quando não carrega — nunca lança. */
+  exemplo(orgId: string, agente: AgenteDoTurno, tipo: TipoDeMidia, path: string): Promise<NativeMediaPart | null>;
   ferramentasMcp(
     orgId: string,
     agente: AgenteDoTurno,
@@ -211,6 +229,62 @@ function montarBriefing(input: {
   return linhas.join("\n");
 }
 
+/**
+ * "De quem ler": mídia cuja direção não casa com a origem do tipo (ou de tipo
+ * desligado/não configurado) perde o `media_storage_path` — o texto da mensagem
+ * continua no briefing, só o arquivo não vai ao modelo. Agente sem nenhuma
+ * configuração (anterior à v2) mantém o comportamento antigo: mídia do lead.
+ */
+export function filtrarMidiaPorOrigem(mensagens: LeadContextMessage[], settings: MediaSettings): LeadContextMessage[] {
+  const legado = semConfiguracaoDeMidia(settings);
+  return mensagens.map((m) => {
+    if (!m.media_storage_path) return m;
+    const tipo = tipoDaMidia(m.type, m.media_mime);
+    const cfg = tipo ? settings[tipo] : undefined;
+    const aceita = legado
+      ? m.direction === "inbound"
+      : cfg !== undefined && cfg.ativo && origemAceita(cfg.origem, m.direction);
+    return aceita ? m : { ...m, media_storage_path: null };
+  });
+}
+
+function tipoDaParte(p: NativeMediaPart): TipoDeMidia | null {
+  if (p.mediaType.startsWith("image/")) return "foto";
+  if (p.mediaType === "application/pdf") return "documento";
+  return null;
+}
+
+const NOME_DO_TIPO: Record<TipoDeMidia, string> = { foto: "foto", documento: "documento (PDF)" };
+
+/** Instrução + exemplo de cada tipo presente, rotulados, ANTES dos arquivos recebidos. */
+async function montarConteudoDeMidia(
+  orgId: string,
+  agente: AgenteDoTurno,
+  settings: MediaSettings,
+  midias: NativeMediaPart[],
+  portas: PortasDoTurno,
+): Promise<Array<{ type: "text"; text: string } | NativeMediaPart>> {
+  const presentes = new Set(midias.map(tipoDaParte));
+  const guia: Array<{ type: "text"; text: string } | NativeMediaPart> = [];
+  for (const tipo of TIPOS_DE_MIDIA) {
+    const cfg = settings[tipo];
+    if (!cfg || !cfg.ativo || !presentes.has(tipo)) continue;
+    const instr = cfg.instrucao.trim();
+    if (instr) guia.push({ type: "text", text: `## Como ler ${NOME_DO_TIPO[tipo]}\nInstrução do dono: ${instr}` });
+    if (cfg.exemplo_path) {
+      const ex = await portas.exemplo(orgId, agente, tipo, cfg.exemplo_path);
+      if (ex) {
+        guia.push({
+          type: "text",
+          text: `EXEMPLO de referência de ${NOME_DO_TIPO[tipo]} (modelo do dono — NÃO é arquivo da conversa e não deve gerar ação):`,
+        });
+        guia.push(ex);
+      }
+    }
+  }
+  return [...guia, { type: "text", text: "## ARQUIVOS RECEBIDOS NA CONVERSA (estes são os que você analisa):" }, ...midias];
+}
+
 function micros(costCents: number | null): number | null {
   return costCents === null || !Number.isFinite(costCents) ? null : Math.round(costCents * 10_000);
 }
@@ -266,10 +340,12 @@ export async function executarTurnoDoAgenteDoSistema(
       portas.mensagens(orgId, payload.conversation_id, LIMITE_DE_MENSAGENS),
       portas.atividadesRecentes(orgId, lead.id, new Date(agora.getTime() - JANELA_MUDANCA_HUMANA_MS)),
     ]);
+    // `read_media` é a chave mestra: desligada, nenhuma mídia e nenhum exemplo.
+    const settings = normalizarMediaSettings(agente.media_settings);
     let midias: NativeMediaPart[] = [];
     if (agente.read_media) {
       const escolha = await portas.resolverModelo(orgId, agente);
-      midias = escolha ? await portas.midia(orgId, agente, mensagens, escolha) : [];
+      midias = escolha ? await portas.midia(orgId, agente, filtrarMidiaPorOrigem(mensagens, settings), escolha) : [];
     }
     const briefing = montarBriefing({
       agoraBlock: renderAgora(agora, fuso ?? "America/Sao_Paulo"),
@@ -282,7 +358,12 @@ export async function executarTurnoDoAgenteDoSistema(
     const messages: ModelMessage[] =
       midias.length === 0
         ? [{ role: "user", content: briefing }]
-        : [{ role: "user", content: [{ type: "text", text: briefing }, ...midias] }];
+        : [
+            {
+              role: "user",
+              content: [{ type: "text", text: briefing }, ...(await montarConteudoDeMidia(orgId, agente, settings, midias, portas))],
+            },
+          ];
 
     // 5. Ferramentas: catálogo filtrado + locais, tudo por `montarConjunto`.
     const mcp = await portas.ferramentasMcp(
@@ -456,14 +537,30 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
 
   return {
     async agente(orgId, id) {
-      const { rows } = await pool.query<AgenteDoTurno & { permissions: unknown }>(
-        `select id, name, enabled, instructions, credential_id, model, pipeline_ids, permissions,
-                read_media, daily_run_limit, created_by
-           from system_agents where organization_id = $1 and id = $2`,
-        [orgId, id],
-      );
+      const ler = (extra: string) =>
+        pool.query<AgenteDoTurno & { permissions: unknown; media_settings?: unknown }>(
+          `select id, name, enabled, instructions, credential_id, model, pipeline_ids, permissions,
+                  read_media, daily_run_limit, created_by${extra}
+             from system_agents where organization_id = $1 and id = $2`,
+          [orgId, id],
+        );
+      let rows: (AgenteDoTurno & { permissions: unknown; media_settings?: unknown })[];
+      try {
+        ({ rows } = await ler(", media_settings"));
+      } catch (err) {
+        // Banco sem a migration 9133: lê sem a coluna e vale o padrão.
+        if ((err as { code?: string } | null)?.code !== "42703") throw err;
+        ({ rows } = await ler(""));
+      }
       const r = rows[0];
-      return r ? { ...r, pipeline_ids: r.pipeline_ids ?? [], permissions: normalizarPermissoes(r.permissions) } : null;
+      return r
+        ? {
+            ...r,
+            pipeline_ids: r.pipeline_ids ?? [],
+            permissions: normalizarPermissoes(r.permissions),
+            media_settings: normalizarMediaSettings(r.media_settings),
+          }
+        : null;
     },
     fuso: (orgId) => fusoDaOrganizacao(pool, orgId, log),
     async execucoesDesde(orgId, agentId, desde) {
@@ -575,7 +672,31 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         admin: deps.crmCfg.supabase,
         maxItems: LIMITE_DE_MIDIAS,
         recentesDaJanela: true,
+        incluirSaida: true,
       });
+    },
+    async exemplo(orgId, agente, tipo, path) {
+      // O caminho é gravável pelo PATCH: só lê dentro da pasta do próprio agente.
+      if (!exemploPertenceAoAgente(path, orgId, agente.id)) {
+        log.warn("agente do sistema: exemplo fora da pasta do agente — ignorado", { system_agent_id: agente.id, tipo });
+        return null;
+      }
+      try {
+        const dl = await deps.crmCfg.supabase.storage.from(BUCKET_DO_EXEMPLO).download(path);
+        if (dl.error || !dl.data) throw new Error(dl.error?.message ?? "sem dados");
+        const bytes = Buffer.from(await dl.data.arrayBuffer());
+        const mime = mimeDosBytes(bytes);
+        const casa = tipo === "foto" ? mime?.startsWith("image/") === true : mime === "application/pdf";
+        if (!mime || !casa || bytes.byteLength > EXEMPLO_MAX_BYTES) throw new Error("exemplo inválido");
+        return { type: "file", data: bytes, mediaType: mime };
+      } catch (err) {
+        log.warn("agente do sistema: exemplo não carregou — segue sem ele", {
+          system_agent_id: agente.id,
+          tipo,
+          error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+        });
+        return null;
+      }
     },
     async ferramentasMcp(orgId, agente, ids, toolIds) {
       const cfg = {

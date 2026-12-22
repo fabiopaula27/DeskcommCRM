@@ -80,3 +80,32 @@ export function mimeDosBytes(b: Uint8Array): string | null {
   if (ate(0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
   return null;
 }
+
+/**
+ * Tipo configurável de uma mensagem com mídia — o MESMO recorte que
+ * `buildNativeMediaParts` sabe anexar: foto = `type='image'` + `image/*`;
+ * documento = `type='document'` + `application/pdf` (outros documentos não
+ * chegam ao modelo como arquivo, então não há o que configurar para eles).
+ */
+export function tipoDaMidia(type: string | null | undefined, mime: string | null | undefined): TipoDeMidia | null {
+  const m = (mime ?? "").split(";")[0]!.trim().toLowerCase();
+  if (type === "image" && m.startsWith("image/")) return "foto";
+  if (type === "document" && m === "application/pdf") return "documento";
+  return null;
+}
+
+/** inbound = lead; outbound (enviada pelo CRM ou eco `fromMe` do celular) = equipe. */
+export function origemAceita(origem: Origem, direction: string): boolean {
+  if (origem === "ambos") return direction === "inbound" || direction === "outbound";
+  return origem === "lead" ? direction === "inbound" : direction === "outbound";
+}
+
+/** Nenhum tipo configurado: agente anterior à v2 — mantém o comportamento antigo (lê toda mídia). */
+export function semConfiguracaoDeMidia(s: MediaSettings): boolean {
+  return TIPOS_DE_MIDIA.every((t) => s[t] === undefined);
+}
+
+/** O agente aceita arquivo da equipe de ALGUM tipo — só então mensagem da equipe o acorda. */
+export function tiposQueAcordamComEquipe(s: MediaSettings): TipoDeMidia[] {
+  return TIPOS_DE_MIDIA.filter((t) => s[t]?.ativo === true && origemAceita(s[t]!.origem, "outbound"));
+}

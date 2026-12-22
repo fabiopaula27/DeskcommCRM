@@ -242,4 +242,11 @@ describe("buildNativeMediaParts — recentesDaJanela (agente do sistema)", () =>
     });
     expect(parts).toHaveLength(4);
   });
+
+  it("foto da equipe (outbound) só entra com incluirSaida", async () => {
+    const daEquipe: LeadContextMessage = { ...imageInbound, direction: "outbound" };
+    const base = { messages: [daEquipe], provider: "openai", model: "gpt-4o", multimodalInput: true, admin: fakeAdmin(Buffer.from([1])), maxItems: 4, recentesDaJanela: true };
+    expect(await buildNativeMediaParts(base)).toHaveLength(0);
+    expect(await buildNativeMediaParts({ ...base, incluirSaida: true })).toHaveLength(1);
+  });
 });

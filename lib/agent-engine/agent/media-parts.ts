@@ -35,6 +35,11 @@ export interface BuildNativeMediaPartsArgs {
    * Ausente = regra dos turnos de conversa (só a última inbound), sem mudança.
    */
   recentesDaJanela?: boolean;
+  /**
+   * Com `recentesDaJanela`: também as mídias de SAÍDA (enviadas pela equipe).
+   * O agente do sistema v2 já filtrou por "de quem ler" antes de chamar.
+   */
+  incluirSaida?: boolean;
 }
 
 export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Promise<NativeMediaPart[]> {
@@ -81,7 +86,10 @@ export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Pr
   // no máximo 1 item — maxItems fica só como teto declarado na assinatura.
   const latestInbound = [...args.messages].reverse().find((m) => m.direction === "inbound");
   const candidates = args.recentesDaJanela
-    ? [...args.messages].reverse().filter((m) => m.direction === "inbound" && m.media_storage_path).slice(0, maxItems)
+    ? [...args.messages]
+        .reverse()
+        .filter((m) => (m.direction === "inbound" || (args.incluirSaida === true && m.direction === "outbound")) && m.media_storage_path)
+        .slice(0, maxItems)
     : latestInbound?.media_storage_path ? [latestInbound].slice(0, maxItems) : [];
   // A retenção (migration 0557, #1534) anula `media_storage_path` E `media_url`
   // ao expirar, então quem expirou nem entra em `candidates` — o download abaixo

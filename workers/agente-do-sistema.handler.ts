@@ -9,8 +9,15 @@
  * Não usa `source_event_id`: o índice único `(organization_id, source_event_id)`
  * faria o segundo agente colidir com o primeiro no mesmo evento.
  *
- * Fica de fora: mensagem que não é inbound (fromMe/eco), conversa de grupo, e
- * contato sem lead ativo num pipeline do agente. A configuração é relida no
+ * Mensagem ENVIADA pela equipe (v2): o trigger `trg_messages_emit_event` é
+ * AFTER INSERT e emite UM evento por linha conforme o status na inserção —
+ * `message.sending` (envio pelo CRM), `message.outbound` (enfileirada) ou
+ * `message.sent` (eco `fromMe` do celular, que já entra enviado). Assinamos os
+ * três; `message.failed` fica de fora. A saída só acorda o agente que tem
+ * `read_media` ligado E um tipo ativo com origem equipe|ambos E a mensagem traz
+ * mídia desse tipo — texto da equipe nunca custa um turno.
+ *
+ * Fica de fora: conversa de grupo, e contato sem lead ativo num pipeline do agente. A configuração é relida no
  * turno (o agente pode ser desligado durante o debounce).
  *
  * ⚠️ Service role / pool: TODA consulta filtra `organization_id`, que vem da
@@ -21,6 +28,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SystemAgentTurnPayload } from "@/lib/agent-engine/queue/queue";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
+import { normalizarMediaSettings, tipoDaMidia, tiposQueAcordamComEquipe } from "@/lib/agente-do-sistema/media-settings";
 
 export const AGENTE_DO_SISTEMA_HANDLER_KEY = "agente-do-sistema.v1";
 export const DEBOUNCE_MS = 60_000;
@@ -32,10 +40,25 @@ export interface JobDoAgente {
   runAfter: Date;
 }
 
+export interface MensagemDoEvento {
+  direction: string;
+  conversation_id: string | null;
+  type?: string | null;
+  media_mime?: string | null;
+}
+
+export interface AgenteLigado {
+  id: string;
+  pipeline_ids: string[] | null;
+  read_media?: boolean | null;
+  /** Ausente em banco sem a migration 9133 — vale o padrão (nenhum tipo). */
+  media_settings?: unknown;
+}
+
 export interface AgenteDoSistemaPortas {
-  mensagem(orgId: string, messageId: string): Promise<{ direction: string; conversation_id: string | null } | null>;
+  mensagem(orgId: string, messageId: string): Promise<MensagemDoEvento | null>;
   conversa(orgId: string, conversationId: string): Promise<{ contact_id: string | null; is_group: boolean | null } | null>;
-  agentesLigados(orgId: string): Promise<{ id: string; pipeline_ids: string[] | null }[]>;
+  agentesLigados(orgId: string): Promise<AgenteLigado[]>;
   pipelineDoLeadAtivo(orgId: string, contactId: string): Promise<string | null>;
   temJobPendente(orgId: string, agentId: string, contactId: string): Promise<boolean>;
   enfileira(orgId: string, job: JobDoAgente): Promise<void>;
@@ -55,12 +78,21 @@ export async function enfileirarTurnosDoAgenteDoSistema(
   const messageId = (row.payload?.["message_id"] as string | undefined) ?? row.entity_id ?? null;
   if (!messageId) return { enfileirados: 0, motivo: "sem_message_id" };
 
-  const agentes = await p.agentesLigados(orgId);
+  let agentes = await p.agentesLigados(orgId);
   if (agentes.length === 0) return { enfileirados: 0, motivo: "sem_agente" };
 
   const msg = await p.mensagem(orgId, messageId);
   if (!msg) return { enfileirados: 0, motivo: "mensagem_nao_encontrada" };
-  if (msg.direction !== "inbound") return { enfileirados: 0, motivo: "nao_inbound" };
+  if (msg.direction === "outbound") {
+    const tipo = tipoDaMidia(msg.type, msg.media_mime);
+    if (!tipo) return { enfileirados: 0, motivo: "saida_sem_midia" };
+    agentes = agentes.filter(
+      (a) => a.read_media === true && tiposQueAcordamComEquipe(normalizarMediaSettings(a.media_settings)).includes(tipo),
+    );
+    if (agentes.length === 0) return { enfileirados: 0, motivo: "nenhum_agente_le_midia_da_equipe" };
+  } else if (msg.direction !== "inbound") {
+    return { enfileirados: 0, motivo: "nao_inbound" };
+  }
   if (!msg.conversation_id) return { enfileirados: 0, motivo: "sem_conversa" };
 
   const conversa = await p.conversa(orgId, msg.conversation_id);
@@ -101,12 +133,12 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
     async mensagem(orgId, messageId) {
       const { data, error } = await admin
         .from("messages")
-        .select("direction, conversation_id")
+        .select("direction, conversation_id, type, media_mime")
         .eq("organization_id", orgId)
         .eq("id", messageId)
         .maybeSingle();
       falhou("messages", error);
-      return (data as { direction: string; conversation_id: string | null } | null) ?? null;
+      return (data as MensagemDoEvento | null) ?? null;
     },
     async conversa(orgId, conversationId) {
       const { data, error } = await admin
@@ -119,13 +151,15 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
       return (data as { contact_id: string | null; is_group: boolean | null } | null) ?? null;
     },
     async agentesLigados(orgId) {
-      const { data, error } = await admin
-        .from("system_agents")
-        .select("id, pipeline_ids")
-        .eq("organization_id", orgId)
-        .eq("enabled", true);
-      falhou("system_agents", error);
-      return (data ?? []) as { id: string; pipeline_ids: string[] | null }[];
+      // Banco sem a 9133: `media_settings` não existe (42703/PGRST204) — repete
+      // sem ela e o agente fica com o padrão (nenhum tipo acorda com a equipe).
+      const ler = (colunas: string) =>
+        admin.from("system_agents").select(colunas).eq("organization_id", orgId).eq("enabled", true);
+      let r = await ler("id, pipeline_ids, read_media, media_settings");
+      const e = r.error as { code?: string } | null;
+      if (e && (e.code === "42703" || e.code === "PGRST204")) r = await ler("id, pipeline_ids, read_media");
+      falhou("system_agents", r.error);
+      return (r.data ?? []) as unknown as AgenteLigado[];
     },
     async pipelineDoLeadAtivo(orgId, contactId) {
       const { data: leads, error: erroLeads } = await admin
@@ -175,7 +209,7 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
 export const agenteDoSistemaHandler: EventHandler = {
   key: AGENTE_DO_SISTEMA_HANDLER_KEY,
   naOrgParada: "pula",
-  events: ["message.received"],
+  events: ["message.received", "message.sending", "message.sent", "message.outbound"],
   async handle(row): Promise<HandlerResult> {
     const { createAdminClient } = await import("@/lib/supabase/admin");
     const portas = await criarPortasDoAgenteDoSistema(createAdminClient());

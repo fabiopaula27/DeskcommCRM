@@ -30,8 +30,10 @@ function evento(): EventRow {
 
 interface Cenario {
   direction?: string;
+  type?: string;
+  mime?: string | null;
   isGroup?: boolean;
-  agentes?: { id: string; pipeline_ids: string[] }[];
+  agentes?: { id: string; pipeline_ids: string[]; read_media?: boolean; media_settings?: unknown }[];
   pipelineDoLead?: string | null;
   pendentes?: Set<string>;
 }
@@ -43,7 +45,7 @@ function portas(c: Cenario = {}) {
   const p: AgenteDoSistemaPortas = {
     async mensagem(orgId) {
       orgsConsultadas.push(orgId);
-      return { direction: c.direction ?? "inbound", conversation_id: "conv-1" };
+      return { direction: c.direction ?? "inbound", conversation_id: "conv-1", type: c.type ?? "text", media_mime: c.mime ?? null };
     },
     async conversa(orgId) {
       orgsConsultadas.push(orgId);
@@ -74,7 +76,7 @@ describe("agente do sistema — enfileira na mensagem recebida", () => {
   it("registra a chave e o evento certos", () => {
     expect(agenteDoSistemaHandler.key).toBe(AGENTE_DO_SISTEMA_HANDLER_KEY);
     expect(AGENTE_DO_SISTEMA_HANDLER_KEY).toBe("agente-do-sistema.v1");
-    expect(agenteDoSistemaHandler.events).toEqual(["message.received"]);
+    expect(agenteDoSistemaHandler.events).toEqual(["message.received", "message.sending", "message.sent", "message.outbound"]);
   });
 
   it("agente ligado no pipeline do lead ativo: 1 job com run_after ≈ +60 s", async () => {
@@ -115,10 +117,13 @@ describe("agente do sistema — enfileira na mensagem recebida", () => {
     expect(enfileirados).toHaveLength(0);
   });
 
-  it("mensagem de saída (fromMe): nada", async () => {
-    const { p, enfileirados } = portas({ direction: "outbound" });
+  it("mensagem de TEXTO da equipe (fromMe ou CRM): nada", async () => {
+    const { p, enfileirados } = portas({
+      direction: "outbound",
+      agentes: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings: { foto: { ativo: true, origem: "equipe" } } }],
+    });
     const r = await enfileirarTurnosDoAgenteDoSistema(evento(), p);
-    expect(r.motivo).toBe("nao_inbound");
+    expect(r.motivo).toBe("saida_sem_midia");
     expect(enfileirados).toHaveLength(0);
   });
 
@@ -153,5 +158,100 @@ describe("agente do sistema — enfileira na mensagem recebida", () => {
     const admin = { from: () => consulta } as unknown as Parameters<typeof criarPortasDoAgenteDoSistema>[0];
     const p = await criarPortasDoAgenteDoSistema(admin);
     await expect(enfileirarTurnosDoAgenteDoSistema(evento(), p)).rejects.toThrow(/db fora/);
+  });
+});
+
+describe("agente do sistema — mídia enviada pela equipe", () => {
+  const FOTO_EQUIPE = { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } };
+  const fotoDaEquipe = { direction: "outbound", type: "image", mime: "image/jpeg" };
+
+  it("foto da equipe + agente com foto origem equipe: enfileira com debounce", async () => {
+    const { p, enfileirados } = portas({ ...fotoDaEquipe, agentes: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings: FOTO_EQUIPE }] });
+    const agora = new Date("2026-12-22T12:00:00Z");
+    const r = await enfileirarTurnosDoAgenteDoSistema(evento(), p, agora);
+    expect(r.enfileirados).toBe(1);
+    expect(enfileirados[0]!.runAfter.getTime() - agora.getTime()).toBe(DEBOUNCE_MS);
+  });
+
+  it("origem ambos também acorda; origem lead não", async () => {
+    const { p, enfileirados } = portas({
+      ...fotoDaEquipe,
+      agentes: [
+        { id: "ag-ambos", pipeline_ids: [PIPE], read_media: true, media_settings: { foto: { ativo: true, origem: "ambos" } } },
+        { id: "ag-lead", pipeline_ids: [PIPE], read_media: true, media_settings: { foto: { ativo: true, origem: "lead" } } },
+      ],
+    });
+    await enfileirarTurnosDoAgenteDoSistema(evento(), p);
+    expect(enfileirados.map((e) => e.agentId)).toEqual(["ag-ambos"]);
+  });
+
+  it("read_media desligado (chave mestra) não acorda, mesmo com o tipo ativo", async () => {
+    const { p, enfileirados } = portas({ ...fotoDaEquipe, agentes: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: false, media_settings: FOTO_EQUIPE }] });
+    await enfileirarTurnosDoAgenteDoSistema(evento(), p);
+    expect(enfileirados).toHaveLength(0);
+  });
+
+  it("tipo desligado, tipo diferente da mídia ou sem configuração (banco sem 9133): não acorda", async () => {
+    for (const media_settings of [
+      { foto: { ativo: false, origem: "equipe" } },
+      { documento: { ativo: true, origem: "equipe" } },
+      {},
+      undefined,
+    ]) {
+      const { p, enfileirados } = portas({ ...fotoDaEquipe, agentes: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings }] });
+      const r = await enfileirarTurnosDoAgenteDoSistema(evento(), p);
+      expect(enfileirados).toHaveLength(0);
+      expect(r.motivo).toBe("nenhum_agente_le_midia_da_equipe");
+    }
+  });
+
+  it("PDF da equipe acorda agente com documento origem equipe; grupo segue fora", async () => {
+    const ag = [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings: { documento: { ativo: true, origem: "equipe" } } }];
+    const ok = portas({ direction: "outbound", type: "document", mime: "application/pdf", agentes: ag });
+    expect((await enfileirarTurnosDoAgenteDoSistema(evento(), ok.p)).enfileirados).toBe(1);
+    const grupo = portas({ direction: "outbound", type: "document", mime: "application/pdf", agentes: ag, isGroup: true });
+    expect((await enfileirarTurnosDoAgenteDoSistema(evento(), grupo.p)).motivo).toBe("grupo");
+  });
+
+  it("job pendente do mesmo agente e contato: dedupe vale também para a saída", async () => {
+    const { p, enfileirados } = portas({
+      ...fotoDaEquipe,
+      agentes: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings: FOTO_EQUIPE }],
+      pendentes: new Set(["ag-1:contact-1"]),
+    });
+    await enfileirarTurnosDoAgenteDoSistema(evento(), p);
+    expect(enfileirados).toHaveLength(0);
+  });
+
+  it("banco sem media_settings: a leitura dos agentes repete sem a coluna (42703) e segue", async () => {
+    const selects: string[] = [];
+    const filtros: [string, unknown][] = [];
+    const admin = {
+      from: () => {
+        let cols = "";
+        const q: Record<string, unknown> = {};
+        q["select"] = (c: string) => {
+          cols = c;
+          selects.push(c);
+          return q;
+        };
+        q["eq"] = (k: string, v: unknown) => {
+          filtros.push([k, v]);
+          return q;
+        };
+        q["then"] = (ok: (v: unknown) => unknown) =>
+          ok(
+            cols.includes("media_settings")
+              ? { data: null, error: { code: "42703", message: "column does not exist" } }
+              : { data: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }], error: null },
+          );
+        return q;
+      },
+    } as unknown as Parameters<typeof criarPortasDoAgenteDoSistema>[0];
+    const p = await criarPortasDoAgenteDoSistema(admin);
+    const r = await p.agentesLigados(ORG);
+    expect(r).toEqual([{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }]);
+    expect(selects).toHaveLength(2);
+    expect(filtros.filter(([k]) => k === "organization_id").every(([, v]) => v === ORG)).toBe(true);
   });
 });

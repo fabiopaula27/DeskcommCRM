@@ -13,6 +13,8 @@ import {
   type SaidaDoModelo,
 } from "./system-agent-turn";
 import type { EtapaDoEscopo } from "./system-agent-tools";
+import type { LeadContextMessage } from "../edge/crm/get-lead-context";
+import type { NativeMediaPart } from "./media-parts";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const CONTATO = "00000000-0000-4000-8000-0000000000c1";
@@ -65,6 +67,9 @@ interface Cenario {
   modelo?: (tools: Record<string, Tool>) => Promise<SaidaDoModelo>;
   /** O provedor/modelo resolvido; `null` = nada configurado. */
   escolha?: { provider: string; model: string } | null;
+  mensagens?: LeadContextMessage[];
+  /** Exemplo devolvido pela porta; `null` = falhou ao carregar. */
+  exemplo?: NativeMediaPart | null;
 }
 
 function montar(c: Cenario) {
@@ -73,6 +78,9 @@ function montar(c: Cenario) {
   const etiquetados: unknown[] = [];
   const atualizados: unknown[] = [];
   const midiaPedida: { provider: string; model: string }[] = [];
+  const mensagensDaMidia: LeadContextMessage[][] = [];
+  const exemplosPedidos: { tipo: string; path: string }[] = [];
+  const conteudoDoModelo: unknown[] = [];
   const atividadesEmitidas: string[] = [];
   let desdeConsultado: Date | null = null;
   const fakeTool = (alvo: unknown[]): Tool =>
@@ -101,14 +109,20 @@ function montar(c: Cenario) {
         ? null
         : { id: LEAD, pipeline_id: PIPE, stage_id: "st-aberta", title: "Cozinha", tags: [], custom_fields: {} },
     etapas: async () => ETAPAS,
-    mensagens: async () => [
-      { direction: "inbound", body: TEXTO_DO_CLIENTE, sent_at: "2026-12-17T11:58:00-03:00" },
-    ],
+    mensagens: async () =>
+      c.mensagens ?? [{ direction: "inbound", body: TEXTO_DO_CLIENTE, sent_at: "2026-12-17T11:58:00-03:00" }],
     atividadesRecentes: async () => c.atividades ?? [],
     resolverModelo: async () => (c.escolha === undefined ? { provider: "openai", model: "gpt-4o" } : c.escolha),
-    midia: async (_org, _ag, _msgs, escolha) => {
+    midia: async (_org, _ag, msgs, escolha) => {
       midiaPedida.push(escolha);
-      return [];
+      mensagensDaMidia.push(msgs);
+      return msgs
+        .filter((m) => m.media_storage_path)
+        .map((m) => ({ type: "file" as const, data: Buffer.from(m.media_storage_path!), mediaType: m.media_mime! }));
+    },
+    exemplo: async (_org, _ag, tipo, path) => {
+      exemplosPedidos.push({ tipo, path });
+      return c.exemplo === undefined ? { type: "file", data: Buffer.from(`exemplo-${tipo}`), mediaType: tipo === "foto" ? "image/png" : "application/pdf" } : c.exemplo;
     },
     ferramentasMcp: async (_org, _ag, _ids, toolIds) => {
       const tools: Record<string, Tool> = {};
@@ -127,8 +141,10 @@ function montar(c: Cenario) {
       tarefa: async () => ({ ok: true }),
       aviso: async () => {},
     }),
-    modelo: async ({ tools }) =>
-      c.modelo ? c.modelo(tools) : { texto: "Nada a fazer.", inputTokens: 10, outputTokens: 2, costCents: 0.5 },
+    modelo: async ({ tools, messages }) => {
+      conteudoDoModelo.push(messages[0]!.content);
+      return c.modelo ? c.modelo(tools) : { texto: "Nada a fazer.", inputTokens: 10, outputTokens: 2, costCents: 0.5 };
+    },
     registrar: async (run) => {
       runs.push(run);
     },
@@ -136,7 +152,10 @@ function montar(c: Cenario) {
       atividadesEmitidas.push(resumo);
     },
   };
-  return { portas, runs, movidos, etiquetados, atualizados, midiaPedida, atividadesEmitidas, desde: () => desdeConsultado };
+  return {
+    portas, runs, movidos, etiquetados, atualizados, midiaPedida, atividadesEmitidas, desde: () => desdeConsultado,
+    mensagensDaMidia, exemplosPedidos, conteudoDoModelo,
+  };
 }
 
 async function chamar(tools: Record<string, Tool>, nome: string, input: unknown): Promise<unknown> {
@@ -528,5 +547,97 @@ describe("revisão final — a contagem do limite no worker", () => {
     const hoje = await portas.execucoesDesde(ORG, AGENTE, AGORA);
     expect(hoje).toBe(0);
     expect(params).toContainEqual(["agiu", "nada_a_fazer"]);
+  });
+});
+
+describe("v2 — leitura guiada e de quem ler", () => {
+  const P = `${ORG}/system-agents/${AGENTE}/`;
+  const fotoLead: LeadContextMessage = { direction: "inbound", body: "[imagem]", sent_at: "2026-12-17T11:50:00Z", type: "image", media_storage_path: "w/lead.jpg", media_mime: "image/jpeg" };
+  const fotoEquipe: LeadContextMessage = { direction: "outbound", body: "[imagem]", sent_at: "2026-12-17T11:51:00Z", type: "image", media_storage_path: "w/equipe.jpg", media_mime: "image/jpeg" };
+  const pdfLead: LeadContextMessage = { direction: "inbound", body: "[documento]", sent_at: "2026-12-17T11:52:00Z", type: "document", media_storage_path: "w/lead.pdf", media_mime: "application/pdf" };
+  const todas = [fotoLead, fotoEquipe, pdfLead];
+  const comMidia = (msgs: LeadContextMessage[]) => msgs.filter((m) => m.media_storage_path).map((m) => m.media_storage_path);
+  const textos = (conteudo: unknown) =>
+    Array.isArray(conteudo) ? (conteudo as { type: string; text?: string }[]).filter((x) => x.type === "text").map((x) => x.text!).join("\n") : String(conteudo);
+
+  it("foto origem equipe: só a foto da equipe vai ao modelo; a do lead e o PDF (tipo não configurado) não", async () => {
+    const m = montar({
+      mensagens: todas,
+      agente: agente({ media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } } }),
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(comMidia(m.mensagensDaMidia[0]!)).toEqual(["w/equipe.jpg"]);
+    // O texto das mensagens continua todo no briefing.
+    expect(m.mensagensDaMidia[0]).toHaveLength(3);
+  });
+
+  it("foto origem lead: só a do lead; ambos: as duas", async () => {
+    const lead = montar({ mensagens: todas, agente: agente({ media_settings: { foto: { ativo: true, origem: "lead", instrucao: "", exemplo_path: null } } }) });
+    await executarTurnoDoAgenteDoSistema(job(), lead.portas, AGORA);
+    expect(comMidia(lead.mensagensDaMidia[0]!)).toEqual(["w/lead.jpg"]);
+    const ambos = montar({ mensagens: todas, agente: agente({ media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "", exemplo_path: null } } }) });
+    await executarTurnoDoAgenteDoSistema(job(), ambos.portas, AGORA);
+    expect(comMidia(ambos.mensagensDaMidia[0]!)).toEqual(["w/lead.jpg", "w/equipe.jpg"]);
+  });
+
+  it("tipo desligado não é lido", async () => {
+    const m = montar({ mensagens: todas, agente: agente({ media_settings: { foto: { ativo: false, origem: "ambos", instrucao: "", exemplo_path: null } } }) });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(comMidia(m.mensagensDaMidia[0] ?? [])).toEqual([]);
+  });
+
+  it("read_media desligado: nenhuma mídia, nenhum exemplo, mesmo com tipo ativo", async () => {
+    const m = montar({ mensagens: todas, agente: agente({ read_media: false, media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "x", exemplo_path: `${P}foto-exemplo.png` } } }) });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.mensagensDaMidia).toHaveLength(0);
+    expect(m.exemplosPedidos).toHaveLength(0);
+  });
+
+  it("agente sem configuração (anterior à v2): só mídia do lead, como antes", async () => {
+    const m = montar({ mensagens: todas, agente: agente() });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(comMidia(m.mensagensDaMidia[0]!)).toEqual(["w/lead.jpg", "w/lead.pdf"]);
+    expect(m.exemplosPedidos).toHaveLength(0);
+  });
+
+  it("anexa exemplo e instrução rotulados, separados do arquivo recebido", async () => {
+    const m = montar({
+      mensagens: todas,
+      agente: agente({ media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "Ler o valor total do orçamento", exemplo_path: `${P}foto-exemplo.png` } } }),
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.exemplosPedidos).toEqual([{ tipo: "foto", path: `${P}foto-exemplo.png` }]);
+    const conteudo = m.conteudoDoModelo[0] as { type: string; text?: string; data?: Buffer }[];
+    const iExemplo = conteudo.findIndex((x) => x.type === "file" && x.data?.toString() === "exemplo-foto");
+    const iRecebido = conteudo.findIndex((x) => x.type === "file" && x.data?.toString() === "w/equipe.jpg");
+    expect(iExemplo).toBeGreaterThan(0);
+    expect(iRecebido).toBeGreaterThan(iExemplo);
+    expect(conteudo[iExemplo - 1]!.text).toMatch(/EXEMPLO/);
+    expect(conteudo[iRecebido - 1]!.text).toMatch(/ARQUIVOS RECEBIDOS/);
+    expect(textos(conteudo)).toContain("Ler o valor total do orçamento");
+  });
+
+  it("exemplo que não carrega: segue sem ele, com a instrução e o arquivo", async () => {
+    const m = montar({
+      mensagens: todas,
+      exemplo: null,
+      agente: agente({ media_settings: { foto: { ativo: true, origem: "equipe", instrucao: "Ler o total", exemplo_path: `${P}foto-exemplo.png` } } }),
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    const conteudo = m.conteudoDoModelo[0] as { type: string; text?: string; data?: Buffer }[];
+    expect(conteudo.filter((x) => x.type === "file").map((x) => x.data!.toString())).toEqual(["w/equipe.jpg"]);
+    expect(textos(conteudo)).toContain("Ler o total");
+    expect(textos(conteudo)).not.toMatch(/EXEMPLO de referência/);
+    expect(m.runs[0]!.outcome).toBe("nada_a_fazer");
+  });
+
+  it("sem arquivo do tipo na conversa: nem exemplo nem instrução", async () => {
+    const m = montar({
+      mensagens: [pdfLead],
+      agente: agente({ media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "Ler o total", exemplo_path: `${P}foto-exemplo.png` } } }),
+    });
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(m.exemplosPedidos).toHaveLength(0);
+    expect(textos(m.conteudoDoModelo[0])).not.toContain("Ler o total");
   });
 });
