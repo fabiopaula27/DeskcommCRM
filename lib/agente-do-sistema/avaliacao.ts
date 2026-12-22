@@ -21,7 +21,8 @@ import { z } from "zod";
 
 import { dentroDoLimite, inicioDoDia } from "@/lib/agente-do-sistema/regras";
 import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/run-model-call";
-import type { AcaoDeAvaliacao, PortasDoTurno } from "@/lib/agent-engine/agent/system-agent-turn";
+import { corpoDaMensagem } from "@/lib/agent-engine/edge/crm/get-lead-context";
+import type { AcaoDeAvaliacao, ExecucaoDoAgente, PortasDoTurno } from "@/lib/agent-engine/agent/system-agent-turn";
 
 /** Conversas avaliadas por agente numa rodada (10 min) — o resto fica para a próxima. */
 export const MAX_AVALIACOES_POR_AGENTE = 5;
@@ -29,6 +30,23 @@ export const MAX_AVALIACOES_POR_AGENTE = 5;
 export const JANELA_DE_AVALIACAO_DIAS = 30;
 export const MENSAGENS_NA_AVALIACAO = 30;
 export const MOTIVO_AVALIACAO_INVALIDA = "avaliacao_invalida";
+export const MOTIVO_AVALIACAO_SEM_LEAD = "avaliacao_sem_lead";
+export const MOTIVO_AVALIACAO_VAZIA = "avaliacao_vazia";
+export const MOTIVO_AVALIACAO_FALHOU = "avaliacao_falhou";
+/**
+ * Run `erro` com um destes motivos FECHA a conversa até a próxima mensagem:
+ * sem isso, a que não rende avaliação seria reescolhida a cada rodada e
+ * ocuparia as vagas das mais antigas.
+ */
+export const MOTIVOS_QUE_FECHAM_A_AVALIACAO = [
+  MOTIVO_AVALIACAO_INVALIDA,
+  MOTIVO_AVALIACAO_SEM_LEAD,
+  MOTIVO_AVALIACAO_VAZIA,
+  MOTIVO_AVALIACAO_FALHOU,
+] as const;
+/** Mensagem que conta para "última mensagem" e para a conversa avaliada. */
+const FILTRO_DE_MENSAGEM =
+  "m.direction in ('inbound','outbound') and m.type <> 'system' and not (m.direction = 'outbound' and m.status in ('failed','queued'))";
 const MAX_CARACTERES_POR_MENSAGEM = 600;
 
 export const avaliacaoSchema = z.object({
@@ -131,29 +149,70 @@ export async function conversasParaAvaliar(
   const piso = new Date(agora.getTime() - JANELA_DE_AVALIACAO_DIAS * 86_400_000);
   const { rows } = await pool.query<ConversaParaAvaliar>(
     `select c.id as conversation_id, c.contact_id,
-            coalesce(c.assigned_to_user_id, lead.owner_user_id) as atendente_id
+            null::uuid as atendente_id
        from conversations c
       cross join lateral (
-            select l.owner_user_id from crm_leads l
+            select l.id from crm_leads l
              where l.organization_id = c.organization_id and l.contact_id = c.contact_id
                and l.status = 'open' and l.pipeline_id = any($3::uuid[])
              order by l.last_activity_at desc nulls last limit 1) lead
       cross join lateral (
             select max(m.sent_at) as em from messages m
              where m.organization_id = c.organization_id and m.conversation_id = c.id
-               and m.direction in ('inbound','outbound')) ult
+               and ${FILTRO_DE_MENSAGEM}) ult
       where c.organization_id = $1 and c.is_group = false
         and ult.em is not null and ult.em < $4 and ult.em >= $5
         and not exists (
             select 1 from system_agent_runs r
              where r.organization_id = c.organization_id and r.system_agent_id = $2
                and r.conversation_id = c.id and r.created_at > ult.em
-               and (r.outcome = 'avaliacao' or (r.outcome = 'erro' and r.reason = '${MOTIVO_AVALIACAO_INVALIDA}')))
+               and (r.outcome = 'avaliacao' or (r.outcome = 'erro' and r.reason = any($7::text[]))))
       order by ult.em desc
       limit $6`,
-    [agente.organization_id, agente.id, pipelineIds, corte.toISOString(), piso.toISOString(), limite],
+    [agente.organization_id, agente.id, pipelineIds, corte.toISOString(), piso.toISOString(), limite, [...MOTIVOS_QUE_FECHAM_A_AVALIACAO]],
   );
   return rows;
+}
+
+/** Últimas mensagens de verdade da conversa (sem `system`, sem saída que falhou ou ainda não saiu). */
+export async function mensagensParaAvaliar(
+  pool: Pick<pg.Pool, "query">,
+  orgId: string,
+  conversationId: string,
+  limite: number,
+): Promise<Array<{ direction: "inbound" | "outbound"; body: string }>> {
+  const { rows } = await pool.query<{
+    direction: "inbound" | "outbound";
+    type: string;
+    body: string | null;
+    media_url: string | null;
+    media_storage_path: string | null;
+    media_derived_text: string | null;
+  }>(
+    `select m.direction, m.type, m.body, m.media_url, m.media_storage_path, m.media_derived_text
+       from messages m
+      where m.organization_id = $1 and m.conversation_id = $2 and ${FILTRO_DE_MENSAGEM}
+      order by m.sent_at desc, m.id desc
+      limit $3`,
+    [orgId, conversationId, limite],
+  );
+  return rows.reverse().map((r) => ({ direction: r.direction, body: corpoDaMensagem(r) }));
+}
+
+/** Atendente: o dono da conversa; na falta, o dono do lead já resolvido. */
+export async function atendenteDaConversa(
+  pool: Pick<pg.Pool, "query">,
+  orgId: string,
+  conversationId: string,
+  leadId: string,
+): Promise<string | null> {
+  const { rows } = await pool.query<{ atendente_id: string | null }>(
+    `select coalesce(c.assigned_to_user_id, l.owner_user_id) as atendente_id
+       from conversations c, crm_leads l
+      where c.organization_id = $1 and c.id = $2 and l.organization_id = $1 and l.id = $3`,
+    [orgId, conversationId, leadId],
+  );
+  return rows[0]?.atendente_id ?? null;
 }
 
 export interface DepsDaAvaliacao {
@@ -200,20 +259,39 @@ export async function processarAvaliacoes(deps: DepsDaAvaliacao): Promise<Rodada
           rodada.limitados++;
           break;
         }
-        const lead = await portas.leadAtivo(orgId, conv.contact_id, agente.pipeline_ids);
-        if (!lead) continue;
-        const mensagens = await portas.mensagens(orgId, conv.conversation_id, MENSAGENS_NA_AVALIACAO);
-        const texto = montarConversaParaAvaliar(mensagens.filter((m) => m.body.trim() !== ""));
-        if (texto === "") continue;
-
         const base = {
           organization_id: orgId,
           system_agent_id: agente.id,
           contact_id: conv.contact_id,
-          lead_id: lead.id,
+          lead_id: null as string | null,
           conversation_id: conv.conversation_id,
           job_id: null,
         };
+        const fechar = (motivo: string, extra: Partial<ExecucaoDoAgente> = {}) =>
+          portas.registrar({
+            ...base,
+            outcome: "erro",
+            actions: [],
+            reason: motivo,
+            input_tokens: null,
+            output_tokens: null,
+            cost_usd_micros: null,
+            ...extra,
+          });
+
+        const lead = await portas.leadAtivo(orgId, conv.contact_id, agente.pipeline_ids);
+        if (!lead) {
+          await fechar(MOTIVO_AVALIACAO_SEM_LEAD);
+          continue;
+        }
+        base.lead_id = lead.id;
+        const mensagens = await mensagensParaAvaliar(pool, orgId, conv.conversation_id, MENSAGENS_NA_AVALIACAO);
+        const texto = montarConversaParaAvaliar(mensagens.filter((m) => m.body.trim() !== ""));
+        if (texto === "") {
+          await fechar(MOTIVO_AVALIACAO_VAZIA, { lead_id: lead.id });
+          continue;
+        }
+
         let saida;
         try {
           saida = await portas.modelo({
@@ -236,6 +314,7 @@ export async function processarAvaliacoes(deps: DepsDaAvaliacao): Promise<Rodada
             system_agent_id: agente.id,
             error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
           });
+          await fechar(MOTIVO_AVALIACAO_FALHOU, { lead_id: lead.id });
           continue;
         }
 
@@ -246,16 +325,9 @@ export async function processarAvaliacoes(deps: DepsDaAvaliacao): Promise<Rodada
         };
         const av = lerAvaliacao(saida.texto);
         if (!av) {
-          // Sem nota na linha do tempo. A linha `erro` só fecha a conversa até
-          // a próxima mensagem (e guarda o custo); não conta no limite diário.
+          // Sem nota na linha do tempo; o run guarda o custo e fecha a conversa.
           rodada.invalidas++;
-          await portas.registrar({
-            ...base,
-            outcome: "erro",
-            actions: [],
-            reason: MOTIVO_AVALIACAO_INVALIDA,
-            ...custo,
-          });
+          await fechar(MOTIVO_AVALIACAO_INVALIDA, { lead_id: lead.id, ...custo });
           continue;
         }
 
@@ -263,13 +335,14 @@ export async function processarAvaliacoes(deps: DepsDaAvaliacao): Promise<Rodada
           tipo: "avaliacao",
           nota: av.nota,
           comentario: av.comentario,
-          atendente_id: conv.atendente_id,
+          atendente_id: await atendenteDaConversa(pool, orgId, conv.conversation_id, lead.id),
         };
-        await portas
-          .locais({ orgId, agente, lead, contactId: conv.contact_id, conversationId: conv.conversation_id, jobId: "avaliacao" })
-          .nota(textoDaNota(av));
+        // ORDEM: o run PRIMEIRO. Se a nota falhar depois, a avaliação se perde
+        // (visível no histórico do agente) mas nunca duplica na linha do tempo;
+        // o inverso reavaliaria e repetiria a nota a cada rodada com falha no registro.
         await portas.registrar({
           ...base,
+          lead_id: lead.id,
           outcome: "avaliacao",
           actions: [acao],
           reason: `Nota ${av.nota}/10: ${av.comentario}`.slice(0, 2000),
@@ -277,6 +350,9 @@ export async function processarAvaliacoes(deps: DepsDaAvaliacao): Promise<Rodada
         });
         hoje++;
         rodada.avaliadas++;
+        await portas
+          .locais({ orgId, agente, lead, contactId: conv.contact_id, conversationId: conv.conversation_id, jobId: "avaliacao" })
+          .nota(textoDaNota(av));
       }
     } catch (err) {
       rodada.falhas++;

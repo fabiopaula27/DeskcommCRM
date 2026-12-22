@@ -38,6 +38,9 @@ function montar(opts: {
   resposta?: string | Error;
   pipelines?: boolean;
   schema?: boolean;
+  semLead?: boolean;
+  mensagens?: unknown[];
+  notaFalha?: boolean;
 }) {
   const runs: ExecucaoDoAgente[] = [];
   const notas: string[] = [];
@@ -49,6 +52,15 @@ function montar(opts: {
         if (opts.schema === false) throw Object.assign(new Error("coluna"), { code: "42703" });
         return { rows: [{ id: AG, organization_id: ORG, evaluate_after_minutes: 120 }] };
       }
+      if (sql.includes("select m.direction")) {
+        return {
+          rows: opts.mensagens ?? [
+            { direction: "outbound", type: "text", body: "R$ 100", media_url: null, media_storage_path: null, media_derived_text: null },
+            { direction: "inbound", type: "text", body: "Oi, quanto custa?", media_url: null, media_storage_path: null, media_derived_text: null },
+          ],
+        };
+      }
+      if (sql.includes("assigned_to_user_id, l.owner_user_id")) return { rows: [{ atendente_id: USR }] };
       return { rows: opts.conversas ?? [] };
     }),
   };
@@ -56,12 +68,8 @@ function montar(opts: {
     agente: vi.fn(async () => (opts.agente === undefined ? agente() : opts.agente)),
     fuso: vi.fn(async () => "America/Sao_Paulo"),
     execucoesDesde: vi.fn(async () => opts.hoje ?? 0),
-    leadAtivo: vi.fn(async () => ({ id: "lead-1", pipeline_id: "p1", stage_id: "s1", title: "L", tags: [], custom_fields: {} })),
-    mensagens: vi.fn(async () => [
-      { direction: "inbound", body: "Oi, quanto custa?", sent_at: "x", type: "text", media_storage_path: null, media_mime: null },
-      { direction: "outbound", body: "R$ 100", sent_at: "x", type: "text", media_storage_path: null, media_mime: null },
-    ]),
-    locais: vi.fn(() => ({ nota: async (t: string) => void notas.push(t) })),
+    leadAtivo: vi.fn(async () => opts.semLead ? null : ({ id: "lead-1", pipeline_id: "p1", stage_id: "s1", title: "L", tags: [], custom_fields: {} })),
+    locais: vi.fn(() => ({ nota: async (t: string) => { if (opts.notaFalha) throw new Error('nota'); notas.push(t); } })),
     modelo: vi.fn(async () => {
       if (opts.resposta instanceof Error) throw opts.resposta;
       return { texto: opts.resposta ?? '{"nota": 8, "comentario": "Rápido; faltou perguntar o prazo."}', inputTokens: 10, outputTokens: 5, costCents: 0.5 };
@@ -74,7 +82,7 @@ function montar(opts: {
 const conv = (n: number): ConversaParaAvaliar => ({
   conversation_id: `00000000-0000-4000-8000-00000000c0${n}`,
   contact_id: `00000000-0000-4000-8000-00000000d0${n}`,
-  atendente_id: n === 1 ? USR : null,
+  atendente_id: null,
 });
 
 describe("lerAvaliacao", () => {
@@ -105,6 +113,11 @@ describe("conversasParaAvaliar (seleção)", () => {
     expect(params[2]).toEqual(["p1"]);
     expect(params[3]).toBe(new Date(AGORA.getTime() - 120 * 60_000).toISOString());
     expect(params[5]).toBe(5);
+    expect(params[6]).toEqual(["avaliacao_invalida", "avaliacao_sem_lead", "avaliacao_vazia", "avaliacao_falhou"]);
+    expect(sql).toContain("r.reason = any($7::text[])");
+    expect(sql).not.toContain("avaliacao_invalida");
+    expect(sql).toContain("m.type <> 'system'");
+    expect(sql).toContain("m.status in ('failed','queued')");
   });
 });
 
@@ -171,13 +184,36 @@ describe("processarAvaliacoes", () => {
     const falha = montar({ conversas: [conv(1), conv(2)], resposta: new Error("boom") });
     const r1 = await processarAvaliacoes({ pool: falha.pool, portas: falha.portas, agora: AGORA });
     expect(r1.falhas).toBe(2);
-    expect(falha.runs).toHaveLength(0);
+    expect(falha.runs.map((x) => [x.outcome, x.reason])).toEqual([["erro", "avaliacao_falhou"], ["erro", "avaliacao_falhou"]]);
 
     const sem = montar({ conversas: [conv(1), conv(2)], resposta: new LlmBudgetExceededError("org") as unknown as Error });
     const r2 = await processarAvaliacoes({ pool: sem.pool, portas: sem.portas, agora: AGORA });
     expect(r2.limitados).toBe(1);
     expect(sem.portas.modelo).toHaveBeenCalledTimes(1);
     expect(sem.runs).toHaveLength(0);
+  });
+
+  it("sem lead ativo / transcrição vazia: grava run erro que fecha a conversa, sem modelo e fora do limite", async () => {
+    const semLead = montar({ conversas: [conv(1)], semLead: true });
+    const r = await processarAvaliacoes({ pool: semLead.pool, portas: semLead.portas, agora: AGORA });
+    expect(r.avaliadas).toBe(0);
+    expect(semLead.portas.modelo).not.toHaveBeenCalled();
+    expect(semLead.runs).toHaveLength(1);
+    expect(semLead.runs[0]).toMatchObject({ outcome: "erro", reason: "avaliacao_sem_lead", lead_id: null });
+
+    const vazia = montar({ conversas: [conv(1)], mensagens: [] });
+    await processarAvaliacoes({ pool: vazia.pool, portas: vazia.portas, agora: AGORA });
+    expect(vazia.portas.modelo).not.toHaveBeenCalled();
+    expect(vazia.runs[0]).toMatchObject({ outcome: "erro", reason: "avaliacao_vazia" });
+  });
+
+  it("o run vem ANTES da nota; falha da nota não repete o run e a atendente vem do lead resolvido", async () => {
+    const m = montar({ conversas: [conv(1)], notaFalha: true });
+    const r = await processarAvaliacoes({ pool: m.pool, portas: m.portas, agora: AGORA });
+    expect(m.runs).toHaveLength(1);
+    expect(m.runs[0]!.actions[0]).toMatchObject({ atendente_id: USR });
+    expect(r.falhas).toBe(1);
+    expect(m.notas).toEqual([]);
   });
 
   it("limita o trabalho por agente na rodada (passa o teto à consulta)", async () => {
