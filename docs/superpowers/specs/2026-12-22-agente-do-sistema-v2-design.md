@@ -18,7 +18,8 @@ O dono quer que o Agente do sistema (que nunca fala com o cliente) (1) use a IA 
 - Cada tipo ligado tem: envio opcional de **arquivo de exemplo** (foto: imagem; documento: PDF) e **instrução** (texto, até 2.000 caracteres).
 - Abordagem escolhida (A): quando chega um arquivo do tipo, a chamada da IA leva o arquivo recebido + o exemplo do mesmo tipo + a instrução. Rejeitada (B): descrever o exemplo uma vez ao salvar (mais barato, perde layout).
 - Destino do que foi lido: os campos do contato/lead (permissão "Preencher campos") ou nota no resumo do lead (permissão "Escrever nota"), conforme a instrução; sem essas permissões, nada é gravado.
-- Armazenamento: coluna `media_settings jsonb` em `system_agents` (`{ foto: {ativo, instrucao, exemplo_path}, documento: {...} }`), exemplo no bucket privado já usado pelo sistema, caminho `<org>/system-agents/<agente>/<tipo>-exemplo.<ext>`, ≤ 10 MB. `read_media` segue sendo o interruptor geral.
+- **De quem ler** (por tipo): "Só da equipe" (padrão) | "Só do lead" | "Dos dois". Hoje o agente só acorda em `message.received` (`workers/agente-do-sistema.handler.ts`); para ler arquivo da equipe ele passa a acordar também quando a equipe envia mídia (CRM ou celular conectado), **só** se algum tipo ligado do agente aceitar a equipe. No turno, o arquivo só é lido se a direção casar com o "de quem ler" do seu tipo.
+- Armazenamento: coluna `media_settings jsonb` em `system_agents` (`{ foto: {ativo, origem: "equipe"|"lead"|"ambos", instrucao, exemplo_path}, documento: {...} }`), exemplo no bucket privado já usado pelo sistema, caminho `<org>/system-agents/<agente>/<tipo>-exemplo.<ext>`, ≤ 10 MB. `read_media` segue sendo o interruptor geral.
 
 ## Parte 3 — Avaliar o atendimento
 - Nova permissão **"Avaliar o atendimento"** (`permissions.avaliar`, padrão desligada) + campo **"Avaliar depois de X horas paradas"** (`evaluate_after_minutes`, padrão 120, faixa 30–10080).
