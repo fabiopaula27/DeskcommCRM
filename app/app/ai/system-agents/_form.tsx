@@ -15,7 +15,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -25,6 +31,12 @@ import { CredentialPicker } from "@/app/app/ai/agents/[id]/_components/Credentia
 import { ModelPicker, type Provider } from "@/app/app/ai/agents/[id]/_components/ModelPicker";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import {
+  CONFIG_DE_AVALIACAO_PADRAO,
+  normalizarConfigDeAvaliacao,
+  type ConfigDeAvaliacao,
+} from "@/lib/avaliacao-atendimento/config";
+import { ConfigDeAvaliacaoCampos, configDeAvaliacaoValida } from "./_components/ConfigDeAvaliacao";
 import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
 import {
   INSTRUCAO_MAX,
@@ -49,7 +61,12 @@ export interface SystemAgentRow {
   daily_run_limit: number;
   /** Ausentes num banco sem a migration 9133 (a leitura cai no fallback de colunas). */
   media_settings?: unknown;
+  /** Ausentes num banco sem a migration 9135: vale `padrao` / configuração padrão. */
+  kind?: "padrao" | "atendimento";
+  evaluation_settings?: unknown;
 }
+
+type Tipo = "padrao" | "atendimento";
 
 export interface PipelineLite {
   id: string;
@@ -86,13 +103,20 @@ export function empresaInicial(
   credentials: readonly { id: string; provider: string }[],
 ): string {
   const conhecidos = PROVEDORES.map((p) => p.id) as string[];
-  const daChave = credentialId ? credentials.find((c) => c.id === credentialId)?.provider : undefined;
+  const daChave = credentialId
+    ? credentials.find((c) => c.id === credentialId)?.provider
+    : undefined;
   if (daChave && conhecidos.includes(daChave)) return daChave;
   const prefixo = model?.includes("/") ? model.split("/")[0] : undefined;
   if (prefixo && conhecidos.includes(prefixo)) return prefixo;
   return EMPRESA_PADRAO;
 }
-const MIDIA_VAZIA: ConfigDeMidia = { ativo: false, origem: "equipe", instrucao: "", exemplo_path: null };
+const MIDIA_VAZIA: ConfigDeMidia = {
+  ativo: false,
+  origem: "equipe",
+  instrucao: "",
+  exemplo_path: null,
+};
 const ACCEPT_DO_EXEMPLO: Record<TipoDeMidia, string> = {
   foto: "image/jpeg,image/png,image/webp",
   documento: "application/pdf",
@@ -194,12 +218,30 @@ export function SystemAgentForm({
     return { foto: m.foto ?? MIDIA_VAZIA, documento: m.documento ?? MIDIA_VAZIA };
   });
   const [enviandoExemplo, setEnviandoExemplo] = React.useState<TipoDeMidia | null>(null);
+  const [kind, setKind] = React.useState<Tipo>(
+    agent.kind === "atendimento" ? "atendimento" : "padrao",
+  );
+  const [avaliacao, setAvaliacao] = React.useState<ConfigDeAvaliacao>(() =>
+    agent.evaluation_settings === undefined
+      ? CONFIG_DE_AVALIACAO_PADRAO
+      : normalizarConfigDeAvaliacao(agent.evaluation_settings),
+  );
   const [limit, setLimit] = React.useState(String(agent.daily_run_limit));
   const [saving, setSaving] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
 
+  const atendimento = kind === "atendimento";
+  const avaliacaoValida = !atendimento || configDeAvaliacaoValida(avaliacao);
+
+  function trocarTipo(novo: Tipo) {
+    if (novo === kind) return;
+    if (!window.confirm(t("Mudar o tipo muda o que este agente faz. Continuar?"))) return;
+    setKind(novo);
+  }
+
   const limiteNumero = Number(limit);
-  const limiteValido = Number.isInteger(limiteNumero) && limiteNumero >= 1 && limiteNumero <= 100000;
+  const limiteValido =
+    Number.isInteger(limiteNumero) && limiteNumero >= 1 && limiteNumero <= 100000;
 
   function mudarMidia(tipo: TipoDeMidia, parte: Partial<ConfigDeMidia>) {
     setMidia((m) => ({ ...m, [tipo]: { ...m[tipo], ...parte } }));
@@ -211,7 +253,10 @@ export function SystemAgentForm({
       const form = new FormData();
       form.append("tipo", tipo);
       form.append("arquivo", arquivo);
-      const res = await fetch(`/api/v1/ai/system-agents/${agent.id}/exemplo`, { method: "POST", body: form });
+      const res = await fetch(`/api/v1/ai/system-agents/${agent.id}/exemplo`, {
+        method: "POST",
+        body: form,
+      });
       const json = (await res.json().catch(() => null)) as {
         data?: { exemplo_path?: string };
         error?: { message?: string };
@@ -249,7 +294,9 @@ export function SystemAgentForm({
   // pessoa não mexer nela, o que está gravado segue valendo (nunca vira null calado).
   const [empresaTocada, setEmpresaTocada] = React.useState(false);
   const configGravadaSemEmpresa =
-    !empresaTocada && empresa === EMPRESA_PADRAO && (agent.credential_id !== null || agent.model !== null);
+    !empresaTocada &&
+    empresa === EMPRESA_PADRAO &&
+    (agent.credential_id !== null || agent.model !== null);
   const faltaChave = empresa !== EMPRESA_PADRAO && credentialId === "";
 
   function trocarEmpresa(nova: string) {
@@ -261,12 +308,14 @@ export function SystemAgentForm({
   }
 
   function alternarFunil(id: string) {
-    setPipelineIds((atual) => (atual.includes(id) ? atual.filter((p) => p !== id) : [...atual, id]));
+    setPipelineIds((atual) =>
+      atual.includes(id) ? atual.filter((p) => p !== id) : [...atual, id],
+    );
   }
 
   async function salvar() {
     if (saving || enviandoExemplo !== null) return;
-    if (!limiteValido || name.trim() === "" || faltaChave) return;
+    if (!limiteValido || name.trim() === "" || faltaChave || !avaliacaoValida) return;
     setSaving(true);
     try {
       await apiClient.patch(`/api/v1/ai/system-agents/${agent.id}`, {
@@ -284,6 +333,8 @@ export function SystemAgentForm({
             ? null
             : model.trim(),
         pipeline_ids: pipelineIds,
+        kind,
+        ...(atendimento ? { evaluation_settings: avaliacao } : {}),
         permissions,
         read_media: readMedia,
         daily_run_limit: limiteNumero,
@@ -323,7 +374,10 @@ export function SystemAgentForm({
         {t("Este agente nunca envia mensagens ao cliente.")}
       </div>
       {limiteAtingidoHoje ? (
-        <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+        <div
+          role="status"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+        >
           {t("Limite diário atingido — volta amanhã")}
         </div>
       ) : null}
@@ -334,11 +388,62 @@ export function SystemAgentForm({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
+            <span id="sa-tipo-rotulo" className="text-sm font-medium">
+              {t("Tipo de agente")}
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="sa-tipo-rotulo"
+              className="inline-flex w-fit rounded-md border border-border p-0.5"
+            >
+              {(
+                [
+                  ["padrao", t("Agente padrão")],
+                  ["atendimento", t("Agente de atendimento")],
+                ] as const
+              ).map(([valor, rotulo]) => (
+                <button
+                  key={valor}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === valor}
+                  disabled={!canEdit}
+                  onClick={() => trocarTipo(valor)}
+                  className={
+                    "rounded-sm px-3 py-1.5 text-sm transition-colors " +
+                    (kind === valor
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted")
+                  }
+                >
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+            {atendimento ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Avalia conversas paradas com nota por critério. Nunca envia mensagem nem altera o CRM.",
+                )}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="sa-nome">{t("Nome")}</Label>
-            <Input id="sa-nome" value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
+            <Input
+              id="sa-nome"
+              value={name}
+              disabled={!canEdit}
+              onChange={(e) => setName(e.target.value)}
+            />
           </div>
           <div className="flex items-center gap-2">
-            <Switch id="sa-ligado" checked={enabled} disabled={!canEdit} onCheckedChange={setEnabled} />
+            <Switch
+              id="sa-ligado"
+              checked={enabled}
+              disabled={!canEdit}
+              onCheckedChange={setEnabled}
+            />
             <Label htmlFor="sa-ligado">{t("Ligado")}</Label>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -348,7 +453,9 @@ export function SystemAgentForm({
               rows={8}
               value={instructions}
               disabled={!canEdit}
-              placeholder={t("Ex.: quando o cliente mandar o comprovante, mova o lead para Pago e anote o valor.")}
+              placeholder={t(
+                "Ex.: quando o cliente mandar o comprovante, mova o lead para Pago e anote o valor.",
+              )}
               onChange={(e) => setInstructions(e.target.value)}
             />
           </div>
@@ -363,7 +470,8 @@ export function SystemAgentForm({
                 <SelectContent>
                   <SelectItem value={EMPRESA_PADRAO}>{t("Padrão da organização")}</SelectItem>
                   {PROVEDORES.filter(
-                    (p) => (provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) || p.id === empresa,
+                    (p) =>
+                      (provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) || p.id === empresa,
                   ).map((p) => (
                     <SelectItem key={p.id} value={p.id}>
                       {p.rotulo}
@@ -374,7 +482,9 @@ export function SystemAgentForm({
             </div>
             {configGravadaSemEmpresa ? (
               <p className="text-xs text-muted-foreground">
-                {t("A chave e o modelo já gravados continuam valendo até você escolher uma empresa.")}
+                {t(
+                  "A chave e o modelo já gravados continuam valendo até você escolher uma empresa.",
+                )}
               </p>
             ) : null}
             {empresa === EMPRESA_PADRAO ? (
@@ -440,42 +550,70 @@ export function SystemAgentForm({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("Permissões")}</CardTitle>
-          <CardDescription>{t("O que o agente pode fazer no CRM. Ele nunca envia mensagem nem apaga nada.")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {CHAVES_DE_PERMISSAO.map((chave) => {
-            const rotulo = rotuloDaPermissao(chave, t);
-            return (
-              <div key={chave} className="flex items-center gap-2">
-                <Switch
-                  id={`sa-perm-${chave}`}
-                  aria-label={`${t("Permissão:")} ${rotulo}`}
-                  checked={permissions[chave]}
-                  disabled={!canEdit}
-                  onCheckedChange={(v) => setPermissions((p) => ({ ...p, [chave]: v }))}
-                />
-                <Label htmlFor={`sa-perm-${chave}`}>{rotulo}</Label>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
+      {atendimento ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("Avaliação")}</CardTitle>
+            <CardDescription>{t("Como o agente nota cada conversa.")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ConfigDeAvaliacaoCampos
+              value={avaliacao}
+              onChange={setAvaliacao}
+              disabled={!canEdit}
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("Permissões")}</CardTitle>
+            <CardDescription>
+              {t("O que o agente pode fazer no CRM. Ele nunca envia mensagem nem apaga nada.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {CHAVES_DE_PERMISSAO.map((chave) => {
+              const rotulo = rotuloDaPermissao(chave, t);
+              return (
+                <div key={chave} className="flex items-center gap-2">
+                  <Switch
+                    id={`sa-perm-${chave}`}
+                    aria-label={`${t("Permissão:")} ${rotulo}`}
+                    checked={permissions[chave]}
+                    disabled={!canEdit}
+                    onCheckedChange={(v) => setPermissions((p) => ({ ...p, [chave]: v }))}
+                  />
+                  <Label htmlFor={`sa-perm-${chave}`}>{rotulo}</Label>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="flex flex-col gap-4 pt-6">
-          <div className="flex items-center gap-2">
-            <Switch id="sa-midia" checked={readMedia} disabled={!canEdit} onCheckedChange={setReadMedia} />
-            <Label htmlFor="sa-midia">{t("Ler fotos e documentos")}</Label>
-          </div>
-          {readMedia
+          {atendimento ? null : (
+            <div className="flex items-center gap-2">
+              <Switch
+                id="sa-midia"
+                checked={readMedia}
+                disabled={!canEdit}
+                onCheckedChange={setReadMedia}
+              />
+              <Label htmlFor="sa-midia">{t("Ler fotos e documentos")}</Label>
+            </div>
+          )}
+          {readMedia && !atendimento
             ? TIPOS_DE_MIDIA.map((tipo) => {
                 const c = midia[tipo];
                 const nome = tipo === "foto" ? t("Foto") : t("Documento");
                 return (
-                  <div key={tipo} className="flex flex-col gap-3 rounded-md border border-border p-3">
+                  <div
+                    key={tipo}
+                    className="flex flex-col gap-3 rounded-md border border-border p-3"
+                  >
                     <div className="flex items-center gap-2">
                       <Switch
                         id={`sa-midia-${tipo}`}
@@ -519,7 +657,9 @@ export function SystemAgentForm({
                                   size="sm"
                                   disabled={enviandoExemplo !== null || saving}
                                   aria-label={
-                                    tipo === "foto" ? t("Remover exemplo de foto") : t("Remover exemplo de documento")
+                                    tipo === "foto"
+                                      ? t("Remover exemplo de foto")
+                                      : t("Remover exemplo de documento")
                                   }
                                   onClick={() => removerExemplo(tipo)}
                                 >
@@ -548,7 +688,9 @@ export function SystemAgentForm({
                           ) : null}
                           <p className="text-xs text-muted-foreground">
                             {tipo === "foto"
-                              ? t("Mostra à IA como é uma foto típica. JPG, PNG ou WebP, até 10 MB.")
+                              ? t(
+                                  "Mostra à IA como é uma foto típica. JPG, PNG ou WebP, até 10 MB.",
+                                )
                               : t("Mostra à IA como é um documento típico. PDF, até 10 MB.")}
                           </p>
                         </div>
@@ -590,7 +732,17 @@ export function SystemAgentForm({
 
       {canEdit ? (
         <div className="flex gap-2">
-          <Button onClick={salvar} disabled={saving || enviandoExemplo !== null || !limiteValido || name.trim() === "" || faltaChave}>
+          <Button
+            onClick={salvar}
+            disabled={
+              saving ||
+              enviandoExemplo !== null ||
+              !limiteValido ||
+              name.trim() === "" ||
+              faltaChave ||
+              !avaliacaoValida
+            }
+          >
             {t("Salvar")}
           </Button>
           <Button variant="outline" onClick={excluir} disabled={deleting}>
@@ -642,7 +794,7 @@ export function HistoricoDeExecucoes({ runs }: { runs: RunRow[] }) {
         <tbody>
           {runs.map((r) => (
             <tr key={r.id} className="border-t border-border align-top">
-              <td className="whitespace-nowrap p-2">{new Date(r.created_at).toLocaleString()}</td>
+              <td className="p-2 whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
               <td className="p-2">
                 {r.lead_id ? (
                   <Link className="underline" href={`/app/leads/${r.lead_id}`}>
@@ -685,7 +837,9 @@ export function SystemAgentEditor(props: Omit<FormProps, "limiteAtingidoHoje">) 
   React.useEffect(() => {
     let vivo = true;
     apiClient
-      .get<{ data: { runs: RunRow[]; resumo: ResumoDosRuns } }>(`/api/v1/ai/system-agents/${props.agent.id}/runs`)
+      .get<{ data: { runs: RunRow[]; resumo: ResumoDosRuns } }>(
+        `/api/v1/ai/system-agents/${props.agent.id}/runs`,
+      )
       .then((r) => {
         if (!vivo) return;
         setRuns(r.data.runs);
@@ -708,8 +862,8 @@ export function SystemAgentEditor(props: Omit<FormProps, "limiteAtingidoHoje">) 
           <CardTitle>{t("Histórico de execuções")}</CardTitle>
           {resumo ? (
             <CardDescription>
-              {t("Últimos 7 dias:")} {resumo.execucoes} {t("execuções")} · {resumo.agiu} {t("com ação")} · US${" "}
-              {(resumo.custo_usd_micros / 1_000_000).toFixed(2)}
+              {t("Últimos 7 dias:")} {resumo.execucoes} {t("execuções")} · {resumo.agiu}{" "}
+              {t("com ação")} · US$ {(resumo.custo_usd_micros / 1_000_000).toFixed(2)}
             </CardDescription>
           ) : null}
         </CardHeader>

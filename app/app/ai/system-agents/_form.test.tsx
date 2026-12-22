@@ -308,3 +308,33 @@ describe("SystemAgentForm", () => {
 
   });
 });
+
+describe("SystemAgentForm — tipo de agente", () => {
+  it("escolher Agente de atendimento esconde permissões e mostra os critérios; peso ≠ 100 desabilita Salvar", async () => {
+    renderizar();
+    expect(screen.getByText("Mover de etapa no funil")).toBeTruthy();
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    await userEvent.click(screen.getByRole("radio", { name: "Agente de atendimento" }));
+    expect(screen.queryByText("Mover de etapa no funil")).toBeNull();
+    expect(screen.getAllByText("Comunicação").length).toBeGreaterThan(0);
+    fireEvent.change(screen.getAllByLabelText("Peso de Resolução")[0], { target: { value: "10" } });
+    expect(screen.getByText("Total: 90/100")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Salvar" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("trocar o tipo pede confirmação e não troca se recusada", async () => {
+    renderizar();
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    await userEvent.click(screen.getByRole("radio", { name: "Agente de atendimento" }));
+    expect(screen.getByText("Mover de etapa no funil")).toBeTruthy();
+  });
+
+  it("salva kind e evaluation_settings", async () => {
+    renderizar({ agent: { ...AGENTE, kind: "atendimento" } });
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    const body = (patchMock.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+    expect(body.kind).toBe("atendimento");
+    expect(body.evaluation_settings).toBeTruthy();
+  });
+});
