@@ -2874,6 +2874,10 @@ export const DICIONARIO: Traducoes = {
     es: "Si más de un agente puede atender la misma conversación, el de número mayor es el primero en intentarlo. Si solo tienes un agente, puedes dejarlo como está.",
   },
   "A inteligência que ele usa": { es: "La inteligencia que usa" },
+  "Usa a empresa, o modelo e a chave que a organização já escolheu.": {
+    es: "Usa la empresa, el modelo y la clave que la organización ya eligió.",
+  },
+  "Modelo padrão da empresa": { es: "Modelo predeterminado de la empresa" },
   "Empresa de inteligência artificial": { es: "Empresa de inteligencia artificial" },
   "Credencial selecionada está com status": {
     es: "La credencial seleccionada tiene el estado",

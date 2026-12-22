@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecidos";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX } from "@/lib/agente-do-sistema/api";
 import { SystemAgentEditor, type CredentialLite, type OtherAgentLite, type SystemAgentRow } from "../_form";
 
@@ -28,7 +29,7 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
     admin.from("crm_pipelines").select("id, name").eq("organization_id", orgId).order("name", { ascending: true }),
     admin
       .from("ai_provider_credentials_safe")
-      .select("id, label, provider")
+      .select("id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at")
       .eq("organization_id", orgId)
       .eq("is_active", true),
   ]);
@@ -41,6 +42,7 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
         otherAgents={(others ?? []) as OtherAgentLite[]}
         pipelines={(pipelines ?? []) as Array<{ id: string; name: string }>}
         credentials={(credentials ?? []) as CredentialLite[]}
+        provedoresOferecidos={await idsDosProvedoresOferecidos(admin)}
         canEdit={canEdit}
       />
     </div>

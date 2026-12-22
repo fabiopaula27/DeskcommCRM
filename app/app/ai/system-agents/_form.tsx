@@ -15,11 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
+import { CredentialPicker } from "@/app/app/ai/agents/[id]/_components/CredentialPicker";
+import { ModelPicker, type Provider } from "@/app/app/ai/agents/[id]/_components/ModelPicker";
+import type { CredentialRow } from "@/hooks/ai/useCredentials";
+import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
 
 export interface SystemAgentRow {
@@ -39,10 +44,42 @@ export interface PipelineLite {
   id: string;
   name: string;
 }
+/** O que a tela precisa de uma chave: o suficiente para o `CredentialPicker` mostrar o estado dela. */
 export interface CredentialLite {
   id: string;
   label: string;
   provider: string;
+  api_key_last4: string;
+  validated_at: string | null;
+  validation_error: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+/** "Padrão da organização": nem empresa, nem modelo, nem chave — o turno usa o que a organização já escolheu. */
+const EMPRESA_PADRAO = "__padrao__";
+
+const SEM_A_ASSINATURA: readonly string[] = PROVEDORES.map((p) => p.id).filter(
+  (id) => id !== PROVEDOR_POR_ASSINATURA,
+);
+
+/**
+ * A empresa com que a tela abre. Não há coluna de provedor no agente do sistema:
+ * ela é derivada — primeiro da chave gravada (a que o runtime de fato usa), depois
+ * do prefixo `empresa/modelo` do modelo gravado, senão "Padrão da organização".
+ * Só vale id que `PROVEDORES` conhece; o resto abriria o campo em branco.
+ */
+export function empresaInicial(
+  credentialId: string | null,
+  model: string | null,
+  credentials: readonly { id: string; provider: string }[],
+): string {
+  const conhecidos = PROVEDORES.map((p) => p.id) as string[];
+  const daChave = credentialId ? credentials.find((c) => c.id === credentialId)?.provider : undefined;
+  if (daChave && conhecidos.includes(daChave)) return daChave;
+  const prefixo = model?.includes("/") ? model.split("/")[0] : undefined;
+  if (prefixo && conhecidos.includes(prefixo)) return prefixo;
+  return EMPRESA_PADRAO;
 }
 export interface OtherAgentLite {
   id: string;
@@ -102,6 +139,8 @@ interface FormProps {
   agent: SystemAgentRow;
   pipelines: PipelineLite[];
   credentials: CredentialLite[];
+  /** Empresas que a instalação oferece (`idsDosProvedoresOferecidos`); sem isto, todas menos a assinatura. */
+  provedoresOferecidos?: readonly string[];
   otherAgents: OtherAgentLite[];
   limiteAtingidoHoje: boolean;
   canEdit: boolean;
@@ -111,6 +150,7 @@ export function SystemAgentForm({
   agent,
   pipelines,
   credentials,
+  provedoresOferecidos,
   otherAgents,
   limiteAtingidoHoje,
   canEdit,
@@ -122,6 +162,9 @@ export function SystemAgentForm({
   const [instructions, setInstructions] = React.useState(agent.instructions);
   const [credentialId, setCredentialId] = React.useState(agent.credential_id ?? "");
   const [model, setModel] = React.useState(agent.model ?? "");
+  const [empresa, setEmpresa] = React.useState(() =>
+    empresaInicial(agent.credential_id, agent.model, credentials),
+  );
   const [pipelineIds, setPipelineIds] = React.useState<string[]>(agent.pipeline_ids);
   const [permissions, setPermissions] = React.useState<Permissoes>(agent.permissions);
   const [readMedia, setReadMedia] = React.useState(agent.read_media);
@@ -136,6 +179,13 @@ export function SystemAgentForm({
     (o) => o.id !== agent.id && o.pipeline_ids.some((p) => pipelineIds.includes(p)),
   );
 
+  function trocarEmpresa(nova: string) {
+    // Chave e modelo dependem da empresa: trocar uma deixa a outra sem sentido.
+    setEmpresa(nova);
+    setCredentialId("");
+    setModel("");
+  }
+
   function alternarFunil(id: string) {
     setPipelineIds((atual) => (atual.includes(id) ? atual.filter((p) => p !== id) : [...atual, id]));
   }
@@ -148,8 +198,8 @@ export function SystemAgentForm({
         name: name.trim(),
         enabled,
         instructions,
-        credential_id: credentialId === "" ? null : credentialId,
-        model: model.trim() === "" ? null : model.trim(),
+        credential_id: empresa === EMPRESA_PADRAO || credentialId === "" ? null : credentialId,
+        model: empresa === EMPRESA_PADRAO || model.trim() === "" ? null : model.trim(),
         pipeline_ids: pipelineIds,
         permissions,
         read_media: readMedia,
@@ -212,31 +262,50 @@ export function SystemAgentForm({
               onChange={(e) => setInstructions(e.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sa-credencial">{t("Credencial / Modelo")}</Label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <select
-                id="sa-credencial"
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                value={credentialId}
-                disabled={!canEdit}
-                onChange={(e) => setCredentialId(e.target.value)}
-              >
-                <option value="">{t("Padrão da organização")}</option>
-                {credentials.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <Input
-                aria-label={t("Modelo")}
-                placeholder={t("Modelo (vazio = padrão)")}
-                value={model}
-                disabled={!canEdit}
-                onChange={(e) => setModel(e.target.value)}
-              />
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-medium">{t("A inteligência que ele usa")}</h3>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="sa-empresa">{t("Empresa de inteligência artificial")}</Label>
+              <Select value={empresa} onValueChange={trocarEmpresa} disabled={!canEdit}>
+                <SelectTrigger id="sa-empresa">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPRESA_PADRAO}>{t("Padrão da organização")}</SelectItem>
+                  {PROVEDORES.filter(
+                    (p) => (provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) || p.id === empresa,
+                  ).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.rotulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
+            {empresa === EMPRESA_PADRAO ? (
+              <p className="text-xs text-muted-foreground">
+                {t("Usa a empresa, o modelo e a chave que a organização já escolheu.")}
+              </p>
+            ) : (
+              <>
+                <ModelPicker
+                  provider={empresa as Provider}
+                  value={model}
+                  onChange={(modelId) => setModel(modelId)}
+                  disabled={!canEdit}
+                  id="sa-modelo"
+                  placeholder={t("Modelo padrão da empresa")}
+                />
+                <CredentialPicker
+                  provider={empresa as Provider}
+                  credentials={credentials as unknown as CredentialRow[]}
+                  value={credentialId}
+                  onChange={setCredentialId}
+                  disabled={!canEdit}
+                  id="sa-credencial"
+                />
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
