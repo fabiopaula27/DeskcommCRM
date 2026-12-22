@@ -189,4 +189,34 @@ describe("CamposPersonalizadosClient", () => {
     expect(await screen.findByText(MENSAGEM_DO_TETO_DE_CAMPOS_DO_NEGOCIO)).toBeTruthy();
     expect(mockAction).not.toHaveBeenCalled();
   });
+
+  it("digitar o valor de uma condição gravada mantém o operador dela", async () => {
+    render(
+      <CamposPersonalizadosClient
+        funis={[
+          {
+            id: "f1",
+            name: "Vendas",
+            fields: [
+              { key: "origem", label: "Origem", type: "text" },
+              {
+                key: "detalhe",
+                label: "Detalhe",
+                type: "text",
+                mostrar_quando: { campo: "origem", operador: "contem", valor: "ind" },
+              },
+            ],
+          },
+        ]}
+        etapas={[]}
+        canEdit
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Detalhe" }));
+    fireEvent.change(screen.getByLabelText("Valor da condição"), { target: { value: "indicação" } });
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(mockAction).toHaveBeenCalledTimes(1));
+    const detalhe = mockAction.mock.calls[0]![1].fields!.find((c) => c.key === "detalhe");
+    expect(detalhe?.mostrar_quando).toEqual({ campo: "origem", operador: "contem", valor: "indicação" });
+  });
 });

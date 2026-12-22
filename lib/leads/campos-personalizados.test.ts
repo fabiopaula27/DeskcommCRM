@@ -147,4 +147,22 @@ describe("campos personalizados", () => {
       "c:negocio",
     ]);
   });
+
+  it("nome repetido (sem caixa, acento nem espaço) em outro campo é chave_repetida", () => {
+    const base: CustomFieldDef[] = [
+      { key: "prazo", label: "Prazo", type: "text" },
+      { key: "valor", label: "Valor", type: "text" },
+    ];
+    const r = salvarCampo(base, novo({ key: "valor", label: " prázo ", pertenceA: "negocio" }), "valor");
+    expect(r).toEqual({ ok: false, erro: "chave_repetida" });
+  });
+
+  it("editar mantendo o próprio nome continua passando", () => {
+    const base: CustomFieldDef[] = [
+      { key: "prazo", label: "Prazo", type: "text" },
+      { key: "valor", label: "Valor", type: "text" },
+    ];
+    const r = salvarCampo(base, novo({ key: "valor", label: "Valor", type: "number", pertenceA: "negocio" }), "valor");
+    expect(r.ok).toBe(true);
+  });
 });

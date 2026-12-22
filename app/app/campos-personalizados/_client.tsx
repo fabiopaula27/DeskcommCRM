@@ -485,8 +485,8 @@ export function CamposPersonalizadosClient({
                       value={c.mostrar_quando.valor === undefined ? "" : String(c.mostrar_quando.valor)}
                       onChange={(ev) =>
                         mudarCampo({
+                          // Sem operador, escreveMostrarQuando mantém o gravado (ou "igual" na nova).
                           mostrar_quando: escreveMostrarQuando(c.mostrar_quando, {
-                            operador: "igual",
                             valor: ev.target.value,
                           }),
                         })

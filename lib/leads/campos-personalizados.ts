@@ -51,6 +51,11 @@ export function chaveDoNome(nome: string): string {
   return chave.slice(0, 40).replace(/_+$/, "");
 }
 
+/** Nome para comparação: sem espaço nas pontas, sem caixa e sem acento. */
+function nomeComparavel(nome: string): string {
+  return nome.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
 function definicoes(campo: CampoDoFormulario): CustomFieldDef[] {
   const { pertenceA, ...base } = campo;
   const saida: CustomFieldDef[] = [];
@@ -69,6 +74,11 @@ export function salvarCampo(
   const novas = definicoes(chaveOriginal === null ? campo : { ...campo, key: chaveOriginal });
   // Key repetida em QUALQUER escopo quebraria o par "Ambos" (mesmo label/type).
   if (outros.some((o) => novas.some((n) => n.key === o.key))) {
+    return { ok: false, erro: "chave_repetida" };
+  }
+  // Dois campos com o mesmo nome no funil confundem quem preenche, mesmo com keys diferentes.
+  const nome = nomeComparavel(campo.label);
+  if (outros.some((o) => nomeComparavel(o.label) === nome)) {
     return { ok: false, erro: "chave_repetida" };
   }
 
