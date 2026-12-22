@@ -65,12 +65,14 @@ export function salvarCampo(
   chaveOriginal: string | null,
 ): { ok: true; campos: CustomFieldDef[] } | { ok: false; erro: "chave_repetida" | "teto" } {
   const outros = campos.filter((c) => c.key !== chaveOriginal);
-  const novas = definicoes(campo);
-  const colide = novas.some((n) =>
-    outros.some((o) => o.key === n.key && escopoDoCampo(o) === escopoDoCampo(n)),
-  );
-  if (colide) return { ok: false, erro: "chave_repetida" };
+  // A key é imutável na edição.
+  const novas = definicoes(chaveOriginal === null ? campo : { ...campo, key: chaveOriginal });
+  // Key repetida em QUALQUER escopo quebraria o par "Ambos" (mesmo label/type).
+  if (outros.some((o) => novas.some((n) => n.key === o.key))) {
+    return { ok: false, erro: "chave_repetida" };
+  }
 
+  // Regra-fonte: camposDoFunilPatchSchema / MAX_CAMPOS_DO_NEGOCIO em lib/schemas/settings.ts.
   const doNegocio = [...outros, ...novas].filter((c) => escopoDoCampo(c) === "negocio").length;
   if (doNegocio > MAX_CAMPOS_DO_NEGOCIO) return { ok: false, erro: "teto" };
 

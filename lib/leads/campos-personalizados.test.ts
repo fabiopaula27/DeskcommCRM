@@ -107,4 +107,42 @@ describe("campos personalizados", () => {
     ];
     expect(excluirCampo(base, "razao_social")).toEqual([base[2]]);
   });
+  it("criar recusa key que já existe em QUALQUER escopo", () => {
+    const base: CustomFieldDef[] = [
+      { key: "razao_social", label: "Razão Social", type: "text", escopo: "contato" },
+    ];
+    expect(salvarCampo(base, novo({ pertenceA: "negocio", type: "number" }), null)).toEqual({
+      ok: false,
+      erro: "chave_repetida",
+    });
+  });
+
+  it("editar força a key original (imutável)", () => {
+    const base: CustomFieldDef[] = [{ key: "a", label: "A", type: "text" }];
+    const r = salvarCampo(base, novo({ key: "b", label: "A2", pertenceA: "ambos" }), "a");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.campos.map((c) => c.key)).toEqual(["a", "a"]);
+  });
+
+  it("chaveDoNome de vazio é 'campo'", () => {
+    expect(chaveDoNome("")).toBe("campo");
+  });
+
+  it("editar 'negocio'→'ambos' põe o contato logo depois, na mesma posição", () => {
+    const base: CustomFieldDef[] = [
+      { key: "a", label: "A", type: "text" },
+      { key: "b", label: "B", type: "text" },
+      { key: "c", label: "C", type: "text" },
+    ];
+    const r = salvarCampo(base, novo({ key: "b", label: "B", pertenceA: "ambos" }), "b");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.campos.map((c) => `${c.key}:${c.escopo ?? "negocio"}`)).toEqual([
+      "a:negocio",
+      "b:negocio",
+      "b:contato",
+      "c:negocio",
+    ]);
+  });
 });
