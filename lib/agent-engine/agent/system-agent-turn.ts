@@ -131,6 +131,14 @@ export interface SaidaDoModelo {
   costCents: number | null;
 }
 
+/** Ação gravada pelo cron `avaliar-atendimento` (outcome `avaliacao`). */
+export interface AcaoDeAvaliacao {
+  tipo: "avaliacao";
+  nota: number;
+  comentario: string;
+  atendente_id: string | null;
+}
+
 export interface ExecucaoDoAgente {
   organization_id: string;
   system_agent_id: string;
@@ -139,7 +147,7 @@ export interface ExecucaoDoAgente {
   conversation_id: string | null;
   job_id: string | null;
   outcome: DesfechoDoAgente;
-  actions: AcaoDoTurno[];
+  actions: (AcaoDoTurno | AcaoDeAvaliacao)[];
   reason: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
@@ -174,8 +182,11 @@ export interface PortasDoTurno {
   modelo(entrada: {
     orgId: string;
     agente: AgenteDoTurno;
-    jobId: string;
+    /** `null` na avaliação do atendimento (cron): não há job de fila. */
+    jobId: string | null;
     contactId: string;
+    /** Rótulo de custo em `llm_calls`; ausente = `system_agent_turn`. */
+    purpose?: string;
     system: string;
     messages: ModelMessage[];
     tools: Record<string, Tool>;
@@ -792,7 +803,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         },
       };
     },
-    async modelo({ orgId, agente, jobId, contactId, system, messages, tools }) {
+    async modelo({ orgId, agente, jobId, contactId, purpose, system, messages, tools }) {
       const provider = await credencial(orgId, agente.credential_id);
       const saida = await runModelCall(
         pool,
@@ -801,7 +812,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
           tenantId: orgId,
           leadId: contactId,
           jobId,
-          purpose: "system_agent_turn",
+          purpose: purpose ?? "system_agent_turn",
           system,
           messages,
           tools,

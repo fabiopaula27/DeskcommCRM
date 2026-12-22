@@ -99,6 +99,6 @@ describe("resumoDoAgente — o limite diário só conta agiu e nada_a_fazer", ()
     } as unknown as SupabaseClient;
     const r = await resumoDoAgente(admin, "org", "ag", { limite: 5, hoje: "HOJE", seteDias: "SETE" });
     expect(r?.limite_atingido_hoje).toBe(false);
-    expect(filtroDoHoje).toEqual(["agiu", "nada_a_fazer"]);
+    expect(filtroDoHoje).toEqual(["agiu", "nada_a_fazer", "avaliacao"]);
   });
 });

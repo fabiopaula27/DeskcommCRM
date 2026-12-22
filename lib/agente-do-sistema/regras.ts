@@ -45,8 +45,10 @@ export function ferramentasPermitidas(p: Permissoes): string[] {
  * Os desfechos que gastam o limite diário — no worker e no resumo da tela, a
  * MESMA lista. `erro` fica fora: um erro sem escrita é re-tentado pela fila, e
  * contá-lo deixaria cinco re-tentativas de uma mensagem comerem o dia.
+ * `avaliacao` conta: é uma chamada ao modelo como as outras (cron
+ * `avaliar-atendimento`) e divide o mesmo teto do agente.
  */
-export const DESFECHOS_QUE_CONTAM_NO_LIMITE = ["agiu", "nada_a_fazer"] as const;
+export const DESFECHOS_QUE_CONTAM_NO_LIMITE = ["agiu", "nada_a_fazer", "avaliacao"] as const;
 
 export function dentroDoLimite(execucoesHoje: number, limite: number): boolean {
   return execucoesHoje < limite;

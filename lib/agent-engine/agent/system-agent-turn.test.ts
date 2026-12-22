@@ -546,7 +546,7 @@ describe("revisão final — a contagem do limite no worker", () => {
     const portas = criarPortasDoTurno(pool as never, { log: { info() {}, warn() {}, error() {} } } as never);
     const hoje = await portas.execucoesDesde(ORG, AGENTE, AGORA);
     expect(hoje).toBe(0);
-    expect(params).toContainEqual(["agiu", "nada_a_fazer"]);
+    expect(params).toContainEqual(["agiu", "nada_a_fazer", "avaliacao"]);
   });
 });
 

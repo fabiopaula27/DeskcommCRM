@@ -66,6 +66,9 @@ CRONS="
 */5 * * * *|60|api/v1/cron/handoff-devolucao
 */5 * * * *|60|api/v1/cron/rodizio-devolucao
 */5 * * * *|60|api/v1/cron/lead-sem-resposta
+# Avaliação do atendimento (agente do sistema, migration 9133): até 5 conversas
+# paradas por agente por rodada; uma chamada ao modelo cada, então o teto é largo.
+*/10 * * * *|120|api/v1/cron/avaliar-atendimento
 # A CAMPANHA. Minuto a minuto, e a rodada manda no máximo uma mensagem por
 # número: é o cron que dá a cadência base, e o ritmo da campanha e do canal
 # (channel_knobs + pacing_ledger) só sabem torná-la mais lenta.

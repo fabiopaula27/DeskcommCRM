@@ -436,6 +436,8 @@ export const AUDIT_ACTIONS = [
   "system_agent.deleted",
   "system_agent.example_uploaded",
   "system_agent.example_removed",
+  // Rodada do cron `avaliar-atendimento` que avaliou ao menos uma conversa (só com efeito).
+  "system_agent.service_evaluation",
   "followup_flow.created",
   "followup_flow.updated",
   "followup_flow.published",
