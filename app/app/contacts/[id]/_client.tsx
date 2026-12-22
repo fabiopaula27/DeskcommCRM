@@ -570,16 +570,34 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
                   {contact.birthdate ? contact.birthdate.split("-").reverse().join("/") : "—"}
                 </dd>
               </div>
-              {(contact.zip_code || contact.street || contact.city || contact.state) && (
-                <div className="sm:col-span-2">
-                  <dt className="text-xs uppercase text-muted-foreground">{t("Endereço")}</dt>
-                  <dd className="mt-1">
-                    {[contact.street, contact.number, contact.complement, contact.district, contact.city, contact.state, contact.zip_code]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </dd>
+              {/*
+                Tudo o que o "Editar contato" edita aparece aqui, cada campo no
+                seu rótulo e com "—" quando vazio (pedido do dono do produto,
+                2026-12-22): ninguém abre o Editar só para LER um dado. Cliente é
+                o padrão que o banco aplica ao tipo (migration 0763).
+              */}
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">{t("Tipo de contato")}</dt>
+                <dd className="mt-1">
+                  {contact.contact_type === "fornecedor" ? t("Fornecedor") : t("Cliente")}
+                </dd>
+              </div>
+              {(
+                [
+                  [t("CEP"), contact.zip_code],
+                  [t("UF"), contact.state],
+                  [t("Logradouro"), contact.street],
+                  [t("Número"), contact.number],
+                  [t("Complemento"), contact.complement],
+                  [t("Bairro"), contact.district],
+                  [t("Cidade"), contact.city],
+                ]
+              ).map(([rotulo, valor]) => (
+                <div key={rotulo}>
+                  <dt className="text-xs uppercase text-muted-foreground">{rotulo}</dt>
+                  <dd className="mt-1">{valor || "—"}</dd>
                 </div>
-              )}
+              ))}
               {/*
                 A origem sai do `source_metadata` quando ele tem algo melhor a
                 dizer, e cai na coluna `source` quando não tem. Antes esta linha
