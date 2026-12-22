@@ -27,8 +27,8 @@ describe("campos personalizados", () => {
     const linhas = linhasDoFunil("p1", campos);
     expect(linhas).toHaveLength(2);
     expect(linhas[0]).toMatchObject({ key: "razao_social", pertenceA: "ambos", pipelineId: "p1" });
-    expect(linhas[0].negocio).not.toBeNull();
-    expect(linhas[0].contato).not.toBeNull();
+    expect(linhas[0]?.negocio).not.toBeNull();
+    expect(linhas[0]?.contato).not.toBeNull();
     expect(linhas[1]).toMatchObject({ key: "cpf", pertenceA: "contato", negocio: null });
   });
 
@@ -44,8 +44,9 @@ describe("campos personalizados", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.campos).toHaveLength(2);
-    expect("escopo" in r.campos[0]).toBe(false);
-    expect(r.campos[1].escopo).toBe("contato");
+    expect(r.campos[0]).toBeDefined();
+    expect("escopo" in r.campos[0]!).toBe(false);
+    expect(r.campos[1]?.escopo).toBe("contato");
   });
 
   it("recusa key repetida no mesmo escopo", () => {
@@ -67,7 +68,8 @@ describe("campos personalizados", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.campos.map((c) => c.key)).toEqual(["a", "razao_social", "z"]);
-    expect("escopo" in r.campos[1]).toBe(false);
+    expect(r.campos[1]).toBeDefined();
+    expect("escopo" in r.campos[1]!).toBe(false);
   });
 
   it("editar label/type de 'ambos' muda as duas", () => {

@@ -132,6 +132,8 @@ describe("sidebarGroups", () => {
     expect(crm?.items.map((i) => i.href)).toEqual([
       "/app/kanban",
       "/app/contacts",
+      // Campos personalizados entrou no sidebar do CRM por decisão do dono do produto (2026-12-22).
+      "/app/campos-personalizados",
       "/app/tasks",
       // "/app/calls" (telefonia por SIP) NÃO entra aqui, e a ausência é a
       // decisão: o módulo é OPCIONAL e nasce desligado (doc 27), então a porta
@@ -184,6 +186,8 @@ describe("hubSections", () => {
       "/app/kanban",
       "/app/campaigns",
       "/app/contacts",
+      // Campos personalizados entrou no sidebar do CRM por decisão do dono do produto (2026-12-22).
+      "/app/campos-personalizados",
       "/app/companies",
       "/app/people",
       "/app/tasks",

@@ -185,9 +185,10 @@ describe("medição da folga (pergunta de aceite da issue #1341)", () => {
    * IA 3, canais 2, análise 3), medido aqui pelo módulo que alimenta o menu.
    */
   it("hoje: 15 itens no menu lateral, folga 0 (é o teto da dobra a 1280x900)", () => {
-    expect(itensNoMenuLateral(INTERFACE_COMPLETA)).toBe(17);
+    // Campos personalizados entrou no sidebar do CRM por decisão do dono do produto (2026-12-22).
+    expect(itensNoMenuLateral(INTERFACE_COMPLETA)).toBe(18);
     // `undefined` é o caminho de quem não tem escolha nenhuma gravada
-    expect(itensNoMenuLateral(undefined)).toBe(17);
+    expect(itensNoMenuLateral(undefined)).toBe(18);
   });
 
   /**
@@ -196,7 +197,8 @@ describe("medição da folga (pergunta de aceite da issue #1341)", () => {
    * tem como empurrar o instrumento de tela para o vermelho.
    */
   it("configuração COMPLETA (ninguém escolheu): 17 itens, folga 0 — igual a hoje", () => {
-    expect(itensNoMenuLateral(combinarInterfaces(completa, completa))).toBe(17);
+    // Campos personalizados entrou no sidebar do CRM por decisão do dono do produto (2026-12-22).
+    expect(itensNoMenuLateral(combinarInterfaces(completa, completa))).toBe(18);
   });
 
   it("configuração SIMPLIFICADA (empresa escolhe o preset): 7 itens, folga 10", () => {
