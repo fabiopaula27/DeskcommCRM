@@ -58,4 +58,19 @@ describe("DadosDoContratoForm", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Esta proposta não tem contato vinculado"));
     expect(screen.getByLabelText("Contratante — CNPJ/CPF")).toHaveValue("");
   });
+
+  it("o que é digitado enquanto a busca corre não se perde", async () => {
+    let responder: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (responder = r))));
+    render(<Harness inicial={vazio()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Puxar dados do contato" }));
+    fireEvent.change(screen.getByLabelText("Contratante — Telefone"), { target: { value: "16 1234" } });
+    fireEvent.change(screen.getByLabelText("Contratado — CEP"), { target: { value: "99999-000" } });
+    responder(
+      new Response(JSON.stringify({ data: { contratante: { ...parteVazia(), telefone: "000", cep: "14400-000" } } }), { status: 200 }),
+    );
+    await waitFor(() => expect(screen.getByLabelText("Contratante — CEP")).toHaveValue("14400-000"));
+    expect(screen.getByLabelText("Contratante — Telefone")).toHaveValue("16 1234");
+    expect(screen.getByLabelText("Contratado — CEP")).toHaveValue("99999-000");
+  });
 });

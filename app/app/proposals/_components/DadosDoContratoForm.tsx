@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,11 @@ const CAMPOS_DO_REPRESENTANTE: ReadonlyArray<{ chave: keyof Parte; rotulo: strin
 export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, propostaId }: DadosDoContratoFormProps) {
   const t = useT();
   const [puxando, setPuxando] = useState(false);
+  // O valor MAIS RECENTE: a resposta chega depois de digitações que o clique não viu.
+  const atual = useRef(contrato);
+  useEffect(() => {
+    atual.current = contrato;
+  }, [contrato]);
 
   /** Completa só os campos vazios do contratante; o "Salvar" do editor é quem grava. */
   async function puxarDoContato() {
@@ -53,7 +58,8 @@ export function DadosDoContratoForm({ contrato, onChange, desabilitado = false, 
         else toast.error(corpo?.error?.message ?? t("Não foi possível puxar os dados do contato"));
         return;
       }
-      onChange({ ...contrato, contratante: completarVazios(contrato.contratante, corpo.data.contratante) });
+      const agora = atual.current;
+      onChange({ ...agora, contratante: completarVazios(agora.contratante, corpo.data.contratante) });
       toast.success(t("Dados do contato preenchidos nos campos vazios"));
     } catch {
       toast.error(t("Não foi possível puxar os dados do contato"));

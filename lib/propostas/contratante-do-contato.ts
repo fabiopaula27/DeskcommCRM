@@ -60,7 +60,8 @@ export function contratanteDoContato(contato: ContatoParaContrato, definicoes: C
 
   parte.nome = (razao || nomeContato).slice(0, 200);
   parte.documento = cnpj.slice(0, 40);
-  parte.representante_nome = nomeContato.slice(0, 200);
+  // Sem razão social o contato já É o contratante: repetir o nome como representante seria ruído.
+  parte.representante_nome = razao ? nomeContato.slice(0, 200) : "";
   parte.representante_cpf = cpf.slice(0, 20);
   parte.endereco = [contato.street, contato.number, contato.complement, contato.district]
     .map(texto)

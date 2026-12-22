@@ -20123,6 +20123,7 @@ export const DICIONARIO: Traducoes = {
   "Dados do contato preenchidos nos campos vazios": { es: "Datos del contacto completados en los campos vacíos" },
   "Esta proposta não tem contato vinculado": { es: "Esta propuesta no tiene contacto vinculado" },
   "Não foi possível puxar os dados do contato": { es: "No fue posible traer los datos del contacto" },
+  "Proposta não encontrada.": { es: "Propuesta no encontrada." },
 };
 
 /**

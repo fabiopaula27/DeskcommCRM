@@ -35,6 +35,9 @@ describe("contratanteDoContato", () => {
   it("sem razão social, o nome é o do contato", () => {
     expect(contratanteDoContato({ ...base, custom_fields: {} }, []).nome).toBe("Fabio");
   });
+  it("sem razão social, o representante fica em branco (não repete o nome)", () => {
+    expect(contratanteDoContato({ ...base, custom_fields: {} }, []).representante_nome).toBe("");
+  });
   it("acha a razão social pelo rótulo da definição", () => {
     const p = contratanteDoContato({ ...base, custom_fields: { campo_x: "Beta SA" } }, [
       { key: "campo_x", label: "Razão Social", type: "text" },
