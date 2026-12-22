@@ -71,7 +71,6 @@ $$;
 revoke all on function public.fn_event_log_e_registro(text) from public, anon;
 grant execute on function public.fn_event_log_e_registro(text) to authenticated, service_role;
 
--- Backfill? NENHUM, e de propósito: as linhas antigas de `message.failed` já
--- nasceram `done` como registro e continuam legíveis como estão. Voltar uma
--- delas para `pending` faria o motor reprocessar evento velho — regra rodando
--- hoje por falha de entrega de semanas atrás, com o estado do contato de hoje.
+-- Backfill? NENHUM, e de propósito: as linhas antigas de `message.sending`,
+-- `message.sent` e `message.outbound` já nasceram `done` como registro. Voltar
+-- uma delas para `pending` acordaria o agente do sistema para mensagens velhas.

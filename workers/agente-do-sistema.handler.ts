@@ -75,13 +75,33 @@ export async function enfileirarTurnosDoAgenteDoSistema(
   agora: Date = new Date(),
 ): Promise<ResultadoDoEnfileiramento> {
   const orgId = row.organization_id;
-  const messageId = (row.payload?.["message_id"] as string | undefined) ?? row.entity_id ?? null;
+  const payloadMessageId = row.payload?.["message_id"] as string | undefined;
+  const saida = row.event_type !== "message.received";
+  // UM evento por mensagem de saída: só o do trigger `trg_messages_emit_event`
+  // conta, e ele SEMPRE carrega `message_id` no payload. A rota de envio do CRM
+  // (app/api/v1/messages/_handler.ts) emite um `message.sent` explícito a mais
+  // para a mesma linha, com payload `{status, conversation_id}` — sem
+  // `message_id` —, que chega depois do `message.sending` do trigger. Ele é
+  // descartado aqui, antes de qualquer leitura.
+  if (saida && !payloadMessageId) return { enfileirados: 0, motivo: "evento_duplicado_da_rota" };
+  const messageId = payloadMessageId ?? row.entity_id ?? null;
   if (!messageId) return { enfileirados: 0, motivo: "sem_message_id" };
+
+  // Saída: a mensagem é lida PRIMEIRO — texto da equipe custa uma consulta e
+  // nenhuma busca de agente.
+  let msg: MensagemDoEvento | null = null;
+  if (saida) {
+    msg = await p.mensagem(orgId, messageId);
+    if (!msg) return { enfileirados: 0, motivo: "mensagem_nao_encontrada" };
+    if (msg.direction === "outbound" && !tipoDaMidia(msg.type, msg.media_mime)) {
+      return { enfileirados: 0, motivo: "saida_sem_midia" };
+    }
+  }
 
   let agentes = await p.agentesLigados(orgId);
   if (agentes.length === 0) return { enfileirados: 0, motivo: "sem_agente" };
 
-  const msg = await p.mensagem(orgId, messageId);
+  msg ??= await p.mensagem(orgId, messageId);
   if (!msg) return { enfileirados: 0, motivo: "mensagem_nao_encontrada" };
   if (msg.direction === "outbound") {
     const tipo = tipoDaMidia(msg.type, msg.media_mime);

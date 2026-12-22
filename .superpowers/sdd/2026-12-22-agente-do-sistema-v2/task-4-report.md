@@ -21,3 +21,10 @@ Status: DONE — commit cfefc1708aa44c0f8edbaf826ccd71337fd1bc74
 - tests/unit/manifest-x-migrations.test.ts: 9 migrations 91xx sem `-- manifest:`.
 - `tsconfig.typecheck.json` estoura memória localmente (não medido).
 - `pnpm test:db` não rodado (a 9134 mexe em função do event_log).
+
+## Rodada de revisão 1
+- Um evento por mensagem de saída: só conta evento com `payload.message_id` (o trigger sempre põe). O `message.sent` explícito de `app/api/v1/messages/_handler.ts` tem payload `{status, conversation_id}` → descartado antes de qualquer leitura (`evento_duplicado_da_rota`). CRM = `message.sending` do trigger; eco fromMe = `message.sent` do trigger.
+- Saída: lê a mensagem ANTES de `agentesLigados`; texto da equipe = 1 consulta, sem busca de agente (testado).
+- Índice único parcial em job_queue NÃO criado: `enqueueJob` relança 23505 quando não há `sourceEventId`, e a re-tentativa da fila volta job para `pending` — com outro pending do mesmo agente/contato, o UPDATE de retry violaria o índice e quebraria a fila de outros kinds no mesmo worker. Resta a corrida check-then-insert (janela de ms entre dois eventos de mensagens distintas); o turno é idempotente na prática (lê as últimas mensagens).
+- Rodapé da 9134 corrigido; nota na spec (equipe = toda saída com mídia; com algum tipo configurado, não configurado não é lido).
+- Testes: 8 files, 119 passed; tsc -p tsconfig.json 0.

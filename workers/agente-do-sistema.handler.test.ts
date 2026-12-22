@@ -41,6 +41,7 @@ interface Cenario {
 function portas(c: Cenario = {}) {
   const enfileirados: { orgId: string; agentId: string; contactId: string; payload: Record<string, unknown>; runAfter: Date }[] = [];
   const orgsConsultadas: string[] = [];
+  const chamadas: string[] = [];
   const pendentes = c.pendentes ?? new Set<string>();
   const p: AgenteDoSistemaPortas = {
     async mensagem(orgId) {
@@ -53,6 +54,7 @@ function portas(c: Cenario = {}) {
     },
     async agentesLigados(orgId) {
       orgsConsultadas.push(orgId);
+      chamadas.push("agentesLigados");
       return c.agentes ?? [{ id: "ag-1", pipeline_ids: [PIPE] }];
     },
     async pipelineDoLeadAtivo(orgId) {
@@ -69,7 +71,7 @@ function portas(c: Cenario = {}) {
       pendentes.add(`${j.agentId}:${j.contactId}`);
     },
   };
-  return { p, enfileirados, orgsConsultadas };
+  return { p, enfileirados, orgsConsultadas, chamadas };
 }
 
 describe("agente do sistema — enfileira na mensagem recebida", () => {
@@ -253,5 +255,49 @@ describe("agente do sistema — mídia enviada pela equipe", () => {
     expect(r).toEqual([{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }]);
     expect(selects).toHaveLength(2);
     expect(filtros.filter(([k]) => k === "organization_id").every(([, v]) => v === ORG)).toBe(true);
+  });
+});
+
+describe("agente do sistema — um evento por mensagem de saída", () => {
+  const AG = [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true, media_settings: { foto: { ativo: true, origem: "equipe" } } }];
+  const doTrigger = (tipo: string): EventRow => ({
+    ...evento(),
+    event_type: tipo,
+    payload: { message_id: "msg-1", conversation_id: "conv-1", direction: "outbound" },
+  });
+  // O emit explícito da rota de envio (app/api/v1/messages/_handler.ts): sem message_id/direction no payload.
+  const doEnvioExplicito = (): EventRow => ({
+    ...evento(),
+    event_type: "message.sent",
+    payload: { status: "sending", conversation_id: "conv-1" },
+  });
+
+  it("o message.sent explícito da rota de envio é ignorado sem ler nada", async () => {
+    const { p, enfileirados, chamadas, orgsConsultadas } = portas({ direction: "outbound", type: "image", mime: "image/jpeg", agentes: AG });
+    const r = await enfileirarTurnosDoAgenteDoSistema(doEnvioExplicito(), p);
+    expect(r.motivo).toBe("evento_duplicado_da_rota");
+    expect(enfileirados).toHaveLength(0);
+    expect(chamadas).toHaveLength(0);
+    expect(orgsConsultadas).toHaveLength(0);
+  });
+
+  it("envio pelo CRM (message.sending do trigger + message.sent explícito): exatamente 1 job", async () => {
+    const { p, enfileirados } = portas({ direction: "outbound", type: "image", mime: "image/jpeg", agentes: AG });
+    await enfileirarTurnosDoAgenteDoSistema(doTrigger("message.sending"), p);
+    await enfileirarTurnosDoAgenteDoSistema(doEnvioExplicito(), p);
+    expect(enfileirados).toHaveLength(1);
+  });
+
+  it("eco fromMe (message.sent do trigger, com message_id): enfileira", async () => {
+    const { p, enfileirados } = portas({ direction: "outbound", type: "image", mime: "image/jpeg", agentes: AG });
+    expect((await enfileirarTurnosDoAgenteDoSistema(doTrigger("message.sent"), p)).enfileirados).toBe(1);
+    expect(enfileirados).toHaveLength(1);
+  });
+
+  it("texto da equipe: uma leitura da mensagem e nenhuma consulta de agentes", async () => {
+    const { p, chamadas } = portas({ direction: "outbound", agentes: AG });
+    const r = await enfileirarTurnosDoAgenteDoSistema(doTrigger("message.sending"), p);
+    expect(r.motivo).toBe("saida_sem_midia");
+    expect(chamadas).not.toContain("agentesLigados");
   });
 });
