@@ -497,7 +497,7 @@ export function SystemAgentForm({
                 {t("A conversa é avaliada depois desse tempo sem mensagem nova. De meia hora a 168 horas.")}
               </p>
               {!horasValidas ? (
-                <p className="text-xs text-destructive">{t("Use um valor entre 0,5 e 168 horas.")}</p>
+                <p className="text-xs text-destructive">{t("Use um valor entre 0,5 e 168 horas, de meia em meia hora.")}</p>
               ) : null}
             </div>
           ) : null}
@@ -581,9 +581,11 @@ export function SystemAgentForm({
                               }}
                             />
                           ) : null}
-                          <p className="text-xs text-muted-foreground">
-                            {t("O exemplo é salvo na hora, sem precisar clicar em Salvar.")}
-                          </p>
+                          {canEdit ? (
+                            <p className="text-xs text-muted-foreground">
+                              {t("O exemplo é salvo na hora, sem precisar clicar em Salvar.")}
+                            </p>
+                          ) : null}
                           <p className="text-xs text-muted-foreground">
                             {tipo === "foto"
                               ? t("Mostra à IA como é uma foto típica. JPG, PNG ou WebP, até 10 MB.")

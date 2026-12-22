@@ -20090,7 +20090,7 @@ export const DICIONARIO: Traducoes = {
   "O exemplo é salvo na hora, sem precisar clicar em Salvar.": { es: "El ejemplo se guarda al instante, sin necesidad de pulsar Guardar." },
   "Avaliar depois de (horas paradas)": { es: "Evaluar después de (horas detenida)" },
   "A conversa é avaliada depois desse tempo sem mensagem nova. De meia hora a 168 horas.": { es: "La conversación se evalúa tras este tiempo sin mensajes nuevos. De media hora a 168 horas." },
-  "Use um valor entre 0,5 e 168 horas.": { es: "Usa un valor entre 0,5 y 168 horas." },
+  "Use um valor entre 0,5 e 168 horas, de meia em meia hora.": { es: "Usa un valor entre 0,5 y 168 horas, de media en media hora." },
   "Avaliação": { es: "Evaluación" },
   "Agiu": { es: "Actuó" },
   "Nada a fazer": { es: "Nada que hacer" },
