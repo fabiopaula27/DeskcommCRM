@@ -75923,7 +75923,6 @@ alter table public.platform_news_reads enable row level security;
 revoke all on table public.platform_news from anon, authenticated;
 revoke all on table public.platform_news_reads from anon, authenticated;
 -- ---- fim novidades (migration 9130) ----
-=======
 
 -- ---- meta embedded signup (migration 9130) ----
 alter table public.platform_meta_app
