@@ -434,6 +434,8 @@ export const AUDIT_ACTIONS = [
   "system_agent.created",
   "system_agent.updated",
   "system_agent.deleted",
+  "system_agent.example_uploaded",
+  "system_agent.example_removed",
   "followup_flow.created",
   "followup_flow.updated",
   "followup_flow.published",

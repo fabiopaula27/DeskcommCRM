@@ -4,7 +4,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecidos";
-import { SYSTEM_AGENT_COLUMNS, UUID_RX } from "@/lib/agente-do-sistema/api";
+import { UUID_RX, lerComFallbackDeColunas } from "@/lib/agente-do-sistema/api";
 import { SystemAgentEditor, type CredentialLite, type OtherAgentLite, type SystemAgentRow } from "../_form";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,9 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
   const orgId = activeOrg.orgId;
 
   const [{ data: agentRow }, { data: others }, { data: pipelines }, { data: credentials }, provedoresOferecidos] = await Promise.all([
-    admin.from("system_agents").select(SYSTEM_AGENT_COLUMNS).eq("id", id).eq("organization_id", orgId).maybeSingle(),
+    lerComFallbackDeColunas((colunas) =>
+      admin.from("system_agents").select(colunas).eq("id", id).eq("organization_id", orgId).maybeSingle(),
+    ),
     admin.from("system_agents").select("id, name, pipeline_ids").eq("organization_id", orgId).neq("id", id),
     admin.from("crm_pipelines").select("id, name").eq("organization_id", orgId).order("name", { ascending: true }),
     admin

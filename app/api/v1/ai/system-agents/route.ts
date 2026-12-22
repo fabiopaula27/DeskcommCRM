@@ -16,7 +16,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
-import { SYSTEM_AGENT_COLUMNS, referenciaInvalida } from "@/lib/agente-do-sistema/api";
+import { SYSTEM_AGENT_COLUMNS, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
 
 export const dynamic = "force-dynamic";
 
@@ -26,11 +26,14 @@ export async function GET(_req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const organizationId = authz.org.orgId;
 
-  const { data, error } = await createAdminClient()
-    .from("system_agents")
-    .select(SYSTEM_AGENT_COLUMNS)
-    .eq("organization_id", organizationId)
-    .order("created_at", { ascending: true });
+  const admin = createAdminClient();
+  const { data, error } = await lerComFallbackDeColunas((colunas) =>
+    admin
+      .from("system_agents")
+      .select(colunas)
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: true }),
+  );
   if (error) return fail("internal_error", "Erro ao listar agentes do sistema.", 500, { requestId });
 
   return ok({ agents: data ?? [] }, { requestId });
@@ -57,6 +60,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", "Campos inválidos.", 422, { requestId, details: parsed.error.flatten() });
   }
   const input = parsed.data;
+  // O agente ainda não existe: não há pasta de exemplo a apontar. O exemplo
+  // sobe depois, pela rota `[id]/exemplo`.
+  if (Object.values(input.media_settings).some((c) => c?.exemplo_path)) {
+    return fail("validation_failed", "O exemplo é enviado depois que o agente existe.", 422, {
+      requestId,
+      details: { field: "media_settings" },
+    });
+  }
 
   const admin = createAdminClient();
   let invalido: Awaited<ReturnType<typeof referenciaInvalida>>;
@@ -85,6 +96,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       enabled: input.enabled,
       credential_id: input.credential_id ?? null,
       model: input.model ?? null,
+      media_settings: input.media_settings,
+      evaluate_after_minutes: input.evaluate_after_minutes,
       created_by: userId,
     })
     .select("id")

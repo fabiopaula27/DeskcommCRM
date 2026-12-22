@@ -109,6 +109,8 @@ function rotuloDaPermissao(chave: Chave, t: Traduzir): string {
       return t("Abrir aviso na Central");
     case "ganho_perda":
       return t("Marcar como ganho ou perdido");
+    case "avaliar":
+      return t("Avaliar o atendimento");
   }
 }
 

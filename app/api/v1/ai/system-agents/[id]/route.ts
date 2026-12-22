@@ -15,8 +15,15 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CHAVES_DE_PERMISSAO, PERMISSOES_PADRAO, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
-import { SYSTEM_AGENT_COLUMNS, UUID_RX, referenciaInvalida } from "@/lib/agente-do-sistema/api";
+import {
+  AVALIAR_APOS_MAX,
+  AVALIAR_APOS_MIN,
+  CHAVES_DE_PERMISSAO,
+  PERMISSOES_PADRAO,
+  systemAgentInputSchema,
+} from "@/lib/agente-do-sistema/config";
+import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
+import { exemploPertenceAoAgente, mediaSettingsSchema } from "@/lib/agente-do-sistema/media-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +52,8 @@ const patchSchema = z
     enabled: z.boolean().optional(),
     credential_id: shape.credential_id,
     model: shape.model,
+    media_settings: mediaSettingsSchema.optional(),
+    evaluate_after_minutes: z.number().int().min(AVALIAR_APOS_MIN).max(AVALIAR_APOS_MAX).optional(),
   })
   .strict();
 
@@ -56,12 +65,10 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "system_agents" });
   if (!authz.ok) return authz.response;
 
-  const { data, error } = await createAdminClient()
-    .from("system_agents")
-    .select(SYSTEM_AGENT_COLUMNS)
-    .eq("id", id)
-    .eq("organization_id", authz.org.orgId)
-    .maybeSingle();
+  const admin = createAdminClient();
+  const { data, error } = await lerComFallbackDeColunas((colunas) =>
+    admin.from("system_agents").select(colunas).eq("id", id).eq("organization_id", authz.org.orgId).maybeSingle(),
+  );
   if (error) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
   if (!data) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 
@@ -93,6 +100,15 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const input = parsed.data;
   if (Object.keys(input).length === 0) {
     return fail("validation_failed", "Nada para atualizar.", 422, { requestId });
+  }
+
+  for (const cfg of Object.values(input.media_settings ?? {})) {
+    if (cfg?.exemplo_path && !exemploPertenceAoAgente(cfg.exemplo_path, organizationId, id)) {
+      return fail("validation_failed", "Exemplo não pertence a este agente.", 422, {
+        requestId,
+        details: { field: "media_settings" },
+      });
+    }
   }
 
   const admin = createAdminClient();
@@ -130,13 +146,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     update.permissions = { ...base, ...recebidas };
   }
 
-  const { data, error } = await admin
-    .from("system_agents")
-    .update(update)
-    .eq("id", id)
-    .eq("organization_id", organizationId)
-    .select(SYSTEM_AGENT_COLUMNS)
-    .maybeSingle();
+  // `update` só ganha as colunas novas quando o operador as mandou; sem a 9133
+  // aplicada, o PATCH dos campos antigos ainda funciona (a releitura recua).
+  const { data, error } = await lerComFallbackDeColunas((colunas) =>
+    admin
+      .from("system_agents")
+      .update(update)
+      .eq("id", id)
+      .eq("organization_id", organizationId)
+      .select(colunas)
+      .maybeSingle(),
+  );
   if (error) return fail("internal_error", "Erro ao atualizar agente do sistema.", 500, { requestId });
   if (!data) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
 

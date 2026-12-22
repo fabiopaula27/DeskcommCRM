@@ -25,6 +25,8 @@ const POR_PERMISSAO: Record<keyof Permissoes, string[]> = {
   tarefa: ["criar_tarefa"],
   central: ["abrir_aviso_central"],
   ganho_perda: [],
+  // Avaliar é do cron de avaliação, não de uma ferramenta do turno.
+  avaliar: [],
 };
 
 function proibida(nome: string): boolean {

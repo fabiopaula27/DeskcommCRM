@@ -7,8 +7,30 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export const SYSTEM_AGENT_COLUMNS =
+/** Colunas que existem desde a 9127 — o piso quando a 9133 ainda não foi aplicada. */
+export const SYSTEM_AGENT_COLUMNS_LEGADO =
   "id, name, enabled, instructions, credential_id, model, pipeline_ids, permissions, read_media, daily_run_limit, created_at, updated_at";
+
+export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_LEGADO}, media_settings, evaluate_after_minutes`;
+
+/**
+ * Banco sem a migration 9133 (a imagem nova sobe antes do `update.sh` aplicar o
+ * baseline): selecionar as colunas novas falha com 42703 e derrubaria a tela do
+ * agente. Quem LÊ tenta o conjunto completo e, nesse erro específico, repete só
+ * com o legado — `media_settings` e `evaluate_after_minutes` faltam no resultado
+ * e os leitores aplicam o padrão (`normalizarMediaSettings`). A ESCRITA dessas
+ * colunas não tem fallback: falha com erro claro.
+ */
+export async function lerComFallbackDeColunas<T extends { error: { code?: string; message?: string } | null }>(
+  consulta: (colunas: string) => PromiseLike<T>,
+): Promise<T> {
+  const r = await consulta(SYSTEM_AGENT_COLUMNS);
+  const e = r.error;
+  if (e && (e.code === "42703" || /media_settings|evaluate_after_minutes/.test(e.message ?? ""))) {
+    return consulta(SYSTEM_AGENT_COLUMNS_LEGADO);
+  }
+  return r;
+}
 
 /**
  * Colunas do histórico. Nenhuma traz texto de mensagem: a tabela não guarda

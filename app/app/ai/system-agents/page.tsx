@@ -4,7 +4,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { SYSTEM_AGENT_COLUMNS } from "@/lib/agente-do-sistema/api";
+import { lerComFallbackDeColunas } from "@/lib/agente-do-sistema/api";
 import { inicioDoDia } from "@/lib/agente-do-sistema/regras";
 import { resumoDoAgente } from "@/lib/agente-do-sistema/resumo";
 import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
@@ -35,16 +35,18 @@ export default async function SystemAgentsPage() {
   const seteDias = new Date(agora.getTime() - SETE_DIAS_MS).toISOString();
 
   const [{ data: agentRows }, { data: pipelineRows }] = await Promise.all([
-    admin
-      .from("system_agents")
-      .select(SYSTEM_AGENT_COLUMNS)
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: true }),
+    lerComFallbackDeColunas((colunas) =>
+      admin
+        .from("system_agents")
+        .select(colunas)
+        .eq("organization_id", orgId)
+        .order("created_at", { ascending: true }),
+    ),
     admin.from("crm_pipelines").select("id, name").eq("organization_id", orgId),
   ]);
 
   const nomeDoFunil = new Map((pipelineRows ?? []).map((p) => [p.id as string, p.name as string]));
-  const linhas = (agentRows ?? []) as Array<{
+  const linhas = (agentRows ?? []) as unknown as Array<{
     id: string;
     name: string;
     enabled: boolean;

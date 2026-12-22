@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { mediaSettingsSchema } from "./media-settings";
+
 export const CHAVES_DE_PERMISSAO = [
   "mover_etapa",
   "etiquetas",
@@ -9,6 +11,7 @@ export const CHAVES_DE_PERMISSAO = [
   "tarefa",
   "central",
   "ganho_perda",
+  "avaliar",
 ] as const;
 
 export type Permissoes = Record<(typeof CHAVES_DE_PERMISSAO)[number], boolean>;
@@ -22,9 +25,15 @@ export const PERMISSOES_PADRAO: Permissoes = {
   tarefa: false,
   central: false,
   ganho_perda: false,
+  avaliar: false,
 };
 
 export const LIMITE_DIARIO_PADRAO = 500;
+
+/** Minutos parado antes de o atendimento ser avaliado (migration 9133). */
+export const AVALIAR_APOS_MIN = 30;
+export const AVALIAR_APOS_MAX = 10080;
+export const AVALIAR_APOS_PADRAO = 120;
 
 const permissoesSchema = z
   .object({
@@ -36,6 +45,7 @@ const permissoesSchema = z
     tarefa: z.boolean(),
     central: z.boolean(),
     ganho_perda: z.boolean(),
+    avaliar: z.boolean(),
   })
   .partial()
   .strict()
@@ -55,6 +65,8 @@ export const systemAgentInputSchema = z.object({
   enabled: z.boolean().default(false),
   credential_id: z.string().uuid().nullable().optional(),
   model: z.string().max(200).nullable().optional(),
+  media_settings: mediaSettingsSchema.default({}),
+  evaluate_after_minutes: z.number().int().min(AVALIAR_APOS_MIN).max(AVALIAR_APOS_MAX).default(AVALIAR_APOS_PADRAO),
 });
 
 export type SystemAgentInput = z.infer<typeof systemAgentInputSchema>;

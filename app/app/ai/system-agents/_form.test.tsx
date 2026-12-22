@@ -66,12 +66,12 @@ function renderizar(over: Partial<React.ComponentProps<typeof SystemAgentForm>> 
 }
 
 describe("SystemAgentForm", () => {
-  it("renderiza as 8 permissões com o padrão on/on/on/on/off/off/off/off", () => {
+  it("renderiza as 9 permissões com o padrão on/on/on/on/off/off/off/off/off", () => {
     renderizar();
     const switches = screen.getAllByRole("switch", { name: /^Permissão:/ });
-    expect(switches).toHaveLength(8);
+    expect(switches).toHaveLength(9);
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
-      "true", "true", "true", "true", "false", "false", "false", "false",
+      "true", "true", "true", "true", "false", "false", "false", "false", "false",
     ]);
     expect(screen.getByText("Este agente nunca envia mensagens ao cliente.")).toBeTruthy();
   });

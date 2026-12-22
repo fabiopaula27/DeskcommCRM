@@ -13516,6 +13516,116 @@ export type Database = {
           },
         ];
       };
+      system_agent_runs: {
+        Row: {
+          actions: Json;
+          contact_id: string | null;
+          conversation_id: string | null;
+          cost_usd_micros: number | null;
+          created_at: string;
+          id: string;
+          input_tokens: number | null;
+          job_id: string | null;
+          lead_id: string | null;
+          organization_id: string;
+          output_tokens: number | null;
+          outcome: string;
+          reason: string | null;
+          system_agent_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actions?: Json;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          cost_usd_micros?: number | null;
+          created_at?: string;
+          id?: string;
+          input_tokens?: number | null;
+          job_id?: string | null;
+          lead_id?: string | null;
+          organization_id: string;
+          output_tokens?: number | null;
+          outcome: string;
+          reason?: string | null;
+          system_agent_id: string;
+        };
+        Update: {
+          actions?: Json;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          cost_usd_micros?: number | null;
+          created_at?: string;
+          id?: string;
+          input_tokens?: number | null;
+          job_id?: string | null;
+          lead_id?: string | null;
+          organization_id?: string;
+          output_tokens?: number | null;
+          outcome?: string;
+          reason?: string | null;
+          system_agent_id?: string;
+        };
+        Relationships: [];
+      };
+      system_agents: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          credential_id: string | null;
+          daily_run_limit: number;
+          enabled: boolean;
+          evaluate_after_minutes: number;
+          id: string;
+          instructions: string;
+          media_settings: Json;
+          model: string | null;
+          name: string;
+          organization_id: string;
+          permissions: Json;
+          pipeline_ids: string[];
+          read_media: boolean;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          credential_id?: string | null;
+          daily_run_limit?: number;
+          enabled?: boolean;
+          evaluate_after_minutes?: number;
+          id?: string;
+          instructions?: string;
+          media_settings?: Json;
+          model?: string | null;
+          name: string;
+          organization_id: string;
+          permissions?: Json;
+          pipeline_ids?: string[];
+          read_media?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          credential_id?: string | null;
+          daily_run_limit?: number;
+          enabled?: boolean;
+          evaluate_after_minutes?: number;
+          id?: string;
+          instructions?: string;
+          media_settings?: Json;
+          model?: string | null;
+          name?: string;
+          organization_id?: string;
+          permissions?: Json;
+          pipeline_ids?: string[];
+          read_media?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       system_update_runs: {
         Row: {
           dispatched_at: string;

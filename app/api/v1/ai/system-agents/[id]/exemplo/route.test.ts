@@ -1,0 +1,138 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+import { audit } from "@/lib/audit";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+import { AGENT_ID, ORG_ID, makeAdmin, mockPapel, type Op } from "../../test-helpers";
+
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+
+const ctx = { params: Promise.resolve({ id: AGENT_ID }) };
+const URL_ = `http://localhost/api/v1/ai/system-agents/${AGENT_ID}/exemplo`;
+
+function setup(existe = true, media: unknown = {}) {
+  const a = makeAdmin((op: Op) => {
+    if (op.table !== "system_agents") return {};
+    if (op.op === "update") return { data: null };
+    return { data: existe ? { id: AGENT_ID, media_settings: media } : null };
+  });
+  const upload = vi.fn(async () => ({ error: null }));
+  const remove = vi.fn(async () => ({ error: null }));
+  const from = vi.fn(() => ({ upload, remove }));
+  (a.client as unknown as { storage: unknown }).storage = { from };
+  vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+  return { a, upload, remove, from };
+}
+
+function envio(tipo: string, arquivo: File | null) {
+  const fd = new FormData();
+  fd.set("tipo", tipo);
+  if (arquivo) fd.set("arquivo", arquivo);
+  return new NextRequest(URL_, { method: "POST", body: fd });
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("POST /api/v1/ai/system-agents/:id/exemplo", () => {
+  it("foto png: sobe no caminho da org/agente, grava exemplo_path e audita", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    const res = await POST(envio("foto", new File([new Uint8Array(10)], "x.png", { type: "image/png" })), ctx);
+    expect(res.status).toBe(201);
+    const path = `${ORG_ID}/system-agents/${AGENT_ID}/foto-exemplo.png`;
+    expect(s.from).toHaveBeenCalledWith("internal-media");
+    expect(s.upload).toHaveBeenCalledWith(path, expect.anything(), expect.objectContaining({ contentType: "image/png" }));
+    const up = s.a.ops.find((o) => o.op === "update");
+    expect(up?.payload).toEqual({
+      media_settings: { foto: { ativo: false, origem: "equipe", instrucao: "", exemplo_path: path } },
+    });
+    expect(up?.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
+    expect(((await res.json()) as { data: { exemplo_path: string } }).data.exemplo_path).toBe(path);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system_agent.example_uploaded" }));
+  });
+
+  it("MIME errado para o tipo → 415 e nada sobe (pdf como foto; png como documento)", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    expect((await POST(envio("foto", new File([new Uint8Array(1)], "x.pdf", { type: "application/pdf" })), ctx)).status).toBe(415);
+    expect((await POST(envio("documento", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx)).status).toBe(415);
+    expect(s.upload).not.toHaveBeenCalled();
+  });
+
+  it("mais de 10 MB → 413", async () => {
+    mockPapel("admin");
+    const s = setup();
+    const { POST } = await import("./route");
+    const grande = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "x.pdf", { type: "application/pdf" });
+    expect((await POST(envio("documento", grande), ctx)).status).toBe(413);
+    expect(s.upload).not.toHaveBeenCalled();
+  });
+
+  it("tipo inválido → 422; sem arquivo → 422", async () => {
+    mockPapel("admin");
+    setup();
+    const { POST } = await import("./route");
+    expect((await POST(envio("audio", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx)).status).toBe(422);
+    expect((await POST(envio("foto", null), ctx)).status).toBe(422);
+  });
+
+  it("agente de outra organização → 404 e nada sobe; consulta filtra a org", async () => {
+    mockPapel("admin");
+    const s = setup(false);
+    const { POST } = await import("./route");
+    const res = await POST(envio("foto", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx);
+    expect(res.status).toBe(404);
+    expect(s.upload).not.toHaveBeenCalled();
+    expect(s.a.ops[0]?.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
+  });
+
+  it("manager → 403", async () => {
+    mockPapel("manager");
+    setup();
+    const { POST } = await import("./route");
+    const res = await POST(envio("foto", new File([new Uint8Array(1)], "x.png", { type: "image/png" })), ctx);
+    expect(res.status).toBe(403);
+  });
+
+  it("trocar png por jpg remove o arquivo antigo", async () => {
+    mockPapel("admin");
+    const antigo = `${ORG_ID}/system-agents/${AGENT_ID}/foto-exemplo.png`;
+    const s = setup(true, { foto: { ativo: true, origem: "lead", instrucao: "i", exemplo_path: antigo } });
+    const { POST } = await import("./route");
+    await POST(envio("foto", new File([new Uint8Array(1)], "x.jpg", { type: "image/jpeg" })), ctx);
+    expect(s.remove).toHaveBeenCalledWith([antigo]);
+    const up = s.a.ops.find((o) => o.op === "update")?.payload as { media_settings: { foto: { origem: string; instrucao: string } } };
+    expect(up.media_settings.foto.origem).toBe("lead");
+    expect(up.media_settings.foto.instrucao).toBe("i");
+  });
+});
+
+describe("DELETE /api/v1/ai/system-agents/:id/exemplo", () => {
+  it("remove o arquivo, zera exemplo_path e audita", async () => {
+    mockPapel("admin");
+    const path = `${ORG_ID}/system-agents/${AGENT_ID}/documento-exemplo.pdf`;
+    const s = setup(true, { documento: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: path } });
+    const { DELETE } = await import("./route");
+    const res = await DELETE(new NextRequest(`${URL_}?tipo=documento`, { method: "DELETE" }), ctx);
+    expect(res.status).toBe(200);
+    expect(s.remove).toHaveBeenCalledWith([path]);
+    expect(s.a.ops.find((o) => o.op === "update")?.payload).toEqual({
+      media_settings: { documento: { ativo: true, origem: "equipe", instrucao: "", exemplo_path: null } },
+    });
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system_agent.example_removed" }));
+  });
+
+  it("tipo ausente → 422", async () => {
+    mockPapel("admin");
+    setup();
+    const { DELETE } = await import("./route");
+    expect((await DELETE(new NextRequest(URL_, { method: "DELETE" }), ctx)).status).toBe(422);
+  });
+});
