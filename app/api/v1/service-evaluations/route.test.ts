@@ -32,6 +32,7 @@ function admin(linhas: unknown[]) {
       const dados = org === ORG_ID ? linhas : [];
       return { data: op.op === "select" && op.filters.some((f) => f[1] === "id") ? (dados[0] ?? null) : dados };
     }
+    if (op.table === "user_organizations") return { data: [{ user_id: USER }] };
     if (op.table === "contacts") return { data: [{ id: CONTATO, name: "Maria" }] };
     return {};
   });
@@ -53,6 +54,14 @@ describe("GET /api/v1/service-evaluations", () => {
     expect((await GET(get(`?conversation_id=${CONV}&limit=500`))).status).toBe(400);
   });
 
+  it("from > to → 400", async () => {
+    mockPapel("viewer");
+    vi.mocked(createAdminClient).mockReturnValue(admin([]).client as never);
+    const { GET } = await import("./route");
+    const res = await GET(get("?from=2026-12-22T10:00:00Z&to=2026-12-21T10:00:00Z"));
+    expect(res.status).toBe(400);
+  });
+
   it("sem filtro de escopo ou período → 400", async () => {
     mockPapel("viewer");
     vi.mocked(createAdminClient).mockReturnValue(admin([]).client as never);
@@ -71,6 +80,8 @@ describe("GET /api/v1/service-evaluations", () => {
     expect(body.data[0]).toMatchObject({ user_nome: "Ana", contato_nome: "Maria", nota_geral: 82.5 });
     const op = a.ops.find((o) => o.table === "service_evaluations")!;
     expect(op.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
+    const m = a.ops.find((o) => o.table === "user_organizations")!;
+    expect(m.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
   });
 
   it("org sem avaliações → lista vazia", async () => {
@@ -88,10 +99,13 @@ describe("GET /api/v1/service-evaluations/[id]", () => {
 
   it("devolve a avaliação da própria org", async () => {
     mockPapel("viewer");
-    vi.mocked(createAdminClient).mockReturnValue(admin([LINHA]).client as never);
+    const a = admin([LINHA]);
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
     const { GET } = await import("./[id]/route");
     const res = await GET(get(""), ctx(OUTRA_ORG_LINHA));
     expect(res.status).toBe(200);
+    const op = a.ops.find((o) => o.table === "service_evaluations")!;
+    expect(op.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
   });
 
   it("avaliação inexistente/de outra org → 404", async () => {

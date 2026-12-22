@@ -44,7 +44,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (f.system_agent_id) q = q.eq("system_agent_id", f.system_agent_id);
   if (f.from) q = q.gte("created_at", f.from);
   if (f.to) q = q.lte("created_at", f.to);
-  const { data, error } = await q.order("created_at", { ascending: false }).limit(f.limit + 1);
+  const { data, error } = await q.order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(f.limit + 1);
   if (error) return fail("internal_error", "Erro ao listar avaliações.", 500, { requestId });
 
   const todas = (data ?? []) as unknown as Parameters<typeof montarAvaliacao>[0][];

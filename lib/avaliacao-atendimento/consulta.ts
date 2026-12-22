@@ -37,6 +37,7 @@ export type AvaliacaoDoAtendimento = {
 export const COLUNAS_DA_AVALIACAO =
   "id, system_agent_id, conversation_id, lead_id, contact_id, user_id, tipo_atendimento, perfis, nota_geral, classificacao, notas, pontos_positivos, pontos_negativos, evidencias, falhas, recomendacoes, tempos, confianca, status, ultima_mensagem_em, modelo, created_at";
 
+const LOTE_DO_AUTH = 5;
 export const LIMITE_PADRAO = 50;
 export const LIMITE_MAXIMO = 200;
 
@@ -51,6 +52,9 @@ export const filtrosDaListaSchema = z
     from: data.optional(),
     to: data.optional(),
     limit: z.coerce.number().int().min(1).max(LIMITE_MAXIMO).default(LIMITE_PADRAO),
+  })
+  .refine((f) => !f.from || !f.to || Date.parse(f.from) <= Date.parse(f.to), {
+    message: "from deve ser anterior ou igual a to.",
   })
   .refine((f) => f.conversation_id || f.lead_id || f.system_agent_id || f.from || f.to, {
     message: "Informe conversation_id, lead_id, system_agent_id ou um período (from/to).",
@@ -102,16 +106,29 @@ export async function resolverNomes(
       .in("id", contactIds);
     for (const c of (data ?? []) as Array<{ id: string; name: string | null }>) contatos.set(c.id, c.name);
   }
-  await Promise.all(
-    userIds.map(async (id) => {
-      try {
-        const { data } = await admin.auth.admin.getUserById(id);
-        const u = data?.user;
-        users.set(id, (u?.user_metadata?.full_name as string | undefined) ?? u?.email ?? null);
-      } catch {
-        users.set(id, null);
-      }
-    }),
-  );
+  if (userIds.length > 0) {
+    // Só quem é (ou foi) membro desta organização tem o nome resolvido.
+    const { data: membros } = await admin
+      .from("user_organizations")
+      .select("user_id")
+      .eq("organization_id", organizationId)
+      .in("user_id", userIds);
+    const daOrg = [...new Set(((membros ?? []) as Array<{ user_id: string }>).map((m) => m.user_id))];
+    // O nome mora só em auth.users (user_metadata): não há tabela pública com ele.
+    // Lotes pequenos, para não abrir dezenas de chamadas simultâneas ao Auth.
+    for (let i = 0; i < daOrg.length; i += LOTE_DO_AUTH) {
+      await Promise.all(
+        daOrg.slice(i, i + LOTE_DO_AUTH).map(async (id) => {
+          try {
+            const { data } = await admin.auth.admin.getUserById(id);
+            const u = data?.user;
+            users.set(id, (u?.user_metadata?.full_name as string | undefined) ?? u?.email ?? null);
+          } catch {
+            users.set(id, null);
+          }
+        }),
+      );
+    }
+  }
   return { users, contatos };
 }
