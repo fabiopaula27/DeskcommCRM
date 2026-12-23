@@ -158,12 +158,16 @@ function descreverCriterios(config: ConfigDeAvaliacao): string {
 
 function hhmm(iso: string, fuso: string): string {
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
+    // HH:MM só para o prompt do avaliador — sem idioma: monta das partes.
+    const partes = new Intl.DateTimeFormat(undefined, {
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false,
+      hourCycle: "h23",
       timeZone: fuso,
-    }).format(new Date(iso));
+    }).formatToParts(new Date(iso));
+    const h = partes.find((x) => x.type === "hour")?.value ?? "00";
+    const m = partes.find((x) => x.type === "minute")?.value ?? "00";
+    return `${h.padStart(2, "0")}:${m.padStart(2, "0")}`;
   } catch {
     return iso.slice(11, 16);
   }
