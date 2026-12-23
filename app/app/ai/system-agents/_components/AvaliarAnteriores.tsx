@@ -46,7 +46,12 @@ const diasValidos = (n: number) => Number.isInteger(n) && n >= JANELA_DIAS_MIN &
 export function mensagemDeErro(e: unknown, t: Traduzir): string {
   if (!(e instanceof ApiError)) return t("Não foi possível falar com o servidor. Tente de novo.");
   if (e.status === 429) return t("Muitos pedidos seguidos. Espere um minuto e tente de novo.");
-  if (e.status === 403) return t("Só administradores podem avaliar conversas anteriores.");
+  if (e.status === 403) {
+    if (e.code === "forbidden_role") return t("Só administradores podem avaliar conversas anteriores.");
+    if (e.code === "mfa_required") return t("Confirme a verificação em duas etapas para continuar.");
+    if (e.code === "org_suspended") return t("A conta desta empresa está suspensa.");
+    return t("Sem permissão para esta ação.");
+  }
   if (e.status === 404) return t("Agente não encontrado. Recarregue a página.");
   if (e.status === 409) {
     const motivo = e.details?.motivo;
@@ -54,7 +59,8 @@ export function mensagemDeErro(e: unknown, t: Traduzir): string {
     if (motivo === "nao_e_atendimento") return t("Só o agente de atendimento avalia conversas.");
     return t("O agente não pode avaliar agora. Recarregue a página.");
   }
-  if (e.status === 400 || e.status === 422) return t("Use um período entre 7 e 90 dias.");
+  if (e.status === 422) return t("Use um período entre 7 e 90 dias.");
+  if (e.status === 400) return t("Pedido inválido. Recarregue a página.");
   return t("Algo deu errado no servidor. Tente de novo em alguns minutos.");
 }
 
@@ -76,24 +82,29 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
   const [erro, setErro] = React.useState<string | null>(null);
   const [resultado, setResultado] = React.useState<Resultado | null>(null);
   const enviandoRef = React.useRef(false);
+  /** Só a resposta do pedido mais recente atualiza a tela. */
+  const pedidoRef = React.useRef(0);
   const url = `/api/v1/ai/system-agents/${agentId}/avaliar-anteriores`;
 
   const buscarPrevia = React.useCallback(
     async (n: number) => {
+      const meu = ++pedidoRef.current;
       if (!diasValidos(n)) {
         setPrevia(null);
+        setCarregando(false);
         return;
       }
       setCarregando(true);
-      setErro(null);
       try {
         const res = await apiClient.get<{ data: Previa }>(`${url}?dias=${n}`);
+        if (meu !== pedidoRef.current) return;
         setPrevia(res.data);
       } catch (e) {
+        if (meu !== pedidoRef.current) return;
         setPrevia(null);
         setErro(mensagemDeErro(e, t));
       } finally {
-        setCarregando(false);
+        if (meu === pedidoRef.current) setCarregando(false);
       }
     },
     [url, t],
@@ -106,11 +117,18 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
   }, [aberto, dias, buscarPrevia]);
 
   function abrir(v: boolean) {
-    setAberto(v);
-    if (!v) {
-      setResultado(null);
-      setErro(null);
+    if (!v && enviandoRef.current) return;
+    if (v) {
+      setDias(diasValidos(janelaInicial ?? NaN) ? (janelaInicial as number) : JANELA_DIAS_PADRAO);
+      setPrevia(null);
+      setCarregando(true);
+    } else {
+      pedidoRef.current++;
+      setCarregando(false);
     }
+    setResultado(null);
+    setErro(null);
+    setAberto(v);
   }
 
   async function confirmar() {
@@ -120,14 +138,16 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
     setErro(null);
     try {
       const res = await apiClient.post<{ data: Resultado }>(url, { dias });
-      setResultado(res.data);
-      await buscarPrevia(dias);
-    } catch (e) {
-      setErro(mensagemDeErro(e, t));
-    } finally {
       enviandoRef.current = false;
       setEnviando(false);
+      setResultado(res.data);
+    } catch (e) {
+      enviandoRef.current = false;
+      setEnviando(false);
+      setErro(mensagemDeErro(e, t));
+      return;
     }
+    await buscarPrevia(dias);
   }
 
   const totalTexto = previa ? (previa.total_limitado ? `${previa.total}+` : String(previa.total)) : "";
@@ -167,6 +187,9 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
                 onChange={(e) => {
                   setDias(e.target.value === "" ? NaN : Number(e.target.value));
                   setResultado(null);
+                  setErro(null);
+                  setPrevia(null);
+                  setCarregando(true);
                 }}
               />
               <span>{t("dias")}</span>
@@ -176,7 +199,7 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
             ) : null}
 
             <div className="rounded-md bg-muted px-3 py-3 text-sm" aria-live="polite" data-testid="previa">
-              {carregando && !previa ? (
+              {carregando ? (
                 <span className="text-muted-foreground">{t("Contando conversas…")}</span>
               ) : previa ? (
                 previa.total === 0 ? (
@@ -203,11 +226,18 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
             </div>
 
             {resultado ? (
-              <p className="text-sm" role="status">
-                <strong className="tabular-nums">{resultado.enfileiradas}</strong>{" "}
-                {t("conversas entraram na fila de avaliação.")}
-                {resultado.ja_na_fila > 0 ? ` ${resultado.ja_na_fila} ${t("já estavam na fila.")}` : ""}
-              </p>
+              resultado.enfileiradas === 0 && resultado.ja_na_fila > 0 ? (
+                <p className="text-sm" role="status">
+                  {t("Nada novo entrou:")} <strong className="tabular-nums">{resultado.ja_na_fila}</strong>{" "}
+                  {t("já estavam na fila.")}
+                </p>
+              ) : (
+                <p className="text-sm" role="status">
+                  <strong className="tabular-nums">{resultado.enfileiradas}</strong>{" "}
+                  {t("conversas entraram na fila de avaliação.")}
+                  {resultado.ja_na_fila > 0 ? ` ${resultado.ja_na_fila} ${t("já estavam na fila.")}` : ""}
+                </p>
+              )
             ) : null}
             {erro ? (
               <p className="text-sm text-destructive" role="alert">
@@ -217,7 +247,7 @@ export function AvaliarAnteriores({ agentId, canEdit, janelaInicial }: Props) {
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => abrir(false)}>
+            <Button type="button" variant="ghost" disabled={enviando} onClick={() => abrir(false)}>
               {t("Fechar")}
             </Button>
             <Button
