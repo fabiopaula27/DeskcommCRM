@@ -76314,7 +76314,7 @@ do $do$
 begin
   if to_regclass('public.service_evaluations') is not null then
     execute 'alter table public.service_evaluations add column if not exists conversa_em timestamptz';
-    execute 'update public.service_evaluations set conversa_em = created_at where conversa_em is null';
+    execute 'update public.service_evaluations set conversa_em = coalesce(ultima_mensagem_em, created_at) where conversa_em is null';
     execute 'create index if not exists idx_service_evaluations_org_conversa_em
                on public.service_evaluations (organization_id, conversa_em)';
   end if;
@@ -76365,7 +76365,8 @@ begin
   v_col := case when exists (
       select 1 from information_schema.columns
       where table_schema = 'public' and table_name = 'service_evaluations' and column_name = 'conversa_em')
-    then 'coalesce(se.conversa_em, se.created_at)' else 'se.created_at' end;
+    then 'coalesce(se.conversa_em, se.ultima_mensagem_em, se.created_at)'
+    else 'coalesce(se.ultima_mensagem_em, se.created_at)' end;
 
   if p_por_user then
     execute format($q$
@@ -76476,9 +76477,12 @@ begin
         (select count(distinct conversation_id) from tr) as transferencias,
         (select count(*) from public.conversations c join esc on esc.id = c.id
           where c.organization_id = p_org and c.status in ('open', 'pending', 'claimed', 'ai_handling')) as pendentes,
-        (select count(*) from public.messages m join esc on esc.id = m.conversation_id
-          where m.organization_id = p_org and m.sent_at >= p_from and m.sent_at < p_to
-            and public.fn_rel_atend_msg_celular(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata)) as celular
+        -- Com filtro de atendente, o celular não é de ninguém: 0.
+        case when p_user is null then
+          (select count(*) from public.messages m join esc on esc.id = m.conversation_id
+            where m.organization_id = p_org and m.sent_at >= p_from and m.sent_at < p_to
+              and public.fn_rel_atend_msg_celular(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata))
+        else 0 end as celular
     ),
     t as (
       select
@@ -77051,7 +77055,7 @@ grant select, insert, update, delete on public.service_evaluations to service_ro
 -- bloco ainda não acha a tabela; a coluna é garantida aqui. Só DDL de tabela:
 -- nenhuma função nasce depois da varredura de anon.
 alter table public.service_evaluations add column if not exists conversa_em timestamptz;
-update public.service_evaluations set conversa_em = created_at where conversa_em is null;
+update public.service_evaluations set conversa_em = coalesce(ultima_mensagem_em, created_at) where conversa_em is null;
 create index if not exists idx_service_evaluations_org_conversa_em
   on public.service_evaluations (organization_id, conversa_em);
 -- ---- fim service_evaluations.conversa_em (migration 9137) ----

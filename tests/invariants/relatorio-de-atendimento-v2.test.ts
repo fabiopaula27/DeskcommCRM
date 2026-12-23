@@ -341,3 +341,44 @@ describe("9137 — celular e estrelas", () => {
     expect(out.split("\n").pop()).toBe("1|true|false|false|false");
   });
 });
+
+/** 9137: humano responde primeiro, celular depois → a 1ª resposta é do atendente. */
+const ORG_4 = "c9137000-0000-4000-8000-000000000004";
+const AGENT_4 = "c9137000-1111-4000-8000-000000000004";
+const S4 = "c9137000-2222-4000-8000-000000000004";
+const CT4 = "c9137000-3333-4000-8000-000000000004";
+const CV4 = "c9137000-4444-4000-8000-000000000004";
+
+describe("9137 — humano antes do celular", () => {
+  beforeAll(() => {
+    sql(`
+      insert into auth.users (id, email) values ('${AGENT_4}', 'r9137-agent-4@invariant.test')
+      on conflict do nothing;
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_4}', 'r9137-humano-antes', 'R9137 Humano Org', 'R9137 Humano')
+      on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+        ('${AGENT_4}', '${ORG_4}', 'agent', now())
+      on conflict do nothing;
+      insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, display_name) values
+        ('${S4}', '${ORG_4}', 'r9137-s4', '\\x00'::bytea, 'Numero Quatro');
+      insert into public.contacts (id, organization_id, display_name) values
+        ('${CT4}', '${ORG_4}', 'R9137 Contato 4');
+      insert into public.conversations (id, organization_id, contact_id, channel_session_id, status) values
+        ('${CV4}', '${ORG_4}', '${CT4}', '${S4}', 'open');
+      insert into public.messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, sent_via, sent_by_user_id, metadata, sent_at) values
+        ('${ORG_4}', '${CV4}', '${S4}', '${CT4}', 'text', 'inbound',  'crm',             null,         '{}'::jsonb, '2026-07-14T09:00:00+00'),
+        ('${ORG_4}', '${CV4}', '${S4}', '${CT4}', 'text', 'outbound', 'user',            '${AGENT_4}', '{}'::jsonb, '2026-07-14T09:00:30+00'),
+        ('${ORG_4}', '${CV4}', '${S4}', '${CT4}', 'text', 'outbound', 'external_device', null,         '{}'::jsonb, '2026-07-14T09:05:00+00');
+    `);
+  }, 120_000);
+
+  it("fn_rel_atend_primeiras: respondente é o atendente, via_celular false, 30s", () => {
+    const out = sql(`
+      select coalesce(respondente::text, '-') || '|' || via_celular::text || '|'
+             || extract(epoch from (resposta - chegada))::int::text
+      from public.fn_rel_atend_primeiras('${ORG_4}', '${FROM}', '${TO}', null, null, null);
+    `);
+    expect(out.split("\n").pop()).toBe(`${AGENT_4}|false|30`);
+  });
+});

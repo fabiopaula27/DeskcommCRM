@@ -11,20 +11,23 @@
 --   com as MESMAS exclusões da resposta humana (reação, mensagem de sistema, histórico
 --   importado, campanha). IA ('ai') e automação nunca viram celular: o eco do envio
 --   da IA é deduplicado na ingestão e a linha fica com sent_via = 'ai'.
---   Provedor que não marca o eco como external_device fica de fora.
+--   LIMITE: a regra confia nessa detecção de eco. Eco de envio da IA/automação/
+--   campanha que a ingestão NÃO reconhecer vira linha external_device sem autor e
+--   CONTA como celular. Provedor que não marca o eco como external_device fica de fora.
 -- * 1ª resposta (fn_rel_atend_primeiras) = 1ª resposta humana OU do celular com
 --   sent_at >= 1ª inbound do período. respondente fica NULL quando foi o celular, e a
 --   coluna nova via_celular diz isso. Entra nos totais da equipe e por canal; NUNCA soma
 --   para atendente.
 -- * Visão geral ganha respostas_celular (nº de mensagens do celular no período, no
---   escopo) e avaliacao = {nota_media, estrelas, avaliadas}, de service_evaluations com
+--   escopo; 0 quando p_user está preenchido — o celular não é de nenhum atendente) e avaliacao = {nota_media, estrelas, avaliadas}, de service_evaluations com
 --   conversa_em no período e conversa no escopo. Banco sem a tabela: {null, null, 0}.
 -- * Atendentes: cada linha ganha origem = 'equipe' e estrelas; nota por atendente passa
 --   a filtrar por conversa_em. Linha extra {user_id: null, origem: 'celular'} quando
 --   houve mensagem do celular no período e o filtro p_user está vazio.
 -- * Estrelas (fn_rel_atend_estrelas) = round(nota / 20 * 2) / 2, limitado a 0..5.
 -- * service_evaluations.conversa_em = sent_at da última mensagem avaliada (gravada pelo
---   app); linhas antigas recebem created_at. Tudo guardado por to_regclass: banco sem a
+--   app); linhas antigas recebem coalesce(ultima_mensagem_em, created_at). Leitura usa
+--   coalesce(conversa_em, ultima_mensagem_em, created_at). Tudo guardado por to_regclass: banco sem a
 --   9135 segue sem nota.
 --
 -- fn_rel_atend_primeiras muda as colunas de retorno: drop + create. As chamadoras são
@@ -36,7 +39,7 @@ do $do$
 begin
   if to_regclass('public.service_evaluations') is not null then
     execute 'alter table public.service_evaluations add column if not exists conversa_em timestamptz';
-    execute 'update public.service_evaluations set conversa_em = created_at where conversa_em is null';
+    execute 'update public.service_evaluations set conversa_em = coalesce(ultima_mensagem_em, created_at) where conversa_em is null';
     execute 'create index if not exists idx_service_evaluations_org_conversa_em
                on public.service_evaluations (organization_id, conversa_em)';
   end if;
@@ -87,7 +90,8 @@ begin
   v_col := case when exists (
       select 1 from information_schema.columns
       where table_schema = 'public' and table_name = 'service_evaluations' and column_name = 'conversa_em')
-    then 'coalesce(se.conversa_em, se.created_at)' else 'se.created_at' end;
+    then 'coalesce(se.conversa_em, se.ultima_mensagem_em, se.created_at)'
+    else 'coalesce(se.ultima_mensagem_em, se.created_at)' end;
 
   if p_por_user then
     execute format($q$
@@ -198,9 +202,12 @@ begin
         (select count(distinct conversation_id) from tr) as transferencias,
         (select count(*) from public.conversations c join esc on esc.id = c.id
           where c.organization_id = p_org and c.status in ('open', 'pending', 'claimed', 'ai_handling')) as pendentes,
-        (select count(*) from public.messages m join esc on esc.id = m.conversation_id
-          where m.organization_id = p_org and m.sent_at >= p_from and m.sent_at < p_to
-            and public.fn_rel_atend_msg_celular(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata)) as celular
+        -- Com filtro de atendente, o celular não é de ninguém: 0.
+        case when p_user is null then
+          (select count(*) from public.messages m join esc on esc.id = m.conversation_id
+            where m.organization_id = p_org and m.sent_at >= p_from and m.sent_at < p_to
+              and public.fn_rel_atend_msg_celular(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata))
+        else 0 end as celular
     ),
     t as (
       select
