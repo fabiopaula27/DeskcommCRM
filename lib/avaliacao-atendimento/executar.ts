@@ -107,7 +107,8 @@ export interface PortasDaAvaliacao {
     orgId: string;
     agente: AgenteDeAvaliacao;
     jobId: string;
-    leadId: string;
+    /** O CONTATO (llm_calls.contact_id) — no agent-engine "lead" é o contato, nunca crm_leads.id. */
+    contactId: string | null;
     system: string;
     prompt: string;
     schema: z.ZodType;
@@ -296,7 +297,7 @@ export async function executarAvaliacao(
       orgId,
       agente,
       jobId: job.id,
-      leadId: lead.lead_id,
+      contactId: lead.contact_id,
       system,
       prompt,
       schema: saidaDaIaSchema,

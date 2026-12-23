@@ -66,6 +66,14 @@ describe("executarAvaliacao", () => {
     expect(run.cost_usd_micros).toBe(5000);
   });
 
+  it("rastro da chamada usa o CONTATO, nunca o id do negócio (FK llm_calls.contact_id)", async () => {
+    const p = portas();
+    await executarAvaliacao(p, job);
+    const arg = vi.mocked(p.modelo).mock.calls[0]![0];
+    expect(arg.contactId).toBe("c1");
+    expect(arg).not.toHaveProperty("leadId");
+  });
+
   it("só IA/cliente respondeu → nada_a_fazer sem chamar o modelo", async () => {
     const p = portas({ mensagens: vi.fn(async () => [msgs[0]!, { ...msgs[1]!, autor: "ia" as const }]) });
     expect(await executarAvaliacao(p, job)).toBe("nada_a_fazer");

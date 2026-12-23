@@ -134,7 +134,7 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
       );
       return Number(rows[0]?.n ?? 0);
     },
-    async modelo({ orgId, agente, jobId, leadId, system, prompt }) {
+    async modelo({ orgId, agente, jobId, contactId, system, prompt }) {
       const { rows } = await pool.query<{ credential_id: string | null; model: string | null }>(
         "select credential_id, model from system_agents where organization_id = $1 and id = $2",
         [orgId, agente.id],
@@ -147,7 +147,7 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
         deps.llmCfg,
         {
           tenantId: orgId,
-          leadId,
+          leadId: contactId,
           jobId,
           purpose: "system_agent_turn",
           system,
