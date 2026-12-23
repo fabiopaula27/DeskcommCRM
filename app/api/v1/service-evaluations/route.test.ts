@@ -94,6 +94,40 @@ describe("GET /api/v1/service-evaluations", () => {
   });
 });
 
+describe("banco sem a migration 9135 (tabela inexistente)", () => {
+  const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+  const semTabela = [
+    { code: "42P01", message: 'relation "service_evaluations" does not exist' },
+    { code: "PGRST205", message: "Could not find the table 'public.service_evaluations' in the schema cache" },
+    { message: "could not find the table" },
+  ];
+
+  it.each(semTabela)("lista → 200 vazia, has_more false (%o)", async (erro) => {
+    mockPapel("viewer");
+    vi.mocked(createAdminClient).mockReturnValue(makeAdmin(() => ({ error: erro })).client as never);
+    const { GET } = await import("./route");
+    const res = await GET(get(`?conversation_id=${CONV}`));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toEqual([]);
+    expect(body.meta.has_more).toBe(false);
+  });
+
+  it.each(semTabela)("detalhe → 404 (%o)", async (erro) => {
+    mockPapel("viewer");
+    vi.mocked(createAdminClient).mockReturnValue(makeAdmin(() => ({ error: erro })).client as never);
+    const { GET } = await import("./[id]/route");
+    expect((await GET(get(""), ctx(OUTRA_ORG_LINHA))).status).toBe(404);
+  });
+
+  it("outro erro continua 500", async () => {
+    mockPapel("viewer");
+    vi.mocked(createAdminClient).mockReturnValue(makeAdmin(() => ({ error: { code: "XX000", message: "boom" } })).client as never);
+    const { GET } = await import("./route");
+    expect((await GET(get(`?conversation_id=${CONV}`))).status).toBe(500);
+  });
+});
+
 describe("GET /api/v1/service-evaluations/[id]", () => {
   const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 

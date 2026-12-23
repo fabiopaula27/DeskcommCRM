@@ -75,6 +75,7 @@ describe("executarAvaliacao", () => {
   it("já avaliada → nada_a_fazer", async () => {
     const p = portas({ jaAvaliada: vi.fn(async () => true) });
     expect(await executarAvaliacao(p, job)).toBe("nada_a_fazer");
+    expect(p.jaAvaliada).toHaveBeenCalledWith(expect.any(String), "ag-1", expect.any(String), expect.any(String));
     expect(p.modelo).not.toHaveBeenCalled();
     expect(p.gravar).not.toHaveBeenCalled();
   });

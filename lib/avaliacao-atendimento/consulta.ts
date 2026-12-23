@@ -38,6 +38,16 @@ export const COLUNAS_DA_AVALIACAO =
   "id, system_agent_id, conversation_id, lead_id, contact_id, user_id, tipo_atendimento, perfis, nota_geral, classificacao, notas, pontos_positivos, pontos_negativos, evidencias, falhas, recomendacoes, tempos, confianca, status, ultima_mensagem_em, modelo, created_at";
 
 const LOTE_DO_AUTH = 5;
+/** Banco sem a migration 9135: a tabela não existe (Postgres 42P01 / PostgREST PGRST205). */
+export function tabelaInexistente(e: { code?: string; message?: string } | null | undefined): boolean {
+  if (!e) return false;
+  return (
+    e.code === "42P01" ||
+    e.code === "PGRST205" ||
+    /does not exist|could not find the table/i.test(e.message ?? "")
+  );
+}
+
 export const LIMITE_PADRAO = 50;
 export const LIMITE_MAXIMO = 200;
 

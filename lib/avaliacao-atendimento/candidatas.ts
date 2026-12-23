@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 
 import { normalizarConfigDeAvaliacao } from "./config";
+import { LIMITE_DE_ERROS_POR_CONVERSA } from "./executar";
 
 export const LIMITE_POR_RODADA = 50;
 const JANELA_MAXIMA_MS = 7 * 24 * 3600_000;
@@ -23,9 +24,11 @@ const LOTE_DE_IDS = 100;
  * divergir por segundos, ou ficar bem mais novo se o último evento foi uma
  * reação. Defesas, em camadas: (1) tolerância de 5 s; (2) se a avaliação existe
  * mas parece velha, confere a última mensagem REAL no banco (a mesma régua do
- * executor); (3) rede de segurança: run `avaliou`/`nada_a_fazer`/`erro` criado
- * depois da última mensagem exclui — sem isso a divergência reenfileiraria
- * para sempre.
+ * executor); (3) rede de segurança: run `avaliou`/`nada_a_fazer` criado
+ * depois da última mensagem exclui, e `erro` só exclui a partir de
+ * LIMITE_DE_ERROS_POR_CONVERSA (um erro transitório não pode ser permanente) —
+ * sem isso a divergência reenfileiraria para sempre. `pulado:limite_diario`
+ * de hoje (UTC) também exclui: o agente já bateu o teto do dia.
  */
 const TOLERANCIA_MS = 5_000;
 
@@ -86,6 +89,7 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
   const horas = normalizarConfigDeAvaliacao(ag.evaluation_settings).avaliar_apos_horas;
   const maximo = new Date(agora.getTime() - horas * 3600_000).toISOString();
   const minimo = new Date(agora.getTime() - JANELA_MAXIMA_MS).toISOString();
+  const inicioDoDiaUtc = Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate());
 
   // O filtro de lead entra ANTES do limite de conversas: conversa sem lead
   // aberto no funil do agente nunca ocupa a janela.
@@ -160,10 +164,10 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
         ...ler<Linha>(
           await admin
             .from("system_agent_runs")
-            .select("conversation_id, created_at")
+            .select("conversation_id, created_at, outcome")
             .eq("organization_id", orgId)
             .eq("system_agent_id", agentId)
-            .in("outcome", ["avaliou", "nada_a_fazer", "erro"])
+            .in("outcome", ["avaliou", "nada_a_fazer", "erro", "pulado:limite_diario"])
             .in("conversation_id", fatia),
           "system_agent_runs",
         ),
@@ -182,10 +186,14 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
         const real = await ultimaMensagemReal(admin, orgId, convId);
         avaliada = real != null && ultimaAvaliada >= real - TOLERANCIA_MS;
       }
-      // Recusada (sem equipe, sem lead, erro): só volta com mensagem nova.
-      const recusada = recusas.some(
-        (r) => r.conversation_id === convId && new Date(r.created_at as string).getTime() >= ultima,
-      );
+      // Recusada (sem equipe, sem lead): só volta com mensagem nova. Erro: só depois de
+      // LIMITE_DE_ERROS_POR_CONVERSA tentativas. Limite diário: o dia UTC todo.
+      const runsDaConversa = recusas.filter((r) => r.conversation_id === convId);
+      const depoisDaUltima = (r: Linha) => new Date(r.created_at as string).getTime() >= ultima;
+      const recusada =
+        runsDaConversa.some((r) => (r.outcome === "avaliou" || r.outcome === "nada_a_fazer") && depoisDaUltima(r)) ||
+        runsDaConversa.filter((r) => r.outcome === "erro" && depoisDaUltima(r)).length >= LIMITE_DE_ERROS_POR_CONVERSA ||
+        runsDaConversa.some((r) => r.outcome === "pulado:limite_diario" && new Date(r.created_at as string).getTime() >= inicioDoDiaUtc);
       if (avaliada || recusada) continue;
       saida.push({
         organization_id: orgId,

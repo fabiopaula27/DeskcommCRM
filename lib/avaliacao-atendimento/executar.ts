@@ -95,7 +95,7 @@ export interface PortasDaAvaliacao {
     conversationId: string,
     pipelineIds: string[],
   ): Promise<{ lead_id: string; contact_id: string | null } | null>;
-  jaAvaliada(orgId: string, conversationId: string, ultimaMensagemEm: string): Promise<boolean>;
+  jaAvaliada(orgId: string, agentId: string, conversationId: string, ultimaMensagemEm: string): Promise<boolean>;
   /** Execuções `erro` deste agente nesta conversa registradas desde `desde`. */
   errosDaConversa(
     orgId: string,
@@ -268,7 +268,7 @@ export async function executarAvaliacao(
     (a, m) => (Date.parse(m.criado_em) > Date.parse(a) ? m.criado_em : a),
     mensagens[0]!.criado_em,
   );
-  if (await portas.jaAvaliada(orgId, conversationId, ultima)) {
+  if (await portas.jaAvaliada(orgId, agente.id, conversationId, ultima)) {
     return registrar("nada_a_fazer", { lead_id: lead.lead_id, contact_id: lead.contact_id });
   }
 

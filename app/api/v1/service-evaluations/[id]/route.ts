@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { COLUNAS_DA_AVALIACAO, montarAvaliacao, resolverNomes } from "@/lib/avaliacao-atendimento/consulta";
+import { COLUNAS_DA_AVALIACAO, montarAvaliacao, resolverNomes, tabelaInexistente } from "@/lib/avaliacao-atendimento/consulta";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     .eq("organization_id", organizationId)
     .eq("id", id)
     .maybeSingle();
+  if (error && tabelaInexistente(error)) return fail("not_found", "Avaliação não encontrada.", 404, { requestId });
   if (error) return fail("internal_error", "Erro ao ler a avaliação.", 500, { requestId });
   if (!data) return fail("not_found", "Avaliação não encontrada.", 404, { requestId });
 

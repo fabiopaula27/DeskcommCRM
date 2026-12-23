@@ -100,7 +100,8 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
         `select l.id, l.organization_id, l.pipeline_id, l.status, l.last_activity_at, l.created_at, l.contact_id
            from crm_leads l
            join conversations c on c.organization_id = l.organization_id and c.contact_id = l.contact_id
-          where c.organization_id = $1 and c.id = $2 and l.pipeline_id = any($3::uuid[])`,
+          where c.organization_id = $1 and c.id = $2 and l.pipeline_id = any($3::uuid[])
+            and l.status = 'open'`,
         [orgId, conversationId, pipelineIds],
       );
       const alvo = resolveActiveLeadForContact(rows);
@@ -108,11 +109,12 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
       const r = rows.find((x) => x.id === alvo.leadId);
       return r ? { lead_id: r.id, contact_id: r.contact_id } : null;
     },
-    async jaAvaliada(orgId, conversationId, ultimaMensagemEm) {
+    async jaAvaliada(orgId, agentId, conversationId, ultimaMensagemEm) {
       const { rows } = await pool.query(
         `select 1 from service_evaluations
-          where organization_id = $1 and conversation_id = $2 and ultima_mensagem_em >= $3 limit 1`,
-        [orgId, conversationId, ultimaMensagemEm],
+          where organization_id = $1 and system_agent_id = $2 and conversation_id = $3
+            and ultima_mensagem_em >= $4 limit 1`,
+        [orgId, agentId, conversationId, ultimaMensagemEm],
       );
       return rows.length > 0;
     },

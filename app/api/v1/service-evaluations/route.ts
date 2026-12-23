@@ -15,6 +15,7 @@ import {
   filtrosDaListaSchema,
   montarAvaliacao,
   resolverNomes,
+  tabelaInexistente,
 } from "@/lib/avaliacao-atendimento/consulta";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { data, error } = await q.order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(f.limit + 1);
+  // Banco ainda sem a migration 9135: não há avaliação, e isso não é erro.
+  if (error && tabelaInexistente(error)) return ok([], { requestId, meta: { has_more: false, cursor: null } });
   if (error) return fail("internal_error", "Erro ao listar avaliações.", 500, { requestId });
 
   const todas = (data ?? []) as unknown as Parameters<typeof montarAvaliacao>[0][];

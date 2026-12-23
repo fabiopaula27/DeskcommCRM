@@ -19,6 +19,7 @@ alter table public.system_agents add constraint system_agents_evaluation_setting
   check (jsonb_typeof(evaluation_settings) = 'object');
 
 -- O histórico do agente aceita o desfecho 'avaliou' (avaliação concluída).
+-- Ao recriar esta constraint numa migration futura, mantenha 'avaliou'.
 alter table public.system_agent_runs drop constraint if exists system_agent_runs_outcome_check;
 alter table public.system_agent_runs add constraint system_agent_runs_outcome_check
   check (outcome in ('agiu','nada_a_fazer','pulado:desligado','pulado:sem_lead','pulado:limite_diario','pulado:orcamento','pulado:mudanca_humana_recente','erro','avaliou'));

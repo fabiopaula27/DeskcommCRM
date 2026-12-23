@@ -101,6 +101,27 @@ describe("selecionarCandidatas", () => {
     expect(r.map((c) => c.conversation_id)).toEqual(["b"]); // b: run de antes da última mensagem
   });
 
+  it("um erro transitório não exclui para sempre: só ≥3 erros desde a última mensagem excluem", async () => {
+    const base = { system_agents: [agente], crm_leads: [lead("a")], job_queue: [], service_evaluations: [], conversations: [conv("a")] };
+    const erro = (horas: number) => ({ organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", outcome: "erro", created_at: h(horas) });
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [erro(1)] }), AGORA)).toHaveLength(1);
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [erro(1), erro(1.5)] }), AGORA)).toHaveLength(1);
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [erro(1), erro(1.5), erro(2)] }), AGORA)).toEqual([]);
+    // erros de antes da última mensagem não contam
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [erro(4), erro(5), erro(6)] }), AGORA)).toHaveLength(1);
+    // erros de outro agente/conversa não contam
+    const alheio = [{ ...erro(1), system_agent_id: "ag9" }, { ...erro(1), conversation_id: "z" }, erro(1)];
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: alheio }), AGORA)).toHaveLength(1);
+  });
+
+  it("pulado:limite_diario hoje (UTC) exclui o dia todo; o de ontem não", async () => {
+    const base = { system_agents: [agente], crm_leads: [lead("a")], job_queue: [], service_evaluations: [], conversations: [conv("a", { last_message_at: h(11.5) })] };
+    const pulo = (iso: string) => ({ organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", outcome: "pulado:limite_diario", created_at: iso });
+    // AGORA = 12:00Z; início do dia UTC = 00:00Z. O pulo das 00:10Z é anterior à última mensagem (00:30Z) e ainda assim exclui: o limite vale o dia todo.
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [pulo("2026-12-22T00:10:00Z")] }), AGORA)).toEqual([]);
+    expect(await selecionarCandidatas(fakeAdmin({ ...base, system_agent_runs: [pulo("2026-12-21T23:50:00Z")] }), AGORA)).toHaveLength(1);
+  });
+
   it("conversas inelegíveis (sem lead) não escondem uma elegível mais antiga", async () => {
     const lixo = Array.from({ length: 250 }, (_, i) => conv(`x${i}`, { last_message_at: h(3 + i / 1000) }));
     const velha = conv("velha", { last_message_at: h(100) });
