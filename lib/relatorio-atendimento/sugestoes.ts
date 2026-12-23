@@ -23,8 +23,13 @@ export const itemSugestaoSchema = z.object({
 export type ItemSugestao = z.infer<typeof itemSugestaoSchema>;
 
 export const MAX_SUGESTOES = 7;
+export const TEMPO_MAXIMO_MS = 45_000;
 const MAX_ATENDENTES = 20;
 const MAX_NOME = 80;
+
+/** Sem quebras de linha nem caracteres de controle, cortado a 80. */
+export const nomeLimpo = (v: string | null): string | null =>
+  v == null ? null : v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, MAX_NOME);
 
 const texto = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;
@@ -98,7 +103,7 @@ export type DepsDasSugestoes = {
 
 export type ResultadoDasSugestoes =
   | { ok: true; itens: ItemSugestao[]; inputTokens: number | null; outputTokens: number | null }
-  | { ok: false; erro: "indisponivel" | "sem_sugestoes" | "erro_ia" };
+  | { ok: false; erro: "indisponivel" | "erro_dados" | "sem_sugestoes" | "erro_ia" };
 
 async function dadosDoBloco(ctx: ContextoDasSugestoes, b: Bloco, f: FiltrosDoRelatorio) {
   const r = await consultarBloco(ctx.admin, ctx.orgId, b, f, ctx.tz);
@@ -108,7 +113,7 @@ async function dadosDoBloco(ctx: ContextoDasSugestoes, b: Bloco, f: FiltrosDoRel
     const dados = [...linhas]
       .sort((a, c) => (Number(c.concluidos) || 0) - (Number(a.concluidos) || 0))
       .slice(0, MAX_ATENDENTES)
-      .map((l) => ({ ...l, nome: l.nome == null ? null : l.nome.slice(0, MAX_NOME) }));
+      .map((l) => ({ ...l, nome: nomeLimpo(l.nome) }));
     return { ok: true as const, data: dados };
   }
   return r;
@@ -124,9 +129,10 @@ export async function montarDados(ctx: ContextoDasSugestoes, f: FiltrosDoRelator
     dadosDoBloco(ctx, "visao_geral", ant),
     avaliacoesAgregadas({ ...ctx, filtrosBase: f }, f),
   ]);
-  if (!visao.ok && visao.motivo === "indisponivel") return null;
+  if (!visao.ok) return { erro: visao.motivo } as const;
   const v = (r: { ok: boolean; data?: unknown }) => (r.ok ? r.data : "indisponível");
   return {
+    erro: null,
     periodo: { from: f.from, to: f.to, fuso: ctx.tz },
     periodo_anterior: { from: ant.from, to: ant.to },
     visao_geral: v(visao),
@@ -142,8 +148,9 @@ export async function gerarSugestoes(
   ctx: ContextoDasSugestoes,
   f: FiltrosDoRelatorio,
 ): Promise<ResultadoDasSugestoes> {
-  const dados = await montarDados(ctx, f);
-  if (!dados) return { ok: false, erro: "indisponivel" };
+  const montados = await montarDados(ctx, f);
+  if (montados.erro) return { ok: false, erro: montados.erro === "indisponivel" ? "indisponivel" : "erro_dados" };
+  const { erro: _e, ...dados } = montados;
   const gerar = deps.gerar ?? generateText;
   let resposta: Awaited<ReturnType<typeof generateText>>;
   try {
@@ -152,7 +159,8 @@ export async function gerarSugestoes(
       system: MOLDURA_DAS_SUGESTOES,
       prompt: `Dados do atendimento (JSON):\n${JSON.stringify(dados)}`,
       maxOutputTokens: 2000,
-      maxRetries: 1,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(TEMPO_MAXIMO_MS),
     });
   } catch {
     return { ok: false, erro: "erro_ia" };

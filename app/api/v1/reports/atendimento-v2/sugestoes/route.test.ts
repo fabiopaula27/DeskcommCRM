@@ -20,6 +20,9 @@ const db = vi.hoisted(() => ({
   linhas: [] as unknown[],
   erroLeitura: null as unknown,
   erroInsert: null as unknown,
+  erroSonda: null as unknown,
+  eqs: [] as Array<[string, unknown]>,
+  limites: [] as number[],
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -29,8 +32,15 @@ vi.mock("@/lib/supabase/admin", () => ({
         return b;
       }
       const b: Record<string, unknown> = {};
-      for (const k of ["select", "eq", "contains", "order"]) b[k] = () => b;
-      b.limit = async () => ({ data: db.linhas, error: db.erroLeitura });
+      for (const k of ["select", "order"]) b[k] = () => b;
+      b.eq = (c: string, v: unknown) => {
+        db.eqs.push([c, v]);
+        return b;
+      };
+      b.limit = async (n: number) => {
+        db.limites.push(n);
+        return n === 0 ? { data: [], error: db.erroSonda } : { data: db.linhas, error: db.erroLeitura };
+      };
       b.insert = (row: Record<string, unknown>) => {
         db.inserido = row;
         return { select: () => ({ single: async () => (db.erroInsert ? { data: null, error: db.erroInsert } : { data: { id: "s1", ...row, created_at: "2026-12-23T00:00:00Z" }, error: null }) }) };
@@ -55,6 +65,9 @@ beforeEach(() => {
   db.linhas = [];
   db.erroLeitura = null;
   db.erroInsert = null;
+  db.erroSonda = null;
+  db.eqs = [];
+  db.limites = [];
   vi.mocked(requireRole).mockResolvedValue({ ok: true, user: { id: "u1" }, org: { orgId: ORG, name: "O", role: "manager" } } as never);
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, count: 1, limit: 5, window_sec: 60 });
   vi.mocked(resolverModeloDoPonto).mockResolvedValue({ model: {}, modelId: "m1" } as never);
@@ -69,6 +82,7 @@ describe("POST sugestoes", () => {
     expect(j.data).toMatchObject({ id: "s1", itens: [item], modelo: "m1" });
     expect(j.meta.periodo).toEqual(filtros);
     expect(db.inserido).toMatchObject({ organization_id: ORG, filtros: { canal: "whatsapp" }, input_tokens: 100, output_tokens: 40, cost_usd_micros: null, created_by: "u1" });
+    expect(audit).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "report.suggestions_generated", organizationId: ORG, resourceId: "s1" }));
     expect(vi.mocked(checkRateLimit).mock.calls[0]).toEqual(["relatorio-sugestoes:user:u1", 5, 60]);
   });
@@ -99,7 +113,22 @@ describe("POST sugestoes", () => {
     expect(res.status).toBe(422);
     expect(db.inserido).toBeNull();
   });
-  it("tabela ausente → 409 migration 9136", async () => {
+  it("tabela ausente na sonda → 409 sem chamar o modelo", async () => {
+    db.erroSonda = { code: "42P01", message: "relation does not exist" };
+    const res = await POST(post(filtros));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("relatorio_indisponivel");
+    expect(gerarSugestoes).not.toHaveBeenCalled();
+    expect(db.eqs).toContainEqual(["organization_id", ORG]);
+  });
+  it("dados indisponíveis → 409, erro de dados → 500", async () => {
+    vi.mocked(gerarSugestoes).mockResolvedValue({ ok: false, erro: "indisponivel" });
+    expect((await POST(post(filtros))).status).toBe(409);
+    vi.mocked(gerarSugestoes).mockResolvedValue({ ok: false, erro: "erro_dados" });
+    expect((await POST(post(filtros))).status).toBe(500);
+    expect(audit).not.toHaveBeenCalled();
+  });
+  it("tabela ausente no insert → 409 migration 9136", async () => {
     db.erroInsert = { code: "42P01", message: "relation does not exist" };
     const res = await POST(post(filtros));
     expect(res.status).toBe(409);
@@ -108,14 +137,18 @@ describe("POST sugestoes", () => {
 });
 
 describe("GET sugestoes", () => {
-  it("devolve a gravada com os mesmos filtros", async () => {
-    db.linhas = [
-      { id: "a", filtros: { canal: "whatsapp", user_id: "x" }, itens: [], modelo: "m", created_at: "2" },
-      { id: "b", filtros: { canal: "whatsapp" }, itens: [item], modelo: "m", created_at: "1" },
-    ];
+  it("filtra org, período e filtros no SQL, limit 1", async () => {
+    db.linhas = [{ id: "b", filtros: { canal: "whatsapp" }, itens: [item], modelo: "m", created_at: "1" }];
     const res = await GET(get(`from=${filtros.from}&to=${filtros.to}&canal=whatsapp`));
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual({ id: "b", itens: [item], modelo: "m", gerado_em: "1" });
+    expect(db.eqs).toEqual([
+      ["organization_id", ORG],
+      ["periodo_from", filtros.from],
+      ["periodo_to", filtros.to],
+      ["filtros", JSON.stringify({ canal: "whatsapp" })],
+    ]);
+    expect(db.limites).toEqual([1]);
   });
   it("nenhuma → null", async () => {
     const res = await GET(get(`from=${filtros.from}&to=${filtros.to}`));

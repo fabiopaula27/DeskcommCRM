@@ -62,19 +62,15 @@ export async function GET(req: NextRequest) {
     .eq("organization_id", ctx.orgId)
     .eq("periodo_from", new Date(ctx.filtros.from).toISOString())
     .eq("periodo_to", new Date(ctx.filtros.to).toISOString())
-    .contains("filtros", filtrosGravaveis(ctx.filtros))
+    .eq("filtros", JSON.stringify(filtrosGravaveis(ctx.filtros)))
     .order("created_at", { ascending: false })
-    .limit(20);
+    .limit(1);
   if (error) {
     if (tabelaInexistente(error)) return semMigration(ctx.requestId);
     logger.warn("[relatorio-sugestoes] leitura falhou", { organization_id: ctx.orgId, code: error.code });
     return fail("internal_error", "Não consegui ler as sugestões agora.", 500, { requestId: ctx.requestId });
   }
-  // `contains` aceita filtros a mais; a igualdade exata fica aqui.
-  const chave = JSON.stringify(filtrosGravaveis(ctx.filtros));
-  const achada = ((data ?? []) as Linha[]).find(
-    (l) => JSON.stringify(filtrosGravaveis((l.filtros ?? {}) as FiltrosDoRelatorio)) === chave,
-  );
+  const achada = ((data ?? []) as Linha[])[0];
   return ok(achada ? publica(achada) : null, { requestId: ctx.requestId, meta: metaDoRelatorio(ctx) });
 }
 
@@ -99,7 +95,13 @@ export async function POST(req: NextRequest) {
 
   const modelo = await resolverModeloDoPonto("draft_suggestion", orgId, DEFAULT_CLASSIFIER_MODEL, {
     naFaltaUsarOPadraoDaOrganizacao: true,
-  }).catch(() => null);
+  }).catch((e: unknown) => {
+    logger.warn("[relatorio-sugestoes] resolver modelo falhou", {
+      organization_id: orgId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return null;
+  });
   if (!modelo) {
     return fail("ia_sem_credencial", "Nenhum modelo de IA configurado para a empresa (IA › Credenciais).", 409, { requestId });
   }
@@ -118,9 +120,20 @@ export async function POST(req: NextRequest) {
   const tz = fusoUtilizavel((org as { timezone?: string | null } | null)?.timezone);
   const ctx: ContextoV2 = { requestId, admin, orgId, tz, filtros };
 
+  // Tabela ausente → avisa antes de gastar uma chamada de IA.
+  const sonda = await admin.from("service_report_suggestions").select("id").eq("organization_id", orgId).limit(0);
+  if (sonda.error) {
+    if (tabelaInexistente(sonda.error)) return semMigration(requestId);
+    logger.warn("[relatorio-sugestoes] sonda falhou", { organization_id: orgId, code: sonda.error.code });
+    return fail("internal_error", "Não consegui preparar as sugestões agora.", 500, { requestId });
+  }
+
   const g = await gerarSugestoes({ model: modelo.model }, { admin, orgId, tz }, filtros);
   if (!g.ok) {
     if (g.erro === "indisponivel") return semMigration(requestId);
+    if (g.erro === "erro_dados") {
+      return fail("internal_error", "Não consegui montar os dados do relatório agora.", 500, { requestId });
+    }
     if (g.erro === "sem_sugestoes") {
       return fail("sem_sugestoes", "A IA não devolveu nenhuma sugestão válida. Tente de novo.", 422, { requestId });
     }
