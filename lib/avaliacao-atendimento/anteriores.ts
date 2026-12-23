@@ -8,19 +8,21 @@
  * `avaliou`/`erro` desde a meia-noite no fuso da organização, menos os jobs de
  * avaliação deste agente ainda na fila (senão dois cliques passariam do teto).
  *
+ * O fuso vem de quem chama, resolvido pelo MESMO helper do executor
+ * (`lib/agent-engine/agent/fuso-da-org.ts`) — senão "hoje" divergiria.
+ *
  * ⚠️ Service role: toda leitura filtra `organization_id`, que vem da sessão.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { inicioDoDia } from "@/lib/agente-do-sistema/regras";
-import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 
 import { candidatasDoAgente, type Candidata } from "./candidatas";
 
 export const DIAS_MIN = 7;
 export const DIAS_MAX = 90;
-/** Teto da prévia: acima disto `total` para de crescer (a tela diz "N ou mais"). */
-export const TETO_DA_PREVIA = 1000;
+/** Teto da prévia: acima disto `total` para de crescer e `total_limitado` vira true (a tela diz "200+"). */
+export const TETO_DA_PREVIA = 200;
 
 export type AgenteParaAnteriores = {
   id: string;
@@ -33,6 +35,7 @@ export type AgenteParaAnteriores = {
 export type PreviaDeAnteriores = {
   candidatas: Candidata[];
   total: number;
+  total_limitado: boolean;
   cabem_hoje: number;
   limite_diario: number;
   ja_avaliadas: number;
@@ -42,19 +45,17 @@ function erroDe(r: { error: { message?: string } | null }, onde: string) {
   if (r.error) throw new Error(`avaliar-anteriores: leitura de ${onde} falhou: ${r.error.message ?? "erro"}`);
 }
 
-export async function previaDeAnteriores(
+export type CotaDoDia = { cabem_hoje: number; limite_diario: number };
+
+/** `daily_run_limit` − execuções avaliou/erro desde a meia-noite (fuso da org) − jobs de avaliação na fila. */
+export async function cotaDoDia(
   admin: SupabaseClient,
   agente: AgenteParaAnteriores,
-  dias: number,
+  fuso: string,
   agora: Date,
-): Promise<PreviaDeAnteriores> {
+): Promise<CotaDoDia> {
   const orgId = agente.organization_id;
-  const candidatas = await candidatasDoAgente(admin, agente as unknown as Record<string, unknown>, agora, {
-    dias,
-    limite: TETO_DA_PREVIA,
-  });
-
-  const desde = inicioDoDia(agora, await fusoDaOrganizacao(admin, orgId)).toISOString();
+  const desde = inicioDoDia(agora, fuso).toISOString();
   const runs = await admin
     .from("system_agent_runs")
     .select("id", { count: "exact", head: true })
@@ -74,6 +75,25 @@ export async function previaDeAnteriores(
     .eq("payload->>system_agent_id", agente.id);
   erroDe(fila, "job_queue");
 
+  const limite = agente.daily_run_limit;
+  return { cabem_hoje: Math.max(0, limite - (runs.count ?? 0) - (fila.count ?? 0)), limite_diario: limite };
+}
+
+function candidatas(admin: SupabaseClient, agente: AgenteParaAnteriores, dias: number, agora: Date, limite: number) {
+  return candidatasDoAgente(admin, agente as unknown as Record<string, unknown>, agora, { dias, limite });
+}
+
+export async function previaDeAnteriores(
+  admin: SupabaseClient,
+  agente: AgenteParaAnteriores,
+  dias: number,
+  agora: Date,
+  fuso: string,
+): Promise<PreviaDeAnteriores> {
+  const orgId = agente.organization_id;
+  const lista = await candidatas(admin, agente, dias, agora, TETO_DA_PREVIA);
+  const cota = await cotaDoDia(admin, agente, fuso, agora);
+
   const minimo = new Date(agora.getTime() - dias * 24 * 3600_000).toISOString();
   const feitas = await admin
     .from("service_evaluations")
@@ -83,13 +103,28 @@ export async function previaDeAnteriores(
     .gte("ultima_mensagem_em", minimo);
   erroDe(feitas, "service_evaluations");
 
-  const limite = agente.daily_run_limit;
-  const cabem = Math.max(0, limite - (runs.count ?? 0) - (fila.count ?? 0));
   return {
-    candidatas,
-    total: candidatas.length,
-    cabem_hoje: cabem,
-    limite_diario: limite,
+    candidatas: lista,
+    total: lista.length,
+    total_limitado: lista.length >= TETO_DA_PREVIA,
+    ...cota,
     ja_avaliadas: feitas.count ?? 0,
   };
+}
+
+/**
+ * Para o POST: a cota PRIMEIRO; só busca `cabem_hoje` candidatas (+1 para saber
+ * se sobra alguma). Cota zero não varre nada.
+ */
+export async function loteParaEnfileirar(
+  admin: SupabaseClient,
+  agente: AgenteParaAnteriores,
+  dias: number,
+  agora: Date,
+  fuso: string,
+): Promise<{ lote: Candidata[]; ha_mais: boolean; cota: CotaDoDia }> {
+  const cota = await cotaDoDia(admin, agente, fuso, agora);
+  if (cota.cabem_hoje <= 0) return { lote: [], ha_mais: false, cota };
+  const lista = await candidatas(admin, agente, dias, agora, cota.cabem_hoje + 1);
+  return { lote: lista.slice(0, cota.cabem_hoje), ha_mais: lista.length > cota.cabem_hoje, cota };
 }

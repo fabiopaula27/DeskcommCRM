@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { previaDeAnteriores } from "./anteriores";
+import { loteParaEnfileirar, previaDeAnteriores as previaBruta } from "./anteriores";
+
+const FUSO = "America/Sao_Paulo";
+const previaDeAnteriores = (a: never, ag: typeof agente, d: number, ag2: Date) => previaBruta(a, ag, d, ag2, FUSO);
 
 type Linha = Record<string, unknown>;
 
@@ -72,6 +75,7 @@ describe("previaDeAnteriores", () => {
     expect(p.cabem_hoje).toBe(3);
     expect(p.limite_diario).toBe(3);
     expect(p.ja_avaliadas).toBe(0);
+    expect(p.total_limitado).toBe(false);
     const p30 = await previaDeAnteriores(fakeAdmin(cenario()), agente, 30, AGORA);
     expect(p30.candidatas.map((c) => c.conversation_id).sort()).toEqual(["a", "b"]);
   });
@@ -109,5 +113,19 @@ describe("previaDeAnteriores", () => {
     const p = await previaDeAnteriores(fakeAdmin(cenario({ service_evaluations: ev })), agente, 90, AGORA);
     expect(p.ja_avaliadas).toBe(1);
     expect(p.candidatas.map((c) => c.conversation_id)).not.toContain("a");
+  });
+
+  it("lote do POST: cota primeiro, só busca cabem_hoje (+1) e cota zero não varre conversas", async () => {
+    const r = await loteParaEnfileirar(fakeAdmin(cenario()), agente, 90, AGORA, FUSO);
+    expect(r.lote).toHaveLength(3);
+    expect(r.ha_mais).toBe(true);
+    expect(r.lote.map((c) => c.conversation_id)).toEqual(["a", "b", "c"]); // mais novas primeiro
+    const runs = [0, 1, 2].map((i) => ({ organization_id: "o1", system_agent_id: "ag1", outcome: "avaliou", created_at: h(1), conversation_id: `r${i}` }));
+    const lidas: string[] = [];
+    const base = fakeAdmin(cenario({ system_agent_runs: runs })) as unknown as { from(t: string): unknown };
+    const espiao = { from: (t: string) => (lidas.push(t), base.from(t)) } as never;
+    const zero = await loteParaEnfileirar(espiao, agente, 90, AGORA, FUSO);
+    expect(lidas).not.toContain("conversations");
+    expect(zero).toEqual({ lote: [], ha_mais: false, cota: { cabem_hoje: 0, limite_diario: 3 } });
   });
 });

@@ -31,6 +31,13 @@ export function extrairJson(texto: string): unknown {
   }
 }
 
+/** Banco sem a 9137: depois do primeiro 42703 não tenta mais a coluna (processo inteiro). */
+let semConversaEm = false;
+/** Só para teste. */
+export function __reiniciarDeteccaoDeColunaParaTeste(): void {
+  semConversaEm = false;
+}
+
 export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): PortasDaAvaliacao {
   const log = deps.log;
   const credencial = async (orgId: string, id: string | null): Promise<string | null> => {
@@ -201,20 +208,23 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
         "$16::jsonb,$17::jsonb,$18,$19,$20";
       // `conversa_em` (migration 9137) = a última mensagem avaliada, a data que o
       // relatório usa. Banco sem a 9137 (42703): grava sem ela, nunca perde a nota.
-      try {
-        const { rows } = await pool.query<{ id: string }>(
-          `insert into service_evaluations (${colunas}, conversa_em) values (${marcadores}, $19) returning id`,
-          valores,
-        );
-        return rows[0]!.id;
-      } catch (err) {
-        if ((err as { code?: string } | null)?.code !== "42703") throw err;
-        const { rows } = await pool.query<{ id: string }>(
-          `insert into service_evaluations (${colunas}) values (${marcadores}) returning id`,
-          valores,
-        );
-        return rows[0]!.id;
+      if (!semConversaEm) {
+        try {
+          const { rows } = await pool.query<{ id: string }>(
+            `insert into service_evaluations (${colunas}, conversa_em) values (${marcadores}, $19) returning id`,
+            valores,
+          );
+          return rows[0]!.id;
+        } catch (err) {
+          if ((err as { code?: string } | null)?.code !== "42703") throw err;
+          semConversaEm = true;
+        }
       }
+      const { rows } = await pool.query<{ id: string }>(
+        `insert into service_evaluations (${colunas}) values (${marcadores}) returning id`,
+        valores,
+      );
+      return rows[0]!.id;
     },
     async aviso(orgId, leadId, titulo, corpo) {
       await insertInboxItem(

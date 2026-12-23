@@ -48,7 +48,7 @@ describe("selecionarCandidatas", () => {
   it("devolve a conversa parada há mais que o prazo, com contact_id", async () => {
     const admin = fakeAdmin({ system_agents: [agente], conversations: [conv("a")], crm_leads: [lead("a")], service_evaluations: [], job_queue: [], system_agent_runs: [] });
     const r = await selecionarCandidatas(admin, AGORA);
-    expect(r).toEqual([{ organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", contact_id: "c-a" }]);
+    expect(r).toEqual([{ organization_id: "o1", system_agent_id: "ag1", conversation_id: "a", contact_id: "c-a", last_message_at: h(3) }]);
   });
 
   it("ignora agente padrão/desligado, grupo, muito recente, muito antiga e lead fora do funil", async () => {
@@ -224,5 +224,18 @@ describe("selecionarCandidatas", () => {
       AGORA,
     );
     expect(r7).toEqual([]);
+  });
+});
+
+describe("ordem global", () => {
+  it("conversa nova de um lote tardio de contatos vence conversa velha do primeiro lote", async () => {
+    // 151 contatos: o 151º cai no segundo lote (LOTE_DE_CONTATOS = 150) e tem a conversa mais nova.
+    const ids = Array.from({ length: 151 }, (_, i) => `x${String(i).padStart(3, "0")}`);
+    const conversations = ids.map((id, i) => conv(id, { last_message_at: h(i === 150 ? 3 : 24 * 5 + i) }));
+    const crm_leads = ids.map((id, i) => lead(id, { last_activity_at: String(1000 - i) }));
+    const admin = fakeAdmin({ system_agents: [agente], conversations, crm_leads, service_evaluations: [], job_queue: [], system_agent_runs: [] });
+    const { candidatasDoAgente } = await import("./candidatas");
+    const r = await candidatasDoAgente(admin, agente, AGORA, { limite: 1 });
+    expect(r.map((c) => c.conversation_id)).toEqual(["x150"]);
   });
 });

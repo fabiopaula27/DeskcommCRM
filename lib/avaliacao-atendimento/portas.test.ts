@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { criarPortasDaAvaliacao } from "./portas";
+import { __reiniciarDeteccaoDeColunaParaTeste, criarPortasDaAvaliacao } from "./portas";
 
 function comPool() {
   const chamadas: { sql: string; params: unknown[] }[] = [];
@@ -71,7 +71,8 @@ describe("portas da avaliação — gravar", () => {
     expect(chamadas[0]!.params[18]).toBe("2026-12-20T10:00:00.000Z");
   });
 
-  it("banco sem a coluna (42703) grava sem conversa_em", async () => {
+  it("banco sem a coluna (42703) grava sem conversa_em, e lembra disso", async () => {
+    __reiniciarDeteccaoDeColunaParaTeste();
     const chamadas: string[] = [];
     const pool = {
       query: async (sql: string) => {
@@ -84,6 +85,10 @@ describe("portas da avaliação — gravar", () => {
     expect(await portas.gravar(avaliacao)).toBe("ev2");
     expect(chamadas).toHaveLength(2);
     expect(chamadas[1]).not.toMatch(/conversa_em/);
+    await portas.gravar(avaliacao);
+    expect(chamadas).toHaveLength(3); // sem nova tentativa com a coluna
+    expect(chamadas[2]).not.toMatch(/conversa_em/);
+    __reiniciarDeteccaoDeColunaParaTeste();
   });
 
   it("outro erro do banco não é engolido", async () => {

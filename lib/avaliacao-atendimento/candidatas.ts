@@ -37,6 +37,8 @@ export type Candidata = {
   system_agent_id: string;
   conversation_id: string;
   contact_id: string;
+  /** Estado da conversa quando foi escolhida — compõe a chave de dedupe do botão. */
+  last_message_at?: string;
 };
 
 type Linha = Record<string, unknown>;
@@ -147,28 +149,37 @@ export async function candidatasDoAgente(
   );
   const emFila = new Set(jobs.map((j) => (j.payload as Linha | null)?.conversation_id as string));
 
-  const saida: Candidata[] = [];
-  for (let i = 0; i < contatos.length && saida.length < teto; i += LOTE_DE_CONTATOS) {
-    const convs = ler<Linha>(
-      await admin
-        .from("conversations")
-        .select("id, contact_id, last_message_at")
-        .eq("organization_id", orgId)
-        .eq("is_group", false)
-        .in("contact_id", contatos.slice(i, i + LOTE_DE_CONTATOS))
-        .lt("last_message_at", maximo)
-        .gt("last_message_at", minimo)
-        .order("last_message_at", { ascending: false })
-        .limit(teto * 4),
-      "conversations",
-    ).filter((c) => !emFila.has(c.id as string));
-    if (convs.length === 0) continue;
+  // Junta as conversas de TODOS os lotes de contatos e ordena globalmente (mais
+  // nova primeiro) antes do teto: com janela de 30–90 dias, uma conversa nova
+  // num lote tardio não pode perder para uma velha do primeiro lote.
+  const todas: Linha[] = [];
+  for (let i = 0; i < contatos.length; i += LOTE_DE_CONTATOS) {
+    todas.push(
+      ...ler<Linha>(
+        await admin
+          .from("conversations")
+          .select("id, contact_id, last_message_at")
+          .eq("organization_id", orgId)
+          .eq("is_group", false)
+          .in("contact_id", contatos.slice(i, i + LOTE_DE_CONTATOS))
+          .lt("last_message_at", maximo)
+          .gt("last_message_at", minimo)
+          .order("last_message_at", { ascending: false })
+          .limit(teto * 4),
+        "conversations",
+      ).filter((c) => !emFila.has(c.id as string)),
+    );
+  }
+  todas.sort((x, y) => String(y.last_message_at).localeCompare(String(x.last_message_at)) || String(x.id).localeCompare(String(y.id)));
 
+  const saida: Candidata[] = [];
+  for (let k0 = 0; k0 < todas.length && saida.length < teto; k0 += LOTE_DE_IDS) {
+    const convs = todas.slice(k0, k0 + LOTE_DE_IDS);
     const ids = convs.map((c) => c.id as string);
     const avaliadas: Linha[] = [];
     const recusas: Linha[] = [];
-    for (let k = 0; k < ids.length; k += LOTE_DE_IDS) {
-      const fatia = ids.slice(k, k + LOTE_DE_IDS);
+    {
+      const fatia = ids;
       avaliadas.push(
         ...ler<Linha>(
           await admin
@@ -220,6 +231,7 @@ export async function candidatasDoAgente(
         system_agent_id: agentId,
         conversation_id: convId,
         contact_id: c.contact_id as string,
+        last_message_at: c.last_message_at as string,
       });
     }
   }

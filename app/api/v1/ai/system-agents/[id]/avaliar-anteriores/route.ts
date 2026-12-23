@@ -1,14 +1,15 @@
 /**
- * GET  /api/v1/ai/system-agents/:id/avaliar-anteriores?dias=N — prévia (manager+):
- *   `{ total, cabem_hoje, limite_diario, ja_avaliadas }`.
+ * GET  /api/v1/ai/system-agents/:id/avaliar-anteriores?dias=N — prévia (manager+, 20/min):
+ *   `{ total, total_limitado, cabem_hoje, limite_diario, ja_avaliadas }` (total ≤ 200).
  * POST /api/v1/ai/system-agents/:id/avaliar-anteriores `{ dias }` — enfileira
- *   agora até `cabem_hoje` avaliações (admin, o papel que edita o agente):
- *   `{ enfileiradas, restantes }`. Audit `atendimento.avaliacao_retroativa`.
+ *   agora até `cabem_hoje` avaliações (admin, o papel que edita o agente, 3/min):
+ *   `{ enfileiradas, ja_na_fila, ha_mais, cabem_hoje }`. Audit `atendimento.avaliacao_retroativa`.
  *
  * Só para o agente do path, `kind='atendimento'`, ligado, da organização da
  * sessão. Enfileira pelo MESMO caminho do cron (`enfileirarAvaliacoes`), e as
- * candidatas já excluem job pending/running — dois cliques não duplicam; a
- * cota desconta os jobs na fila — não passa do limite diário.
+ * candidatas já excluem job pending/running e cada job leva `source_event_id`
+ * determinístico (agente+conversa+última mensagem+dia) — dois pedidos, mesmo
+ * simultâneos, viram um job só; a cota desconta os jobs na fila.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -20,9 +21,11 @@ import { UUID_RX } from "@/lib/agente-do-sistema/api";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { fusoDaOrganizacao } from "@/lib/agent-engine/agent/fuso-da-org";
 import {
   DIAS_MAX,
   DIAS_MIN,
+  loteParaEnfileirar,
   previaDeAnteriores,
   type AgenteParaAnteriores,
 } from "@/lib/avaliacao-atendimento/anteriores";
@@ -39,7 +42,19 @@ const diasSchema = z.coerce.number().int().min(DIAS_MIN).max(DIAS_MAX);
 const postSchema = z.object({ dias: z.number().int().min(DIAS_MIN).max(DIAS_MAX) }).strict();
 
 const CLIQUES_POR_MINUTO = 3;
+const PREVIAS_POR_MINUTO = 20;
 const JANELA_SEGUNDOS = 60;
+
+function limitado(balde: { limit: number; count: number }, requestId: string): Response {
+  return fail("rate_limited", "Muitos pedidos seguidos. Espere um minuto.", 429, {
+    requestId,
+    headers: {
+      "Retry-After": String(JANELA_SEGUNDOS),
+      "X-RateLimit-Limit": String(balde.limit),
+      "X-RateLimit-Remaining": String(Math.max(0, balde.limit - balde.count)),
+    },
+  });
+}
 
 type Carga = { ok: true; agente: AgenteParaAnteriores } | { ok: false; response: Response };
 
@@ -92,14 +107,25 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("validation_failed", `dias deve ser um inteiro de ${DIAS_MIN} a ${DIAS_MAX}.`, 422, { requestId });
   }
 
+  const balde = await checkRateLimit(`avaliar-anteriores-previa:${authz.org.orgId}:${id}`, PREVIAS_POR_MINUTO, JANELA_SEGUNDOS);
+  if (!balde.allowed) return limitado(balde, requestId);
+
   const admin = createAdminClient();
   const carga = await carregarAgente(admin, authz.org.orgId, id, requestId);
   if (!carga.ok) return carga.response;
 
   try {
-    const p = await previaDeAnteriores(admin, carga.agente, dias.data, new Date());
+    const pool = getRequestPool();
+    const fuso = await fusoDaOrganizacao(pool, authz.org.orgId);
+    const p = await previaDeAnteriores(admin, carga.agente, dias.data, new Date(), fuso);
     return ok(
-      { total: p.total, cabem_hoje: p.cabem_hoje, limite_diario: p.limite_diario, ja_avaliadas: p.ja_avaliadas },
+      {
+        total: p.total,
+        total_limitado: p.total_limitado,
+        cabem_hoje: p.cabem_hoje,
+        limite_diario: p.limite_diario,
+        ja_avaliadas: p.ja_avaliadas,
+      },
       { requestId },
     );
   } catch (err) {
@@ -138,24 +164,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   const balde = await checkRateLimit(`avaliar-anteriores:${orgId}:${id}`, CLIQUES_POR_MINUTO, JANELA_SEGUNDOS);
-  if (!balde.allowed) {
-    return fail("rate_limited", "Muitos pedidos seguidos. Espere um minuto.", 429, {
-      requestId,
-      headers: {
-        "Retry-After": String(JANELA_SEGUNDOS),
-        "X-RateLimit-Limit": String(balde.limit),
-        "X-RateLimit-Remaining": String(Math.max(0, balde.limit - balde.count)),
-      },
-    });
-  }
+  if (!balde.allowed) return limitado(balde, requestId);
 
   const admin = createAdminClient();
   const carga = await carregarAgente(admin, orgId, id, requestId);
   if (!carga.ok) return carga.response;
 
-  let previa;
+  const pool = getRequestPool();
+  const agora = new Date();
+  let sel;
   try {
-    previa = await previaDeAnteriores(admin, carga.agente, parsed.data.dias, new Date());
+    const fuso = await fusoDaOrganizacao(pool, orgId);
+    sel = await loteParaEnfileirar(admin, carga.agente, parsed.data.dias, agora, fuso);
   } catch (err) {
     logger.error("[avaliar-anteriores] seleção falhou", {
       error: err instanceof Error ? err.message : String(err),
@@ -164,9 +184,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", "Erro ao selecionar conversas.", 500, { requestId });
   }
 
-  const lote = previa.candidatas.slice(0, previa.cabem_hoje);
-  const { enfileirados, falhas } =
-    lote.length > 0 ? await enfileirarAvaliacoes(getRequestPool(), lote, requestId) : { enfileirados: 0, falhas: 0 };
+  const { enfileirados, falhas, repetidos } =
+    sel.lote.length > 0
+      ? await enfileirarAvaliacoes(pool, sel.lote, requestId, { dedupeDoDia: agora })
+      : { enfileirados: 0, falhas: 0, repetidos: 0 };
 
   if (enfileirados > 0) {
     void audit({
@@ -176,9 +197,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       resourceType: "system_agent",
       resourceId: id,
       requestId,
-      metadata: { dias: parsed.data.dias, enfileiradas: enfileirados, falhas, total: previa.total },
+      metadata: { dias: parsed.data.dias, enfileiradas: enfileirados, falhas, ja_na_fila: repetidos },
     });
   }
 
-  return ok({ enfileiradas: enfileirados, restantes: Math.max(0, previa.total - enfileirados) }, { requestId });
+  return ok(
+    {
+      enfileiradas: enfileirados,
+      ja_na_fila: repetidos,
+      // null = a cota do dia já estava esgotada; nada foi varrido.
+      ha_mais: sel.cota.cabem_hoje > 0 ? sel.ha_mais : null,
+      cabem_hoje: Math.max(0, sel.cota.cabem_hoje - enfileirados),
+    },
+    { requestId },
+  );
 }
