@@ -926,6 +926,16 @@ export const NAV_CATALOG = [
     sidebar: true,
   },
   {
+    href: "/app/relatorio-de-atendimento",
+    label: "Relatório de atendimento",
+    minRole: "manager",
+    description: "Atendimentos, tempo da 1ª resposta humana e desempenho por atendente e canal.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    sidebar: true,
+  },
+  {
     href: "/app/metrics",
     label: "Desempenho",
     description: "Funil e performance por atendente nos últimos 30 dias.",
