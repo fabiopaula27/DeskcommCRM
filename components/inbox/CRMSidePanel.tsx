@@ -33,6 +33,7 @@ import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
 import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
 import { TarefasDaDemanda } from "./TarefasDaDemanda";
+import { CartaoDaAvaliacao } from "@/components/avaliacao-atendimento/CartaoDaAvaliacao";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
 import {
@@ -1487,6 +1488,8 @@ export function CRMSidePanel({
           }}
         />
       )}
+
+      {conversation?.id ? <CartaoDaAvaliacao conversationId={conversation.id} /> : null}
 
       {/* A ORDEM E A VISIBILIDADE ESCOLHIDAS (#3008). O `contents` mantém a
           pilha do `<aside>` como ela era — o `gap-4` continua valendo entre os

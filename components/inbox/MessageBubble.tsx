@@ -338,6 +338,7 @@ export function MessageBubble({
 
   return (
     <div
+      data-message-id={message.id}
       data-search-match={searchMatch || undefined}
       className={cn(
         "group flex w-full min-w-0 items-center gap-1 px-4 py-1",

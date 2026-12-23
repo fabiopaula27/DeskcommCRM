@@ -5,11 +5,21 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecidos";
 import { UUID_RX, lerComFallbackDeColunas } from "@/lib/agente-do-sistema/api";
-import { SystemAgentEditor, type CredentialLite, type OtherAgentLite, type SystemAgentRow } from "../_form";
+import { AbasDoAgente } from "./_abas";
+import {
+  SystemAgentEditor,
+  type CredentialLite,
+  type OtherAgentLite,
+  type SystemAgentRow,
+} from "../_form";
 
 export const dynamic = "force-dynamic";
 
-export default async function SystemAgentEditorPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SystemAgentEditorPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = await params;
   if (!UUID_RX.test(id)) notFound();
 
@@ -23,15 +33,36 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
   const admin = createAdminClient();
   const orgId = activeOrg.orgId;
 
-  const [{ data: agentRow }, { data: others }, { data: pipelines }, { data: credentials }, provedoresOferecidos] = await Promise.all([
+  const [
+    { data: agentRow },
+    { data: others },
+    { data: pipelines },
+    { data: credentials },
+    provedoresOferecidos,
+  ] = await Promise.all([
     lerComFallbackDeColunas((colunas) =>
-      admin.from("system_agents").select(colunas).eq("id", id).eq("organization_id", orgId).maybeSingle(),
+      admin
+        .from("system_agents")
+        .select(colunas)
+        .eq("id", id)
+        .eq("organization_id", orgId)
+        .maybeSingle(),
     ),
-    admin.from("system_agents").select("id, name, pipeline_ids").eq("organization_id", orgId).neq("id", id),
-    admin.from("crm_pipelines").select("id, name").eq("organization_id", orgId).order("name", { ascending: true }),
+    admin
+      .from("system_agents")
+      .select("id, name, pipeline_ids")
+      .eq("organization_id", orgId)
+      .neq("id", id),
+    admin
+      .from("crm_pipelines")
+      .select("id, name")
+      .eq("organization_id", orgId)
+      .order("name", { ascending: true }),
     admin
       .from("ai_provider_credentials_safe")
-      .select("id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at")
+      .select(
+        "id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at",
+      )
       .eq("organization_id", orgId)
       .eq("is_active", true),
     idsDosProvedoresOferecidos(admin),
@@ -40,7 +71,8 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
 
   // A chave gravada no agente pode estar inativa: sem ela na lista a tela não
   // deriva a empresa e abriria como "Padrão" sobre uma config que existe.
-  const COLUNAS_CHAVE = "id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at";
+  const COLUNAS_CHAVE =
+    "id, label, provider, api_key_last4, validated_at, validation_error, is_active, created_at";
   const lista = (credentials ?? []) as CredentialLite[];
   const salvaId = (agentRow as unknown as SystemAgentRow).credential_id;
   if (salvaId && !lista.some((c) => c.id === salvaId)) {
@@ -53,16 +85,24 @@ export default async function SystemAgentEditorPage({ params }: { params: Promis
     if (salva) lista.push(salva as CredentialLite);
   }
 
+  const editor = (
+    <SystemAgentEditor
+      agent={agentRow as unknown as SystemAgentRow}
+      otherAgents={(others ?? []) as OtherAgentLite[]}
+      pipelines={(pipelines ?? []) as Array<{ id: string; name: string }>}
+      credentials={lista}
+      provedoresOferecidos={provedoresOferecidos}
+      canEdit={canEdit}
+    />
+  );
+
   return (
     <div className="flex h-full flex-col gap-6 p-6">
-      <SystemAgentEditor
-        agent={agentRow as unknown as SystemAgentRow}
-        otherAgents={(others ?? []) as OtherAgentLite[]}
-        pipelines={(pipelines ?? []) as Array<{ id: string; name: string }>}
-        credentials={lista}
-        provedoresOferecidos={provedoresOferecidos}
-        canEdit={canEdit}
-      />
+      {(agentRow as unknown as SystemAgentRow).kind === "atendimento" ? (
+        <AbasDoAgente agentId={id}>{editor}</AbasDoAgente>
+      ) : (
+        editor
+      )}
     </div>
   );
 }

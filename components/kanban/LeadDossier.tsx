@@ -12,6 +12,7 @@ import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
 import { ContatoDoNegocio } from "./ContatoDoNegocio";
 import { AtalhosDoNegocio } from "./AtalhosDoCard";
+import { CartaoDaAvaliacao } from "@/components/avaliacao-atendimento/CartaoDaAvaliacao";
 import { ConversaNoDossie } from "./ConversaNoDossie";
 import { LeadFieldsForm, type ControleDosCamposDoNegocio } from "./LeadFieldsForm";
 import { RevisaoDoDocumento } from "./RevisaoDoDocumento";
@@ -263,6 +264,8 @@ export function LeadDossier({
           lead={lead}
           contactId={lead.contact_id}
         />
+
+        <CartaoDaAvaliacao leadId={lead.id} />
 
         <ConversaNoDossie
           conversa={lead.conversa}
