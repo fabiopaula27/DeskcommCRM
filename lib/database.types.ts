@@ -13595,6 +13595,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      service_report_suggestions: {
+        Row: {
+          cost_usd_micros: number | null;
+          created_at: string;
+          created_by: string | null;
+          filtros: Json;
+          id: string;
+          input_tokens: number | null;
+          itens: Json;
+          modelo: string | null;
+          organization_id: string;
+          output_tokens: number | null;
+          periodo_from: string;
+          periodo_to: string;
+        };
+        Insert: {
+          cost_usd_micros?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          filtros?: Json;
+          id?: string;
+          input_tokens?: number | null;
+          itens?: Json;
+          modelo?: string | null;
+          organization_id: string;
+          output_tokens?: number | null;
+          periodo_from: string;
+          periodo_to: string;
+        };
+        Update: {
+          cost_usd_micros?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          filtros?: Json;
+          id?: string;
+          input_tokens?: number | null;
+          itens?: Json;
+          modelo?: string | null;
+          organization_id?: string;
+          output_tokens?: number | null;
+          periodo_from?: string;
+          periodo_to?: string;
+        };
+        Relationships: [];
+      };
       system_agent_runs: {
         Row: {
           actions: Json;
@@ -16253,6 +16298,42 @@ export type Database = {
         Returns: string;
       };
       fn_registrar_jid_do_aviso: { Args: { p_jid: string; p_org: string }; Returns: undefined };
+      fn_rel_atend_atendentes: {
+        Args: {
+          p_canal?: string;
+          p_from: string;
+          p_org: string;
+          p_setor?: string;
+          p_to: string;
+          p_tz?: string;
+          p_user?: string;
+        };
+        Returns: Json;
+      };
+      fn_rel_atend_canais: {
+        Args: {
+          p_canal?: string;
+          p_from: string;
+          p_org: string;
+          p_setor?: string;
+          p_to: string;
+          p_tz?: string;
+          p_user?: string;
+        };
+        Returns: Json;
+      };
+      fn_rel_atend_visao_geral: {
+        Args: {
+          p_canal?: string;
+          p_from: string;
+          p_org: string;
+          p_setor?: string;
+          p_to: string;
+          p_tz?: string;
+          p_user?: string;
+        };
+        Returns: Json;
+      };
       fn_relatorio_financeiro: {
         Args: { p_ate: string; p_de: string; p_org: string };
         Returns: Json;
