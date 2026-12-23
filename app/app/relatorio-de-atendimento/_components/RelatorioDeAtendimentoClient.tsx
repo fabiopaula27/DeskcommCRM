@@ -6,7 +6,7 @@
  * pergunta com o mesmo período, canal, atendente e fila que a tela mostra.
  */
 import { MessageSquare, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -121,12 +121,16 @@ export function RelatorioDeAtendimentoClient({
 
   // O chat é montado UMA vez, num nó próprio; o nó muda de lugar (coluna da
   // direita ou janela do celular) sem o React desmontar a conversa.
-  const [noDoChat] = useState<HTMLDivElement | null>(() => {
-    if (typeof document === "undefined") return null;
+  // Nasce no efeito (só no cliente, depois da hidratação): no servidor e no
+  // primeiro render do cliente é null, e os dois HTMLs batem.
+  const [noDoChat, setNoDoChat] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
     const no = document.createElement("div");
     no.className = "h-full";
-    return no;
-  });
+    // Sincroniza com o DOM (nó externo ao React): é o caso de uso legítimo.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNoDoChat(no);
+  }, []);
   const prender = useCallback(
     (alvo: HTMLDivElement | null) => {
       if (alvo && noDoChat && noDoChat.parentNode !== alvo) alvo.appendChild(noDoChat);
