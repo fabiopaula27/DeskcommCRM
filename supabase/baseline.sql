@@ -75940,6 +75940,8 @@ $$;
 revoke execute on function public.fn_rel_atend_escopo(uuid, text, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fn_rel_atend_escopo(uuid, text, uuid, uuid) to service_role;
 
+-- Re-aplicação (update.sh): a 9137 muda o retorno desta função; sem o drop o create or replace falha com 42P13.
+drop function if exists public.fn_rel_atend_primeiras(uuid, timestamptz, timestamptz, text, uuid, uuid);
 create or replace function public.fn_rel_atend_primeiras(
   p_org uuid, p_from timestamptz, p_to timestamptz, p_canal text, p_user uuid, p_setor uuid
 ) returns table (conversation_id uuid, canal text, chegada timestamptz, resposta timestamptz, respondente uuid)
