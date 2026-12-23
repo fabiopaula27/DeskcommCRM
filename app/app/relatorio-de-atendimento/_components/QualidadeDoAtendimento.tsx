@@ -15,7 +15,7 @@ export const HREF_AGENTES_DO_SISTEMA = "/app/ai/system-agents";
 
 /**
  * Cartão "Qualidade do atendimento". Sem `avaliacao` (banco antigo) vale como 0 avaliadas;
- * sem agente ativo, o aviso vence.
+ * com avaliações, as estrelas vencem; o aviso só aparece com agente desligado e 0 avaliações.
  */
 export function QualidadeDoAtendimento({
   atual,
