@@ -125,7 +125,7 @@ describe("fix round 1", () => {
       }, []);
       return <p>chat-de-teste</p>;
     }
-    render(<RelatorioDeAtendimentoClient tz="America/Sao_Paulo" atendentes={[]} filas={[]} chat={() => <ChatFalso />} />);
+    render(<RelatorioDeAtendimentoClient tz="America/Sao_Paulo" atendentes={[]} filas={[]} chat={() => <ChatFalso />} sugestoes={() => null} />);
     const abrir = screen.getByRole("button", { name: "Perguntar à IA" });
     for (let i = 0; i < 2; i++) {
       await act(async () => fireEvent.click(abrir));

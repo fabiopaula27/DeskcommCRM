@@ -18,7 +18,7 @@ describe("hidratação", () => {
     const arvore = () => (
       <QueryClientProvider client={new QueryClient()}>
         <RelatorioDeAtendimentoClient tz="America/Sao_Paulo" atendentes={[]} filas={[]} agora={agora}
-          chat={() => <p>chat-de-teste</p>} />
+          chat={() => <p>chat-de-teste</p>} sugestoes={() => null} />
       </QueryClientProvider>
     );
     const html = renderToString(arvore());

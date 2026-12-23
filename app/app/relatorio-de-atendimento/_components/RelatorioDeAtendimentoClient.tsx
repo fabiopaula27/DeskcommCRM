@@ -20,7 +20,8 @@ import { AbaAtendentes } from "./AbaAtendentes";
 import { AbaCanais } from "./AbaCanais";
 import { AbaVisaoGeral } from "./AbaVisaoGeral";
 import { BarraDeFiltros, type CamposDoFiltro, type Preset } from "./BarraDeFiltros";
-import { ChatPadrao, SugestoesPadrao } from "./SlotsProvisorios";
+import { BlocoDeSugestoes } from "./BlocoDeSugestoes";
+import { PainelDoChat } from "./PainelDoChat";
 import type { FiltrosAtendimento, Opcao, VisaoGeral } from "./tipos";
 import { useAtendimentoV2 } from "./useAtendimentoV2";
 import { useTelaLarga } from "./useTelaLarga";
@@ -89,16 +90,16 @@ export function RelatorioDeAtendimentoClient({
   tz,
   atendentes,
   filas,
-  chat = (ctx) => <ChatPadrao {...ctx} />,
-  sugestoes = (ctx) => <SugestoesPadrao {...ctx} />,
+  chat = (ctx) => <PainelDoChat {...ctx} />,
+  sugestoes = (ctx) => <BlocoDeSugestoes {...ctx} />,
   agora,
 }: {
   tz: string;
   atendentes: Opcao[];
   filas: Opcao[];
-  /** Slot do chat (Task 6). Sem ele, entra o provisório `ChatPadrao`. */
+  /** Slot do chat (Task 6). Sem ele, `PainelDoChat`. */
   chat?: (ctx: ContextoDoRelatorio) => ReactNode;
-  /** Slot do bloco de sugestões (Task 6), abaixo das abas. Sem ele, `SugestoesPadrao`. */
+  /** Slot do bloco de sugestões (Task 6), abaixo das abas. Sem ele, `BlocoDeSugestoes`. */
   sugestoes?: (ctx: ContextoDoRelatorio) => ReactNode;
   /** Só para teste: o "agora" que define Hoje. */
   agora?: Date;
