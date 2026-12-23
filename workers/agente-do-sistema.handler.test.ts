@@ -253,8 +253,57 @@ describe("agente do sistema — mídia enviada pela equipe", () => {
     const p = await criarPortasDoAgenteDoSistema(admin);
     const r = await p.agentesLigados(ORG);
     expect(r).toEqual([{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }]);
-    expect(selects).toHaveLength(2);
+    expect(selects).toHaveLength(3);
     expect(filtros.filter(([k]) => k === "organization_id").every(([, v]) => v === ORG)).toBe(true);
+  });
+});
+
+describe("agente do sistema — só o kind padrao acorda por mensagem", () => {
+  function adminFalso(rejeitaKind: null | { code?: string; message: string }) {
+    const filtros: [string, unknown][] = [];
+    const selects: string[] = [];
+    const admin = {
+      from: () => {
+        let comKind = false;
+        const q: Record<string, unknown> = {};
+        q["select"] = (c: string) => {
+          selects.push(c);
+          return q;
+        };
+        q["eq"] = (k: string, v: unknown) => {
+          filtros.push([k, v]);
+          if (k === "kind") comKind = true;
+          return q;
+        };
+        q["then"] = (ok: (v: unknown) => unknown) =>
+          ok(
+            comKind && rejeitaKind
+              ? { data: null, error: rejeitaKind }
+              : { data: [{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }], error: null },
+          );
+        return q;
+      },
+    } as unknown as Parameters<typeof criarPortasDoAgenteDoSistema>[0];
+    return { admin, filtros, selects };
+  }
+
+  it("a leitura dos agentes ligados filtra kind = padrao (agente de atendimento não recebe turno)", async () => {
+    const { admin, filtros } = adminFalso(null);
+    const p = await criarPortasDoAgenteDoSistema(admin);
+    await p.agentesLigados(ORG);
+    expect(filtros).toContainEqual(["kind", "padrao"]);
+  });
+
+  it.each([
+    [{ code: "42703", message: "column kind does not exist" }],
+    [{ code: "PGRST204", message: "x" }],
+    [{ message: "column system_agents.kind does not exist" }],
+  ])("banco sem a coluna kind (%o): repete sem o filtro e segue", async (erro) => {
+    const { admin, filtros } = adminFalso(erro);
+    const p = await criarPortasDoAgenteDoSistema(admin);
+    const r = await p.agentesLigados(ORG);
+    expect(r).toEqual([{ id: "ag-1", pipeline_ids: [PIPE], read_media: true }]);
+    expect(filtros.filter(([k]) => k === "kind")).toHaveLength(1);
   });
 });
 

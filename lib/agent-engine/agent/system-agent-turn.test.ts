@@ -554,6 +554,39 @@ describe("revisão final — a contagem do limite no worker", () => {
   });
 });
 
+describe("revisão final — o turno padrão não roda agente de atendimento", () => {
+  const linha = (kind?: string) => ({
+    id: AGENTE, name: "A", enabled: true, instructions: "", credential_id: null, model: null,
+    pipeline_ids: [], permissions: {}, read_media: false, daily_run_limit: null, created_by: null,
+    ...(kind ? { kind } : {}),
+  });
+  const portasCom = (rows: unknown[]) =>
+    criarPortasDoTurno(
+      { query: async () => ({ rows }) } as never,
+      { log: { info() {}, warn() {}, error() {} } } as never,
+    );
+
+  it("kind atendimento é tratado como não encontrado", async () => {
+    expect(await portasCom([linha("atendimento")]).agente(ORG, AGENTE)).toBeNull();
+  });
+  it("kind padrao e linha sem kind (banco antigo) seguem", async () => {
+    expect(await portasCom([linha("padrao")]).agente(ORG, AGENTE)).not.toBeNull();
+    expect(await portasCom([linha()]).agente(ORG, AGENTE)).not.toBeNull();
+  });
+  it("banco sem a coluna kind: repete sem ela", async () => {
+    const sqls: string[] = [];
+    const pool = {
+      query: async (sql: string) => {
+        sqls.push(sql);
+        if (sql.includes("kind")) throw Object.assign(new Error("x"), { code: "42703" });
+        return { rows: [linha()] };
+      },
+    };
+    const p = criarPortasDoTurno(pool as never, { log: { info() {}, warn() {}, error() {} } } as never);
+    expect(await p.agente(ORG, AGENTE)).not.toBeNull();
+  });
+});
+
 describe("v2 — leitura guiada e de quem ler", () => {
   const P = `${ORG}/system-agents/${AGENTE}/`;
   const fotoLead: MensagemDoTurno = { id: "msg-1", direction: "inbound", body: "[imagem]", sent_at: "2026-12-17T11:50:00Z", type: "image", media_storage_path: "w/lead.jpg", media_mime: "image/jpeg" };

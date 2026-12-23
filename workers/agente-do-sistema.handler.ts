@@ -171,13 +171,21 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
       return (data as { contact_id: string | null; is_group: boolean | null } | null) ?? null;
     },
     async agentesLigados(orgId) {
-      // Banco sem a 9133: `media_settings` não existe (42703/PGRST204) — repete
-      // sem ela e o agente fica com o padrão (nenhum tipo acorda com a equipe).
-      const ler = (colunas: string) =>
-        admin.from("system_agents").select(colunas).eq("organization_id", orgId).eq("enabled", true);
-      let r = await ler("id, pipeline_ids, read_media, media_settings");
-      const e = r.error as { code?: string } | null;
-      if (e && (e.code === "42703" || e.code === "PGRST204")) r = await ler("id, pipeline_ids, read_media");
+      // Só o kind `padrao` acorda por mensagem: o de atendimento só avalia (cron),
+      // e não pode mover etapa com permissões guardadas. Banco sem a 9135 (`kind`)
+      // ou sem a 9133 (`media_settings`): repete sem a coluna ausente — a 9133
+      // precede a 9135, então a ordem das tentativas é kind, depois media_settings.
+      const ler = (colunas: string, comKind: boolean) => {
+        const q = admin.from("system_agents").select(colunas).eq("organization_id", orgId).eq("enabled", true);
+        return comKind ? q.eq("kind", "padrao") : q;
+      };
+      const faltaColuna = (e: { code?: string; message?: string } | null) =>
+        !!e && (e.code === "42703" || e.code === "PGRST204" || /kind/i.test(e.message ?? ""));
+      let r = await ler("id, pipeline_ids, read_media, media_settings", true);
+      if (faltaColuna(r.error as { code?: string; message?: string } | null))
+        r = await ler("id, pipeline_ids, read_media, media_settings", false);
+      if (faltaColuna(r.error as { code?: string; message?: string } | null))
+        r = await ler("id, pipeline_ids, read_media", false);
       falhou("system_agents", r.error);
       return (r.data ?? []) as unknown as AgenteLigado[];
     },

@@ -566,21 +566,26 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
   return {
     async agente(orgId, id) {
       const ler = (extra: string) =>
-        pool.query<AgenteDoTurno & { permissions: unknown; media_settings?: unknown }>(
+        pool.query<AgenteDoTurno & { permissions: unknown; media_settings?: unknown; kind?: string | null }>(
           `select id, name, enabled, instructions, credential_id, model, pipeline_ids, permissions,
                   read_media, daily_run_limit, created_by${extra}
              from system_agents where organization_id = $1 and id = $2`,
           [orgId, id],
         );
-      let rows: (AgenteDoTurno & { permissions: unknown; media_settings?: unknown })[];
-      try {
-        ({ rows } = await ler(", media_settings"));
-      } catch (err) {
-        // Banco sem a migration 9133: lê sem a coluna e vale o padrão.
-        if ((err as { code?: string } | null)?.code !== "42703") throw err;
-        ({ rows } = await ler(""));
+      // Banco sem a 9135 (`kind`) ou sem a 9133 (`media_settings`): lê sem a coluna ausente.
+      let rows: (AgenteDoTurno & { permissions: unknown; media_settings?: unknown; kind?: string | null })[] = [];
+      const tentativas = [", media_settings, kind", ", media_settings", ""];
+      for (let i = 0; i < tentativas.length; i++) {
+        try {
+          ({ rows } = await ler(tentativas[i]!));
+          break;
+        } catch (err) {
+          if ((err as { code?: string } | null)?.code !== "42703" || i === tentativas.length - 1) throw err;
+        }
       }
       const r = rows[0];
+      // Agente de atendimento só avalia (modo `avaliacao`): turno padrão o trata como inexistente.
+      if (r && r.kind != null && r.kind !== "padrao") return null;
       return r
         ? {
             ...r,
