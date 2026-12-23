@@ -131,17 +131,21 @@ export async function avaliacoesAgregadas(ctx: ContextoDoChat, f: FiltrosDoRelat
       .from("service_evaluations")
       .select("user_id, nota_geral, classificacao, falhas")
       .eq("organization_id", ctx.orgId);
-    // Período pela data da conversa (9137); linha sem ela cai no created_at.
+    // Mesma data do SQL: coalesce(conversa_em, ultima_mensagem_em, created_at) (9137);
+    // sem a coluna conversa_em (só 9136): coalesce(ultima_mensagem_em, created_at).
+    const { from, to } = f;
+    const porUltima = `and(ultima_mensagem_em.gte.${from},ultima_mensagem_em.lt.${to})`;
+    const porCriacao = `and(ultima_mensagem_em.is.null,created_at.gte.${from},created_at.lt.${to})`;
     q = colunaDaConversa
       ? q.or(
-          `and(conversa_em.gte.${f.from},conversa_em.lt.${f.to}),and(conversa_em.is.null,created_at.gte.${f.from},created_at.lt.${f.to})`,
+          `and(conversa_em.gte.${from},conversa_em.lt.${to}),and(conversa_em.is.null,ultima_mensagem_em.gte.${from},ultima_mensagem_em.lt.${to}),and(conversa_em.is.null,ultima_mensagem_em.is.null,created_at.gte.${from},created_at.lt.${to})`,
         )
-      : q.gte("created_at", f.from).lt("created_at", f.to);
+      : q.or(`${porUltima},${porCriacao}`);
     q = q.limit(5000);
     return f.user_id ? q.eq("user_id", f.user_id) : q;
   };
   let { data, error } = await consultar(true);
-  // Banco só com a 9136: sem a coluna conversa_em (42703) → período por created_at.
+  // Banco só com a 9136: sem a coluna conversa_em (42703) → período por ultima_mensagem_em/created_at.
   if (error && (error as { code?: string }).code === "42703") ({ data, error } = await consultar(false));
   if (error) {
     return { periodo, erro: tabelaInexistente(error) ? "Avaliações não disponíveis nesta instalação." : "Não consegui consultar agora." };
@@ -172,7 +176,8 @@ export async function avaliacoesAgregadas(ctx: ContextoDoChat, f: FiltrosDoRelat
     user_id,
     avaliacoes: g.n,
     nota_media: g.comNota ? Math.round((g.soma / g.comNota) * 100) / 100 : null,
-    estrelas: g.comNota ? estrelasDaNota(g.soma / g.comNota) : null,
+    // Como o SQL por atendente: estrelas da média já arredondada a 2 casas.
+    estrelas: g.comNota ? estrelasDaNota(Math.round((g.soma / g.comNota) * 100) / 100) : null,
     classificacoes: g.cls,
     falhas_mais_comuns: Object.entries(g.falhas)
       .sort((a, b) => b[1] - a[1])

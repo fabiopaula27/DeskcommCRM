@@ -129,8 +129,9 @@ describe("ferramentasDoChat", () => {
 
   it("banco sem conversa_em (42703): refaz a consulta pelo created_at", async () => {
     let tentativas = 0;
+    const ors: string[] = [];
     const q: Record<string, unknown> = {};
-    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, or: () => q, limit: () => q,
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, or: (c: string) => { ors.push(c); return q; }, limit: () => q,
       then: (r: (v: unknown) => unknown) => {
         tentativas += 1;
         return r(tentativas === 1
@@ -140,6 +141,15 @@ describe("ferramentasDoChat", () => {
     const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: base });
     const out = await run(t.avaliacoes_do_atendimento, {});
     expect(tentativas).toBe(2);
+    expect(ors).toHaveLength(2);
+    // 9137: coalesce(conversa_em, ultima_mensagem_em, created_at) — três ramos
+    expect(ors[0]).toContain(`and(conversa_em.gte.${base.from},conversa_em.lt.${base.to})`);
+    expect(ors[0]).toContain(`and(conversa_em.is.null,ultima_mensagem_em.gte.${base.from},ultima_mensagem_em.lt.${base.to})`);
+    expect(ors[0]).toContain(`and(conversa_em.is.null,ultima_mensagem_em.is.null,created_at.gte.${base.from},created_at.lt.${base.to})`);
+    // só 9136: coalesce(ultima_mensagem_em, created_at), sem conversa_em
+    expect(ors[1]).not.toContain("conversa_em");
+    expect(ors[1]).toContain(`and(ultima_mensagem_em.gte.${base.from},ultima_mensagem_em.lt.${base.to})`);
+    expect(ors[1]).toContain(`and(ultima_mensagem_em.is.null,created_at.gte.${base.from},created_at.lt.${base.to})`);
     expect((out.dados as Array<{ estrelas: number }>)[0]!.estrelas).toBe(4.5);
   });
 
