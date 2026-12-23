@@ -27,6 +27,13 @@ import { useAtendimentoV2 } from "./useAtendimentoV2";
 import { useTelaLarga } from "./useTelaLarga";
 
 /** O que o chat e as sugestões recebem da página. */
+/** Rola ao fim toda lista marcada `data-rolar-ao-fim` dentro do nó do chat. */
+export function rolarListasAoFim(no: ParentNode) {
+  no.querySelectorAll<HTMLElement>("[data-rolar-ao-fim]").forEach((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+}
+
 export type ContextoDoRelatorio = { filtros: FiltrosAtendimento; tz: string };
 
 const ABAS = ["visao-geral", "atendentes", "canais"] as const;
@@ -134,7 +141,12 @@ export function RelatorioDeAtendimentoClient({
   }, []);
   const prender = useCallback(
     (alvo: HTMLDivElement | null) => {
-      if (alvo && noDoChat && noDoChat.parentNode !== alvo) alvo.appendChild(noDoChat);
+      if (alvo && noDoChat && noDoChat.parentNode !== alvo) {
+        alvo.appendChild(noDoChat);
+        // Mover o nó zera a rolagem, e o Dialog monta o conteúdo num commit
+        // em que o painel não re-renderiza: quem move devolve as listas ao fim.
+        requestAnimationFrame(() => rolarListasAoFim(noDoChat));
+      }
     },
     [noDoChat],
   );

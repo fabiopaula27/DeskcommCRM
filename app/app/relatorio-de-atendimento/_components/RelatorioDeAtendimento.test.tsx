@@ -135,4 +135,31 @@ describe("fix round 1", () => {
     }
     expect(montagens).toBe(1);
   });
+
+  it("no celular, ao mover o nó do chat para o diálogo, a lista volta ao fim", async () => {
+    responde(null, { indisponivel: true });
+    let topo = 0;
+    function ChatComLista() {
+      return (
+        <div
+          data-rolar-ao-fim
+          ref={(el) => {
+            if (!el) return;
+            Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 900 });
+            Object.defineProperty(el, "scrollTop", { configurable: true, get: () => topo, set: (v: number) => { topo = v; } });
+          }}
+        >
+          lista
+        </div>
+      );
+    }
+    render(<RelatorioDeAtendimentoClient tz="America/Sao_Paulo" atendentes={[]} filas={[]} chat={() => <ChatComLista />} sugestoes={() => null} />);
+    topo = 0;
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Perguntar à IA" })));
+    await screen.findByRole("dialog");
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(topo).toBe(900);
+  });
 });

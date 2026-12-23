@@ -175,7 +175,7 @@ export function PainelDoChat({ filtros }: ContextoDoRelatorio) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div ref={listaRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" aria-busy={transmitindo}>
+      <div ref={listaRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" aria-busy={transmitindo} data-rolar-ao-fim>
         {mensagens.length === 0 ? (
           <div className="space-y-3">
             <p className="text-sm text-text-muted">
