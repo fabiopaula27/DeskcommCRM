@@ -41,6 +41,13 @@ type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>
 
 export const DICIONARIO: Traducoes = {
   // Relatório de atendimento (Fase 1).
+  "Nenhuma fila cadastrada.": { es: "Ninguna cola registrada." },
+  "Escolha um período de até 366 dias.": { es: "Elige un período de hasta 366 días." },
+  "O que é este indicador?": { es: "¿Qué es este indicador?" },
+  "p.p.": { es: "p.p." },
+  "Em breve: pergunte à IA sobre este relatório.": { es: "Pronto: pregúntale a la IA sobre este informe." },
+  "Sugestões": { es: "Sugerencias" },
+  "Em breve: sugestões da IA para melhorar o atendimento.": { es: "Pronto: sugerencias de la IA para mejorar la atención." },
   "1ª resposta (mediana)": { es: "1.ª respuesta (mediana)" },
   "1ª resposta humana (mediana)": { es: "1.ª respuesta humana (mediana)" },
   "1ª resposta humana (média)": { es: "1.ª respuesta humana (promedio)" },

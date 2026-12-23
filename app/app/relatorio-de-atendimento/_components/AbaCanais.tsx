@@ -13,8 +13,10 @@ export function AbaCanais({ filtros }: { filtros: FiltrosAtendimento }) {
   const t = useT();
   const idioma = useTagDeIdioma();
   const { data, isLoading, isError } = useAtendimentoV2<LinhaCanal[]>("canais", filtros);
-  const estado = EstadoDoBloco({ isLoading, isError, indisponivel: !!data?.meta.indisponivel || (!!data && !data.data) });
-  if (estado || !data?.data) return estado;
+  const indisponivel = !!data?.meta.indisponivel || (!!data && !data.data);
+  if (isLoading || isError || indisponivel || !data?.data) {
+    return <EstadoDoBloco isLoading={isLoading} isError={isError} indisponivel={indisponivel || (!isLoading && !isError)} />;
+  }
   if (data.data.length === 0) {
     return <p className="rounded-lg border border-border bg-surface p-6 text-center text-sm text-text-muted">{t("Nenhum atendimento no período escolhido.")}</p>;
   }

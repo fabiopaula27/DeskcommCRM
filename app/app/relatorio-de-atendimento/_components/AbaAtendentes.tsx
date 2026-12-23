@@ -14,14 +14,19 @@ import { useAtendimentoV2 } from "./useAtendimentoV2";
 
 type ChaveOrdenavel = Exclude<keyof LinhaAtendente, "user_id">;
 
-export function ordenarAtendentes(linhas: LinhaAtendente[], chave: ChaveOrdenavel, desc: boolean): LinhaAtendente[] {
+export function ordenarAtendentes(
+  linhas: LinhaAtendente[],
+  chave: ChaveOrdenavel,
+  desc: boolean,
+  idioma?: string,
+): LinhaAtendente[] {
   return [...linhas].sort((x, y) => {
     const a = x[chave];
     const b = y[chave];
     if (a === b) return 0;
     if (a === null) return 1; // vazio vai para o fim nos dois sentidos
     if (b === null) return -1;
-    const r = typeof a === "string" && typeof b === "string" ? a.localeCompare(b) : (a as number) - (b as number);
+    const r = typeof a === "string" && typeof b === "string" ? a.localeCompare(b, idioma) : (a as number) - (b as number);
     return desc ? -r : r;
   });
 }
@@ -31,8 +36,10 @@ export function AbaAtendentes({ filtros }: { filtros: FiltrosAtendimento }) {
   const idioma = useTagDeIdioma();
   const [ordem, setOrdem] = useState<{ chave: ChaveOrdenavel; desc: boolean }>({ chave: "concluidos", desc: true });
   const { data, isLoading, isError } = useAtendimentoV2<LinhaAtendente[]>("atendentes", filtros);
-  const estado = EstadoDoBloco({ isLoading, isError, indisponivel: !!data?.meta.indisponivel || (!!data && !data.data) });
-  if (estado || !data?.data) return estado;
+  const indisponivel = !!data?.meta.indisponivel || (!!data && !data.data);
+  if (isLoading || isError || indisponivel || !data?.data) {
+    return <EstadoDoBloco isLoading={isLoading} isError={isError} indisponivel={indisponivel || (!isLoading && !isError)} />;
+  }
 
   const colunas: { chave: ChaveOrdenavel; titulo: string; formato: FormatoDoKpi }[] = [
     { chave: "recebidos", titulo: t("Recebidos"), formato: "numero" },
@@ -47,7 +54,7 @@ export function AbaAtendentes({ filtros }: { filtros: FiltrosAtendimento }) {
     { chave: "primeira_resposta_mediana_s", titulo: t("1ª resposta (mediana)"), formato: "duracao" },
     { chave: "nota_media_avaliacao", titulo: t("Nota média"), formato: "numero" },
   ];
-  const linhas = ordenarAtendentes(data.data, ordem.chave, ordem.desc);
+  const linhas = ordenarAtendentes(data.data, ordem.chave, ordem.desc, idioma);
 
   function cabecalho(chave: ChaveOrdenavel, titulo: string, direita = true) {
     const ativa = ordem.chave === chave;

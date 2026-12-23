@@ -1,6 +1,9 @@
 "use client";
 
 import { Info } from "lucide-react";
+import { useState } from "react";
+
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
@@ -16,18 +19,23 @@ export function formatarValor(v: number | null | undefined, formato: FormatoDoKp
   return formatarNumero(v, idioma);
 }
 
-/** Variação contra o período anterior; `melhora` já considera se menor é melhor. */
+/**
+ * Variação contra o período anterior; `melhora` já considera se menor é melhor.
+ * Em `pontos`, a variação é a diferença em pontos percentuais (taxa 50% → 55% = 5 p.p.),
+ * não o % relativo de um %.
+ */
 export function variacaoDoKpi(
   atual: number | null | undefined,
   anterior: number | null | undefined,
   menorEMelhor = false,
-): { tipo: "sem_base" } | { tipo: "igual" } | { tipo: "mudou"; pct: number; sobe: boolean; melhora: boolean } {
-  if (atual === null || atual === undefined || anterior === null || anterior === undefined || anterior === 0) {
-    return { tipo: "sem_base" };
-  }
+  pontos = false,
+): { tipo: "sem_base" } | { tipo: "igual" } | { tipo: "mudou"; delta: number; sobe: boolean; melhora: boolean } {
+  if (atual === null || atual === undefined || anterior === null || anterior === undefined) return { tipo: "sem_base" };
+  if (!pontos && anterior === 0) return { tipo: "sem_base" };
   if (atual === anterior) return { tipo: "igual" };
   const sobe = atual > anterior;
-  return { tipo: "mudou", pct: ((atual - anterior) / anterior) * 100, sobe, melhora: menorEMelhor ? !sobe : sobe };
+  const delta = pontos ? (atual - anterior) * 100 : ((atual - anterior) / anterior) * 100;
+  return { tipo: "mudou", delta, sobe, melhora: menorEMelhor ? !sobe : sobe };
 }
 
 export function Kpi({
@@ -50,19 +58,31 @@ export function Kpi({
 }) {
   const t = useT();
   const idioma = useTagDeIdioma();
-  const v = variacaoDoKpi(valor, anterior, menorEMelhor);
+  const [aberto, setAberto] = useState(false);
+  const v = variacaoDoKpi(valor, anterior, menorEMelhor, formato === "pct");
   return (
     <div className="rounded-lg border border-border bg-surface p-4 shadow-xs break-inside-avoid">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-text-muted">{rotulo}</p>
-        <button
-          type="button"
-          title={definicao}
-          aria-label={definicao}
-          className="rounded text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          <Info className="size-3.5" aria-hidden />
-        </button>
+        {/* Tooltip do repo: abre no hover e no foco do teclado; o toque alterna. */}
+        <TooltipProvider delayDuration={150}>
+          <Tooltip open={aberto} onOpenChange={setAberto}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("O que é este indicador?")}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAberto((a) => !a);
+                }}
+                className="rounded text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Info className="size-3.5" aria-hidden />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">{definicao}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
       <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-text">
         {formatarValor(valor, formato, idioma)}
@@ -80,7 +100,8 @@ export function Kpi({
               className={v.melhora ? "text-success-fg" : "text-error-fg"}
               data-sentido={v.melhora ? "melhora" : "piora"}
             >
-              {v.sobe ? "▲" : "▼"} {formatarNumero(Math.round(Math.abs(v.pct) * 10) / 10, idioma)}%{" "}
+              {v.sobe ? "▲" : "▼"} {formatarNumero(Math.round(Math.abs(v.delta) * 10) / 10, idioma)}
+              {formato === "pct" ? ` ${t("p.p.")}` : "%"}{" "}
               <span className="text-text-muted">{v.melhora ? t("melhor que o período anterior") : t("pior que o período anterior")}</span>
             </span>
           )}

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
@@ -20,8 +21,9 @@ import { NAV_CATALOG } from "@/lib/navigation/catalogo";
 
 import { AbaAtendentes } from "./AbaAtendentes";
 import { AbaVisaoGeral } from "./AbaVisaoGeral";
+import { BarraDeFiltros } from "./BarraDeFiltros";
 import { Kpi } from "./Kpi";
-import { diasDoPreset, filtrosDosCampos } from "./RelatorioDeAtendimentoClient";
+import { diasDoPreset, filtrosDosCampos, RelatorioDeAtendimentoClient } from "./RelatorioDeAtendimentoClient";
 
 const filtros = { from: "2026-12-01T03:00:00.000Z", to: "2026-12-08T03:00:00.000Z" };
 function responde(data: unknown, meta: Record<string, unknown> = {}) {
@@ -36,7 +38,6 @@ describe("Kpi", () => {
     expect(v?.getAttribute("data-sentido")).toBe("melhora");
     expect(v?.className).toContain("text-success-fg");
     expect(screen.getByText("melhor que o período anterior")).toBeTruthy();
-    expect(screen.getByLabelText("def")).toBeTruthy();
   });
 
   it("volume maior que o anterior também é melhora; menor é piora", () => {
@@ -86,5 +87,52 @@ describe("navegação", () => {
   it("tem a entrada logo após Relatórios, para gerente", () => {
     const i = NAV_CATALOG.findIndex((n) => n.href === "/app/relatorios");
     expect(NAV_CATALOG[i + 1]).toMatchObject({ href: "/app/relatorio-de-atendimento", minRole: "manager", group: "analise", sidebar: true });
+  });
+});
+
+describe("fix round 1", () => {
+  it("a definição do KPI abre no foco do teclado", async () => {
+    render(<Kpi rotulo="Recebidas" valor={5} anterior={5} definicao="Atendimentos que chegaram." />);
+    await act(async () => {
+      fireEvent.focus(screen.getByRole("button", { name: "O que é este indicador?" }));
+    });
+    expect((await screen.findAllByText("Atendimentos que chegaram.")).length).toBeGreaterThan(0);
+  });
+
+  it("taxa mostra a variação em p.p.", () => {
+    render(<Kpi rotulo="Taxa" valor={0.55} anterior={0.5} formato="pct" definicao="d" />);
+    expect(screen.getByTestId("variacao").textContent).toContain("5 p.p.");
+  });
+
+  it("período acima de 366 dias é barrado na tela", () => {
+    render(
+      <BarraDeFiltros
+        campos={{ preset: "personalizado", de: "2025-01-01", ate: "2026-01-02", canal: "", user_id: "", setor_id: "" }}
+        onChange={() => {}} onPreset={() => {}} onAplicar={() => {}} atendentes={[]} filas={[]}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("Escolha um período de até 366 dias.");
+    expect((screen.getByRole("button", { name: "Aplicar" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Fila") as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("no celular o chat monta uma vez só e mantém o estado ao abrir e fechar", async () => {
+    responde(null, { indisponivel: true });
+    let montagens = 0;
+    function ChatFalso() {
+      useEffect(() => {
+        montagens += 1;
+      }, []);
+      return <p>chat-de-teste</p>;
+    }
+    render(<RelatorioDeAtendimentoClient tz="America/Sao_Paulo" atendentes={[]} filas={[]} chat={() => <ChatFalso />} />);
+    const abrir = screen.getByRole("button", { name: "Perguntar à IA" });
+    for (let i = 0; i < 2; i++) {
+      await act(async () => fireEvent.click(abrir));
+      const janela = await screen.findByRole("dialog");
+      expect(within(janela).getByText("chat-de-teste")).toBeTruthy();
+      await act(async () => fireEvent.keyDown(janela, { key: "Escape" }));
+    }
+    expect(montagens).toBe(1);
   });
 });

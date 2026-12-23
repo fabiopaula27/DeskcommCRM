@@ -17,8 +17,10 @@ export function AbaVisaoGeral({ filtros }: { filtros: FiltrosAtendimento }) {
     "visao-geral",
     filtros,
   );
-  const estado = EstadoDoBloco({ isLoading, isError, indisponivel: !!data?.meta.indisponivel || (!!data && !data.data) });
-  if (estado || !data?.data) return estado;
+  const indisponivel = !!data?.meta.indisponivel || (!!data && !data.data);
+  if (isLoading || isError || indisponivel || !data?.data) {
+    return <EstadoDoBloco isLoading={isLoading} isError={isError} indisponivel={indisponivel || (!isLoading && !isError)} />;
+  }
   const a = data.data.atual;
   const p = data.data.anterior;
   const horas = Array.from({ length: 24 }, (_, hora) => ({

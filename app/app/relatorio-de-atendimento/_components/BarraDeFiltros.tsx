@@ -38,6 +38,17 @@ function rotuloDoPreset(p: Preset, t: (s: string) => string): string {
   }
 }
 
+/** A API recusa período maior que isto (`filtrosSchema`). */
+export const MAX_DIAS = 366;
+
+/** Dias do período, contando os dois extremos. Datas inválidas valem 0. */
+export function diasNoPeriodo(de: string, ate: string): number {
+  const a = Date.parse(`${de}T00:00:00Z`);
+  const b = Date.parse(`${ate}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.round((b - a) / 86_400_000) + 1;
+}
+
 const PRESETS: Preset[] = ["hoje", "ontem", "7d", "30d", "mes", "personalizado"];
 
 export function BarraDeFiltros({
@@ -56,7 +67,8 @@ export function BarraDeFiltros({
   filas: Opcao[];
 }) {
   const t = useT();
-  const invalido = !campos.de || !campos.ate || campos.de > campos.ate;
+  const longoDemais = diasNoPeriodo(campos.de, campos.ate) > MAX_DIAS;
+  const invalido = !campos.de || !campos.ate || campos.de > campos.ate || longoDemais;
   return (
     <form
       className="flex flex-col gap-3"
@@ -115,10 +127,14 @@ export function BarraDeFiltros({
             ))}
           </select>
         </label>
-        {filas.length > 0 ? (
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
             {t("Fila")}
-            <select aria-label={t("Fila")} className={SELECT} value={campos.setor_id} onChange={(e) => onChange({ ...campos, setor_id: e.target.value })}>
+            <select
+              aria-label={t("Fila")}
+              disabled={filas.length === 0}
+              title={filas.length === 0 ? t("Nenhuma fila cadastrada.") : undefined}
+              className={`${SELECT} disabled:opacity-60`}
+              value={campos.setor_id} onChange={(e) => onChange({ ...campos, setor_id: e.target.value })}>
               <option value="">{t("Todas as filas")}</option>
               {filas.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -127,11 +143,15 @@ export function BarraDeFiltros({
               ))}
             </select>
           </label>
-        ) : null}
         <Button type="submit" disabled={invalido}>
           {t("Aplicar")}
         </Button>
       </div>
+      {longoDemais ? (
+        <p role="alert" className="text-xs text-error-fg">
+          {t("Escolha um período de até 366 dias.")}
+        </p>
+      ) : null}
     </form>
   );
 }

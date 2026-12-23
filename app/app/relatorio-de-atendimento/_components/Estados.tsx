@@ -4,7 +4,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { AvisoDaAba, Carregando } from "@/app/app/relatorios/_components/blocos/Blocos";
 
-/** Trata carregando, erro e banco sem a migration 9136. Devolve null quando há dados. */
+/** Carregando, erro ou banco sem a migration 9136. */
 export function EstadoDoBloco({
   isLoading,
   isError,

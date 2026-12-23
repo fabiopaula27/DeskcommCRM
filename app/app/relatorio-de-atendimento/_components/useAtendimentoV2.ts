@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
 
@@ -19,7 +19,9 @@ export function useAtendimentoV2<T>(bloco: BlocoV2, filtros: FiltrosAtendimento)
   const qs = queryDosFiltros(filtros);
   return useQuery({
     queryKey: ["relatorio-atendimento-v2", bloco, qs],
-    queryFn: () => apiClient.get<RespostaV2<T>>(`/api/v1/reports/atendimento-v2/${bloco}?${qs}`),
+    queryFn: ({ signal }) => apiClient.get<RespostaV2<T>>(`/api/v1/reports/atendimento-v2/${bloco}?${qs}`, { signal }),
+    // Troca de filtro mantém o painel anterior na tela até o novo chegar.
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 }
