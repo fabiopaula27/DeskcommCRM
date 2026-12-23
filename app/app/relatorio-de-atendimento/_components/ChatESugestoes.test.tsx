@@ -41,7 +41,7 @@ describe("PainelDoChat", () => {
     fetchMock.mockResolvedValue(texto("A Ana ", "respondeu em 2 min."));
     render(<PainelDoChat {...ctx} />);
     fireEvent.click(screen.getByRole("button", { name: "Quem respondeu mais rápido?" }));
-    expect(await screen.findByText("A Ana respondeu em 2 min.")).toBeTruthy();
+    expect(await screen.findByText("A Ana respondeu em 2 min.", { selector: "div" })).toBeTruthy();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/v1/reports/atendimento-v2/chat");
     expect(JSON.parse(init.body as string)).toEqual({
@@ -69,10 +69,92 @@ describe("PainelDoChat", () => {
     fetchMock.mockResolvedValue(texto("ok"));
     const { rerender } = render(<PainelDoChat {...ctx} />);
     fireEvent.click(screen.getByRole("button", { name: "Onde estamos perdendo tempo?" }));
-    await screen.findByText("ok");
+    await screen.findByText("ok", { selector: "div" });
     rerender(<PainelDoChat filtros={{ ...filtros, canal: "instagram" }} tz={ctx.tz} />);
     expect(await screen.findByText("Filtros alterados — as próximas respostas usam o novo período.")).toBeTruthy();
-    expect(screen.getByText("ok")).toBeTruthy();
+    expect(screen.getByText("ok", { selector: "div" })).toBeTruthy();
+  });
+
+  it("historicoQueCabe corta cada mensagem em 2000 caracteres", () => {
+    const out = historicoQueCabe([
+      { role: "user", content: "a" },
+      { role: "assistant", content: "b".repeat(3000) },
+      { role: "user", content: "c" },
+    ]);
+    expect(out[1].content.length).toBe(2000);
+    expect(out.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("duplo envio no mesmo tick dispara uma requisição só, e o botão fica travado até o fim do stream", async () => {
+    let fechar!: () => void;
+    const enc = new TextEncoder();
+    fetchMock.mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(enc.encode("parcial"));
+            fechar = () => c.close();
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    render(<PainelDoChat {...ctx} />);
+    const caixa = screen.getByLabelText("Sua pergunta");
+    fireEvent.change(caixa, { target: { value: "oi" } });
+    fireEvent.keyDown(caixa, { key: "Enter" });
+    fireEvent.keyDown(caixa, { key: "Enter" });
+    await screen.findByText("parcial");
+    fireEvent.change(caixa, { target: { value: "outra" } });
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(caixa, { key: "Enter" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fechar();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("falha no meio do stream marca a parcial e a pergunta, e o reenvio não as manda", async () => {
+    const enc = new TextEncoder();
+    let n = 0;
+    fetchMock.mockImplementation(() => {
+      n += 1;
+      if (n > 1) return Promise.resolve(texto("certo"));
+      return Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(enc.encode("meia resp"));
+              setTimeout(() => c.error(new Error("caiu")), 0);
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+    render(<PainelDoChat {...ctx} />);
+    fireEvent.click(screen.getByRole("button", { name: "Onde estamos perdendo tempo?" }));
+    expect(await screen.findByText("Não consegui responder agora. Tente de novo.")).toBeTruthy();
+    const caixa = screen.getByLabelText("Sua pergunta");
+    fireEvent.change(caixa, { target: { value: "de novo" } });
+    fireEvent.keyDown(caixa, { key: "Enter" });
+    await screen.findByText("certo", { selector: "div" });
+    const corpo = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+    expect(corpo.mensagens).toEqual([{ role: "user", content: "de novo" }]);
+  });
+
+  it("caractere multibyte partido entre dois pedaços sai inteiro", async () => {
+    const bytes = new TextEncoder().encode("ação");
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(bytes.slice(0, 2)); // "a" + 1º byte de "ç"
+        c.enqueue(bytes.slice(2));
+        c.close();
+      },
+    });
+    fetchMock.mockResolvedValue(new Response(stream, { status: 200 }));
+    render(<PainelDoChat {...ctx} />);
+    fireEvent.click(screen.getByRole("button", { name: "Onde estamos perdendo tempo?" }));
+    expect(await screen.findByText("ação", { selector: "div" })).toBeTruthy();
   });
 
   it("historicoQueCabe corta pelo começo", () => {
@@ -80,7 +162,7 @@ describe("PainelDoChat", () => {
     const out = historicoQueCabe(ms);
     expect(out.length).toBeLessThanOrEqual(20);
     expect(out.reduce((s, m) => s + m.content.length, 0)).toBeLessThanOrEqual(12_000);
-    expect(out.at(-1)).toBe(ms.at(-1));
+    expect(out.at(-1)).toEqual(ms.at(-1));
   });
 });
 
