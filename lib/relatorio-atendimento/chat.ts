@@ -58,7 +58,19 @@ const parametrosDoAtendente = parametrosDaFerramenta.extend({
   user_id: z.string().describe("id do atendente (user_id devolvido por comparar_atendentes)"),
 });
 
-type Saida = { periodo?: { from: string; to: string }; dados?: unknown; erro?: string };
+type Saida = { periodo?: { from: string; to: string }; dados?: unknown; erro?: string; observacao?: string };
+
+export const MAX_ATENDENTES = 20;
+const MAX_TEXTO = 80;
+const curto = (v: string | null): string | null => (v == null ? null : v.slice(0, MAX_TEXTO));
+
+/** Nomes cortados a 80 chars e no máximo 20 linhas, as que mais concluíram primeiro. */
+function enxugar<T extends { nome: string | null }>(linhas: T[], chave: (l: T) => number): T[] {
+  return [...linhas]
+    .sort((a, b) => chave(b) - chave(a))
+    .slice(0, MAX_ATENDENTES)
+    .map((l) => ({ ...l, nome: curto(l.nome) }));
+}
 
 function filtrosDe(ctx: ContextoDoChat, p: Parametros): FiltrosDoRelatorio | null {
   const base = ctx.filtrosBase;
@@ -84,7 +96,8 @@ async function bloco(ctx: ContextoDoChat, b: Bloco, f: FiltrosDoRelatorio): Prom
     };
   }
   if (b === "atendentes" && Array.isArray(r.data)) {
-    return { periodo, dados: await comNomesDosAtendentes(r.data as Array<{ user_id: string }>) };
+    const linhas = await comNomesDosAtendentes(r.data as Array<{ user_id: string; concluidos?: unknown }>);
+    return { periodo, dados: enxugar(linhas, (l) => Number(l.concluidos) || 0) };
   }
   return { periodo, dados: r.data };
 }
@@ -125,7 +138,10 @@ export async function avaliacoesAgregadas(ctx: ContextoDoChat, f: FiltrosDoRelat
     if (Array.isArray(l.falhas)) {
       for (const fa of l.falhas) {
         const tipo = fa && typeof fa === "object" ? (fa as { tipo?: unknown }).tipo : null;
-        if (typeof tipo === "string" && tipo) g.falhas[tipo] = (g.falhas[tipo] ?? 0) + 1;
+        if (typeof tipo === "string" && tipo) {
+          const k = tipo.slice(0, MAX_TEXTO);
+          g.falhas[k] = (g.falhas[k] ?? 0) + 1;
+        }
       }
     }
     grupos.set(l.user_id, g);
@@ -140,7 +156,10 @@ export async function avaliacoesAgregadas(ctx: ContextoDoChat, f: FiltrosDoRelat
       .slice(0, 5)
       .map(([tipo, vezes]) => ({ tipo, vezes })),
   }));
-  return { periodo, dados: await comNomesDosAtendentes(linhas) };
+  const dados = enxugar(await comNomesDosAtendentes(linhas), (l) => l.avaliacoes);
+  return f.canal || f.setor_id
+    ? { periodo, dados, observacao: "avaliações não têm canal/fila; filtro ignorado" }
+    : { periodo, dados };
 }
 
 export function ferramentasDoChat(ctx: ContextoDoChat): Record<string, Tool> {

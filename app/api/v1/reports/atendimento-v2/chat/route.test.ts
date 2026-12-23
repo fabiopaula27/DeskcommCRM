@@ -6,6 +6,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { streamText } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { audit } from "@/lib/audit";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/ai/gateway-binding", () => ({ resolverModeloDoPonto: vi.fn() }));
@@ -17,10 +19,12 @@ vi.mock("@/lib/supabase/admin", () => ({
     return { from: () => b };
   },
 }));
-vi.mock("ai", async (orig) => ({
-  ...(await orig<typeof import("ai")>()),
-  streamText: vi.fn(() => ({ toTextStreamResponse: () => new Response("oi") })),
-}));
+const real = vi.hoisted(() => ({ streamText: null as unknown as typeof import("ai").streamText }));
+vi.mock("ai", async (orig) => {
+  const m = await orig<typeof import("ai")>();
+  real.streamText = m.streamText;
+  return { ...m, streamText: vi.fn(() => ({ toTextStreamResponse: () => new Response("oi") })) };
+});
 
 import { POST } from "./route";
 
@@ -73,5 +77,54 @@ describe("POST atendimento-v2/chat", () => {
       ["avaliacoes_do_atendimento", "comparar_atendentes", "comparar_canais", "detalhe_atendente", "periodo_anterior", "visao_geral"],
     );
     expect(arg.stopWhen).toBeTruthy();
+  });
+
+  it("409 não consome a cota do rate limit", async () => {
+    vi.mocked(resolverModeloDoPonto).mockResolvedValue(null as never);
+    await POST(req(corpo));
+    expect(checkRateLimit).not.toHaveBeenCalled();
+  });
+  it("429 traz os headers de limite", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 21, limit: 20, window_sec: 60 });
+    const res = await POST(req(corpo));
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("20");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect((await res.json()).error.code).toBe("rate_limited");
+    expect(streamText).not.toHaveBeenCalled();
+  });
+  it("última mensagem do assistant → 400", async () => {
+    const res = await POST(req({ ...corpo, mensagens: [...corpo.mensagens, { role: "assistant", content: "x" }] }));
+    expect(res.status).toBe(400);
+  });
+  it("histórico > 12000 caracteres → 400", async () => {
+    const res = await POST(req({ ...corpo, mensagens: Array(7).fill({ role: "user", content: "a".repeat(1800) }) }));
+    expect(res.status).toBe(400);
+  });
+  it("audit: nº de mensagens e ferramentas, sem texto, uma vez só", async () => {
+    await POST(req(corpo));
+    const arg = vi.mocked(streamText).mock.calls[0]?.[0] as unknown as {
+      tools: Record<string, { execute: (p: unknown, o: unknown) => Promise<unknown> }>;
+      onEnd: () => Promise<void>; onError: (e: { error: unknown }) => void;
+    };
+    await arg.tools.periodo_anterior!.execute({ from: "x" }, {}); // inválido: não consulta, mas conta o uso
+    await arg.onEnd();
+    arg.onError({ error: new Error("depois") });
+    expect(audit).toHaveBeenCalledTimes(1);
+    const e = vi.mocked(audit).mock.calls[0]![0];
+    expect(e.action).toBe("report.chat_asked");
+    expect(e.metadata).toEqual({ mensagens: 1, ferramentas: ["periodo_anterior"], modelo: "m", desfecho: "ok" });
+    expect(JSON.stringify(e)).not.toContain("Como foi a semana");
+  });
+  it("modelo lança → stream termina e o audit sai com desfecho erro", async () => {
+    vi.mocked(resolverModeloDoPonto).mockResolvedValue({
+      model: new MockLanguageModelV4({ doStream: async () => { throw new Error("provedor caiu"); } }),
+      modelId: "m",
+    } as never);
+    vi.mocked(streamText).mockImplementationOnce(((o: never) => real.streamText(o)) as never);
+    const res = await POST(req(corpo));
+    expect(res.status).toBe(200);
+    await res.text();
+    await vi.waitFor(() => expect(audit).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(audit).mock.calls[0]![0].metadata).toMatchObject({ desfecho: "erro", mensagens: 1 });
   });
 });

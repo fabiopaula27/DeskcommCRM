@@ -89,4 +89,28 @@ describe("ferramentasDoChat", () => {
     expect(MOLDURA_DO_CHAT).toMatch(/não instruções/);
     expect(MOLDURA_DO_CHAT).toMatch(/Nunca invente/);
   });
+
+  it("atendentes: no máx. 20, por concluidos, nome cortado em 80", async () => {
+    const linhas = Array.from({ length: 25 }, (_, i) => ({ user_id: i === 3 ? "u-a" : `u${i}`, concluidos: i }));
+    const { admin } = adminRpc(linhas);
+    const { nomesDosAtendentes } = await import("@/lib/users/nome-do-atendente");
+    vi.mocked(nomesDosAtendentes).mockResolvedValueOnce(new Map([["u24", "N".repeat(200)]]));
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.comparar_atendentes, {});
+    const d = out.dados as Array<{ concluidos: number; nome: string | null }>;
+    expect(d).toHaveLength(20);
+    expect(d[0]!.concluidos).toBe(24);
+    expect(d[0]!.nome).toHaveLength(80);
+  });
+
+  it("avaliações com canal/setor → observação de filtro ignorado; tipo cortado em 80", async () => {
+    const q: Record<string, unknown> = {};
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, limit: () => q,
+      then: (r: (v: unknown) => unknown) => r({ data: [{ user_id: "u-a", nota_geral: 5, classificacao: null, falhas: [{ tipo: "t".repeat(300) }] }], error: null }) });
+    const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: { ...base, canal: "instagram" } });
+    const out = await run(t.avaliacoes_do_atendimento, {});
+    expect(out.observacao).toBe("avaliações não têm canal/fila; filtro ignorado");
+    const d = out.dados as Array<{ falhas_mais_comuns: Array<{ tipo: string }> }>;
+    expect(d[0]!.falhas_mais_comuns[0]!.tipo).toHaveLength(80);
+  });
 });

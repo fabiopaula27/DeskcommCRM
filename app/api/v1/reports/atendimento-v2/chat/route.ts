@@ -27,12 +27,17 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const LIMITE_POR_MINUTO = 20;
+const MAX_HISTORICO = 12_000;
 
 const corpoSchema = z.object({
   mensagens: z
     .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) }))
     .min(1)
-    .max(20),
+    .max(20)
+    .refine((ms) => ms[ms.length - 1]?.role === "user", { message: "a última mensagem tem de ser do usuário" })
+    .refine((ms) => ms.reduce((n, m) => n + m.content.length, 0) <= MAX_HISTORICO, {
+      message: `o histórico passa de ${MAX_HISTORICO} caracteres`,
+    }),
   filtros: filtrosSchema,
 });
 
@@ -52,6 +57,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  const modelo = await resolverModeloDoPonto("draft_suggestion", orgId, DEFAULT_CLASSIFIER_MODEL, {
+    naFaltaUsarOPadraoDaOrganizacao: true,
+  }).catch(() => null);
+  if (!modelo) {
+    return fail("ia_sem_credencial", "Nenhum modelo de IA configurado para a empresa (IA › Credenciais).", 409, { requestId });
+  }
+
   const teto = await checkRateLimit(`relatorio-chat:user:${userId}`, LIMITE_POR_MINUTO, 60);
   if (!teto.allowed) {
     const r = fail("rate_limited", "Muitas perguntas em pouco tempo. Espere um minuto.", 429, { requestId });
@@ -61,18 +73,25 @@ export async function POST(req: NextRequest) {
     return r;
   }
 
-  const modelo = await resolverModeloDoPonto("draft_suggestion", orgId, DEFAULT_CLASSIFIER_MODEL, {
-    naFaltaUsarOPadraoDaOrganizacao: true,
-  }).catch(() => null);
-  if (!modelo) {
-    return fail("ia_sem_credencial", "Nenhum modelo de IA configurado para a empresa (IA › Credenciais).", 409, { requestId });
-  }
-
   const admin = createAdminClient() as unknown as SupabaseClient;
   const { data: org } = await admin.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
   const tz = fusoUtilizavel((org as { timezone?: string | null } | null)?.timezone);
 
   const usadas = new Set<string>();
+  let auditado = false;
+  // Uma linha de audit por pergunta, seja qual for o desfecho (ok, erro, abortado).
+  const auditarUmaVez = async (desfecho: "ok" | "erro" | "abortado") => {
+    if (auditado) return;
+    auditado = true;
+    await audit({
+      action: "report.chat_asked",
+      actorUserId: userId,
+      organizationId: orgId,
+      resourceType: "reports",
+      requestId,
+      metadata: { mensagens: parsed.data.mensagens.length, ferramentas: [...usadas], modelo: modelo.modelId, desfecho },
+    });
+  };
   const { from, to } = parsed.data.filtros;
   const result = streamText({
     model: modelo.model,
@@ -81,19 +100,13 @@ export async function POST(req: NextRequest) {
     tools: ferramentasDoChat({ admin, orgId, tz, filtrosBase: parsed.data.filtros, aoUsar: (n) => usadas.add(n) }),
     stopWhen: stepCountIs(6),
     maxOutputTokens: 1200,
+    maxRetries: 1,
     onError: ({ error }) => {
       logger.warn("[relatorio-chat] falhou", { organization_id: orgId, error: error instanceof Error ? error.message : String(error) });
+      void auditarUmaVez("erro");
     },
-    onEnd: async () => {
-      await audit({
-        action: "report.chat_asked",
-        actorUserId: userId,
-        organizationId: orgId,
-        resourceType: "reports",
-        requestId,
-        metadata: { mensagens: parsed.data.mensagens.length, ferramentas: [...usadas], modelo: modelo.modelId },
-      });
-    },
+    onAbort: () => void auditarUmaVez("abortado"),
+    onEnd: () => auditarUmaVez("ok"),
   });
 
   const res = result.toTextStreamResponse();
