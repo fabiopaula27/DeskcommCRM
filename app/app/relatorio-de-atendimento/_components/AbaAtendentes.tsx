@@ -134,20 +134,16 @@ export function AbaAtendentes({ filtros }: { filtros: FiltrosAtendimento }) {
 
 function RotuloDoCelular() {
   const t = useT();
-  const [aberto, setAberto] = useState(false);
+  // Sem controle: hover e foco abrem pelo próprio Radix (um toggle de clique fecharia o hover).
   return (
     <span className="inline-flex items-center gap-1">
       {t("Celular (sem atendente)")}
       <TooltipProvider delayDuration={150}>
-        <Tooltip open={aberto} onOpenChange={setAberto}>
+        <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
               aria-label={t("O que é esta linha?")}
-              onClick={(e) => {
-                e.preventDefault();
-                setAberto((a) => !a);
-              }}
               className="rounded not-italic text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
             >
               <Info className="size-3.5" aria-hidden />

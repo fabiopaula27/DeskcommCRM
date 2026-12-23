@@ -28,7 +28,7 @@ export function Estrelas({ valor, tamanho = "sm" }: { valor: number; tamanho?: "
         const preenchido = Math.min(1, Math.max(0, v - i));
         return (
           <span key={i} className={`relative inline-block ${classe}`} aria-hidden>
-            <Star className={`absolute inset-0 ${classe} text-border-strong`} strokeWidth={1.5} />
+            <Star className={`absolute inset-0 ${classe} text-text-subtle`} strokeWidth={1.5} />
             {preenchido > 0 ? (
               <span className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: `${preenchido * 100}%` }}>
                 <Star className={`${classe} fill-warning text-warning`} strokeWidth={1.5} />

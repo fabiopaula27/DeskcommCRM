@@ -55,7 +55,7 @@ export function AbaVisaoGeral({ filtros }: { filtros: FiltrosAtendimento }) {
       <QualidadeDoAtendimento
         atual={a.avaliacao}
         anterior={p?.avaliacao}
-        agenteAtivo={data.data.agente_atendimento_ativo === true}
+        agenteAtivo={data.data.agente_atendimento_ativo}
       />
 
       <div className="grid gap-4 lg:grid-cols-3">

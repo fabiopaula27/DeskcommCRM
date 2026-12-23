@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
@@ -45,41 +45,64 @@ describe("Estrelas", () => {
     expect(recortes).toHaveLength(5);
     expect(recortes[4].style.width).toBe("50%");
   });
+
+  it("0 estrelas: nenhum recorte preenchido", () => {
+    render(<Estrelas valor={0} />);
+    const el = screen.getByRole("img", { name: "0 de 5 estrelas" });
+    expect(el.querySelectorAll("span[style]")).toHaveLength(0);
+  });
 });
 
 describe("Qualidade do atendimento", () => {
-  it("sem agente ativo, mostra o aviso com link (mesmo havendo avaliação)", () => {
-    responde({ atual: visao({ avaliacao: { nota_media: 80, estrelas: 4, avaliadas: 2 } }), anterior: null, agente_atendimento_ativo: false });
+  const AVISO = "Nenhum agente de atendimento ativo — as estrelas aparecem quando um agente avaliar as conversas";
+
+  it("sem agente ativo e 0 avaliadas: aviso com o texto e o link", () => {
+    responde({ atual: visao({ avaliacao: { nota_media: null, estrelas: null, avaliadas: 0 } }), anterior: null, agente_atendimento_ativo: false });
     render(<AbaVisaoGeral filtros={filtros} />);
     const aviso = screen.getByTestId("qualidade-sem-agente");
+    expect(aviso.textContent).toContain(AVISO);
     expect(within(aviso).getByRole("link").getAttribute("href")).toBe(HREF_AGENTES_DO_SISTEMA);
     expect(NAV_CATALOG.some((n) => n.href === HREF_AGENTES_DO_SISTEMA)).toBe(true);
-    expect(screen.queryByRole("img", { name: /estrelas/ })).toBeNull();
   });
 
-  it("agente ativo e banco antigo (sem avaliacao) = ainda sem avaliações", () => {
-    responde({ atual: visao(), anterior: null, agente_atendimento_ativo: true });
+  it("sem agente ativo mas com avaliações: mostra as estrelas, sem aviso", () => {
+    responde({ atual: visao({ avaliacao: { nota_media: 80, estrelas: 4, avaliadas: 1 } }), anterior: null, agente_atendimento_ativo: false });
     render(<AbaVisaoGeral filtros={filtros} />);
+    expect(screen.queryByTestId("qualidade-sem-agente")).toBeNull();
+    expect(screen.getByRole("img", { name: "4 de 5 estrelas" })).toBeTruthy();
+    expect(screen.getByText("1 conversa avaliada")).toBeTruthy();
+  });
+
+  it("resposta antiga (sem agente_atendimento_ativo nem avaliacao): sem aviso, ainda sem avaliações", () => {
+    responde({ atual: visao(), anterior: null });
+    render(<AbaVisaoGeral filtros={filtros} />);
+    expect(screen.queryByTestId("qualidade-sem-agente")).toBeNull();
     expect(screen.getByText("Ainda sem avaliações neste período")).toBeTruthy();
   });
 
-  it("resposta sem agente_atendimento_ativo vale como sem agente", () => {
-    responde({ atual: visao(), anterior: null });
-    render(<AbaVisaoGeral filtros={filtros} />);
-    expect(screen.getByTestId("qualidade-sem-agente")).toBeTruthy();
-  });
-
-  it("mostra estrelas, nº avaliadas e a variação", () => {
+  it("variação vem da nota média /20, no singular abaixo de 2", () => {
     responde({
-      atual: visao({ avaliacao: { nota_media: 90, estrelas: 4.5, avaliadas: 3 } }),
+      atual: visao({ avaliacao: { nota_media: 88, estrelas: 4.5, avaliadas: 3 } }),
       anterior: visao({ avaliacao: { nota_media: 80, estrelas: 4, avaliadas: 5 } }),
       agente_atendimento_ativo: true,
     });
     render(<AbaVisaoGeral filtros={filtros} />);
-    expect(screen.getByRole("img", { name: "4,5 de 5 estrelas" })).toBeTruthy();
     expect(screen.getByText("3 conversas avaliadas")).toBeTruthy();
     const v = screen.getByTestId("variacao-qualidade").querySelector("[data-sentido]");
     expect(v?.getAttribute("data-sentido")).toBe("melhora");
+    expect(v?.textContent).toContain("0,4 estrela");
+  });
+
+  it("queda de 2 ou mais usa o plural", () => {
+    responde({
+      atual: visao({ avaliacao: { nota_media: 40, estrelas: 2, avaliadas: 2 } }),
+      anterior: visao({ avaliacao: { nota_media: 90, estrelas: 4.5, avaliadas: 2 } }),
+      agente_atendimento_ativo: true,
+    });
+    render(<AbaVisaoGeral filtros={filtros} />);
+    const v = screen.getByTestId("variacao-qualidade").querySelector("[data-sentido]");
+    expect(v?.getAttribute("data-sentido")).toBe("piora");
+    expect(v?.textContent).toContain("2,5 estrelas");
   });
 });
 
@@ -103,5 +126,23 @@ describe("Atendentes: celular e estrelas", () => {
     expect(nomes()).toEqual(["Ana", "Bia", "Celular (sem atendente)"]);
     expect(screen.getByRole("img", { name: "3,5 de 5 estrelas" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "O que é esta linha?" })).toBeTruthy();
+  });
+
+  it("linha de banco antigo (sem origem/estrelas) é da equipe e mostra —", () => {
+    responde([linha("a", "Ana", 1)]);
+    render(<AbaAtendentes filtros={filtros} />);
+    const r = screen.getAllByRole("row")[1];
+    expect(r.getAttribute("data-origem")).toBe("equipe");
+    const celulas = within(r).getAllByRole("cell");
+    expect(celulas[celulas.length - 1].textContent).toBe("—");
+  });
+
+  it("o tooltip do celular abre no foco do teclado", async () => {
+    responde([linha(null, null, 1, { origem: "celular", estrelas: null })]);
+    render(<AbaAtendentes filtros={filtros} />);
+    await act(async () => {
+      screen.getByRole("button", { name: "O que é esta linha?" }).focus();
+    });
+    expect((await screen.findAllByText("Respostas enviadas pelo WhatsApp do celular; o WhatsApp não informa quem enviou.")).length).toBeGreaterThan(0);
   });
 });
