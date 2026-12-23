@@ -223,3 +223,121 @@ describe("fn_rel_atend_* — cenário §6.2 no banco real", () => {
     ).toThrow();
   });
 });
+
+/**
+ * Migration 9137: resposta do CELULAR (external_device sem autor) conta nos
+ * totais e por canal, nunca para atendente; estrelas; notas por conversa_em.
+ * Organização própria (namespace c9137…) para não mexer no cenário §6.2.
+ */
+const ORG_3 = "c9137000-0000-4000-8000-000000000003";
+const MANAGER_3 = "c9137000-1111-4000-8000-000000000003";
+const S3 = "c9137000-2222-4000-8000-000000000003";
+const CT3 = "c9137000-3333-4000-8000-000000000003";
+const CV3 = "c9137000-4444-4000-8000-000000000003";
+
+describe("9137 — celular e estrelas", () => {
+  beforeAll(() => {
+    sql(`
+      insert into auth.users (id, email) values ('${MANAGER_3}', 'r9137-manager@invariant.test')
+      on conflict do nothing;
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_3}', 'r9137-celular', 'R9137 Celular Org', 'R9137 Celular')
+      on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+        ('${MANAGER_3}', '${ORG_3}', 'manager', now())
+      on conflict do nothing;
+      insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, display_name) values
+        ('${S3}', '${ORG_3}', 'r9137-s3', '\\x00'::bytea, 'Numero Celular');
+      insert into public.contacts (id, organization_id, display_name) values
+        ('${CT3}', '${ORG_3}', 'R9137 Contato');
+      insert into public.conversations (id, organization_id, contact_id, channel_session_id, status) values
+        ('${CV3}', '${ORG_3}', '${CT3}', '${S3}', 'open');
+
+      -- cliente 10:00:00; IA 10:00:05 (não conta); campanha pelo aparelho 10:00:20
+      -- (não conta); celular 10:02:00 (1ª resposta = 120s).
+      insert into public.messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, sent_via, sent_by_user_id, metadata, sent_at) values
+        ('${ORG_3}', '${CV3}', '${S3}', '${CT3}', 'text', 'inbound',  'crm',             null, '{}'::jsonb, '2026-07-12T10:00:00+00'),
+        ('${ORG_3}', '${CV3}', '${S3}', '${CT3}', 'text', 'outbound', 'ai',              null, '{}'::jsonb, '2026-07-12T10:00:05+00'),
+        ('${ORG_3}', '${CV3}', '${S3}', '${CT3}', 'text', 'outbound', 'external_device', null, '{"campaign_id":"c9137000-5555-4000-8000-000000000001"}'::jsonb, '2026-07-12T10:00:20+00'),
+        ('${ORG_3}', '${CV3}', '${S3}', '${CT3}', 'text', 'outbound', 'external_device', null, '{}'::jsonb, '2026-07-12T10:02:00+00');
+
+      -- Nota 84 com conversa_em no período (entra); nota 90 avaliada no período
+      -- mas com conversa_em FORA dele (não entra: vale a data da conversa).
+      insert into public.service_evaluations (organization_id, conversation_id, nota_geral, conversa_em, created_at) values
+        ('${ORG_3}', '${CV3}', 84, '2026-07-12T10:02:00+00', '2026-07-12T11:00:00+00'),
+        ('${ORG_3}', '${CV3}', 90, '2026-06-01T10:00:00+00', '2026-07-13T11:00:00+00');
+    `);
+  }, 120_000);
+
+  it("visão geral: conversa respondida só pelo celular tem 1ª resposta (120s), 1 resposta de celular e a nota por conversa_em", () => {
+    const v = rpc<Record<string, unknown>>(MANAGER_3, "fn_rel_atend_visao_geral", ORG_3);
+    expect(v).toMatchObject({
+      recebidas: 1,
+      primeira_resposta_media_s: 120,
+      primeira_resposta_mediana_s: 120,
+      respostas_celular: 1,
+    });
+    expect(v.avaliacao).toEqual({ nota_media: 84, estrelas: 4, avaliadas: 1 });
+  });
+
+  it("atendentes: só a linha Celular (user_id null), com participação 1; nenhum atendente com participação", () => {
+    const linhas = rpc<Atendente[]>(MANAGER_3, "fn_rel_atend_atendentes", ORG_3);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({
+      user_id: null, origem: "celular", participacoes: 1, mensagens_humanas: 1,
+      primeira_resposta_media_s: 120, recebidos: 0, concluidos: 0, estrelas: null,
+    });
+  });
+
+  it("atendentes do cenário §6.2 ficam como equipe e SEM linha Celular", () => {
+    const linhas = rpc<Atendente[]>(MANAGER, "fn_rel_atend_atendentes", ORG);
+    expect(linhas.map((l) => l.origem)).toEqual(["equipe", "equipe"]);
+    expect(rpc<Record<string, unknown>>(MANAGER, "fn_rel_atend_visao_geral", ORG)).toMatchObject({
+      respostas_celular: 0,
+      avaliacao: { nota_media: null, estrelas: null, avaliadas: 0 },
+    });
+  });
+
+  it("canais: a 1ª resposta do canal inclui o celular", () => {
+    expect(rpc(MANAGER_3, "fn_rel_atend_canais", ORG_3)).toEqual([
+      {
+        canal: "whatsapp", conversas_unicas: 1, recebidas: 1, concluidas: 0, pendentes_agora: 1,
+        primeira_resposta_media_s: 120, primeira_resposta_mediana_s: 120,
+      },
+    ]);
+  });
+
+  it("regra do celular: IA, campanha, reação e mensagem com autor não são celular", () => {
+    const out = sql(`
+      select string_agg(x::text, ',') from (values
+        (public.fn_rel_atend_msg_celular('outbound', 'external_device', null, 'text', '{}'::jsonb)),
+        (public.fn_rel_atend_msg_celular('outbound', 'ai', null, 'text', '{}'::jsonb)),
+        (public.fn_rel_atend_msg_celular('outbound', 'external_device', null, 'text', '{"campaign_id":"x"}'::jsonb)),
+        (public.fn_rel_atend_msg_celular('outbound', 'external_device', null, 'reaction', '{}'::jsonb)),
+        (public.fn_rel_atend_msg_celular('outbound', 'external_device', '${MANAGER_3}', 'text', '{}'::jsonb)),
+        (public.fn_rel_atend_msg_celular('inbound', 'external_device', null, 'text', '{}'::jsonb))
+      ) t(x);
+    `);
+    expect(out.split("\n").pop()).toBe("true,false,false,false,false,false");
+  });
+
+  it("estrelas: 84 → 4, 90 → 4,5, limites 0 e 5", () => {
+    const out = sql(`
+      select string_agg(public.fn_rel_atend_estrelas(n)::numeric(3,1)::text, ',' order by o)
+      from (values (1, 84::numeric), (2, 90), (3, 0), (4, 100), (5, 110)) t(o, n);
+    `);
+    expect(out.split("\n").pop()).toBe("4.0,4.5,0.0,5.0,5.0");
+  });
+
+  it("service_evaluations.conversa_em existe, com índice; ajudantes novos fechados para anon", () => {
+    const out = sql(`
+      select (select count(*) from information_schema.columns
+               where table_schema = 'public' and table_name = 'service_evaluations' and column_name = 'conversa_em')::text
+        || '|' || (to_regclass('public.idx_service_evaluations_org_conversa_em') is not null)::text
+        || '|' || has_function_privilege('anon', 'public.fn_rel_atend_msg_celular(text,text,uuid,text,jsonb)', 'execute')::text
+        || '|' || has_function_privilege('anon', 'public.fn_rel_atend_estrelas(numeric)', 'execute')::text
+        || '|' || has_function_privilege('authenticated', 'public.fn_rel_atend_avaliacoes(uuid,timestamptz,timestamptz,text,uuid,uuid,boolean)', 'execute')::text;
+    `);
+    expect(out.split("\n").pop()).toBe("1|true|false|false|false");
+  });
+});

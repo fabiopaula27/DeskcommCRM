@@ -13520,6 +13520,7 @@ export type Database = {
         Row: {
           classificacao: string | null;
           confianca: number | null;
+          conversa_em: string | null;
           contact_id: string | null;
           conversation_id: string;
           created_at: string;
@@ -13546,6 +13547,7 @@ export type Database = {
         Insert: {
           classificacao?: string | null;
           confianca?: number | null;
+          conversa_em?: string | null;
           contact_id?: string | null;
           conversation_id: string;
           created_at?: string;
@@ -13571,6 +13573,7 @@ export type Database = {
         Update: {
           classificacao?: string | null;
           confianca?: number | null;
+          conversa_em?: string | null;
           contact_id?: string | null;
           conversation_id?: string;
           created_at?: string;
