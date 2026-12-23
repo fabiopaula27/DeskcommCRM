@@ -1515,6 +1515,8 @@ export const AUDIT_ACTIONS = [
   "user.avatar_updated",
   // Chat de IA do Relatório de atendimento. Metadata: nº de mensagens e ferramentas, nunca o texto.
   "report.chat_asked",
+  // Sugestões da IA do Relatório de atendimento. Metadata: nº de itens, modelo e tokens.
+  "report.suggestions_generated",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
