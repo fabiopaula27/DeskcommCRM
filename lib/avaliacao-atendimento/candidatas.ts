@@ -13,7 +13,7 @@ import { normalizarConfigDeAvaliacao } from "./config";
 import { LIMITE_DE_ERROS_POR_CONVERSA } from "./executar";
 
 export const LIMITE_POR_RODADA = 50;
-const JANELA_MAXIMA_MS = 7 * 24 * 3600_000;
+const DIA_MS = 24 * 3600_000;
 const LOTE_DE_CONTATOS = 150;
 const LIMITE_DE_LEADS = 5000;
 const PAGINA_DE_LEADS = 1000;
@@ -80,15 +80,35 @@ export async function selecionarCandidatas(admin: SupabaseClient, agora: Date): 
   return saida.slice(0, LIMITE_POR_RODADA);
 }
 
-async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date): Promise<Candidata[]> {
+export type OpcoesDoAgente = {
+  /** Janela em dias; ausente = `janela_dias` da configuração do agente. */
+  dias?: number;
+  /** Teto de candidatas devolvidas; ausente = LIMITE_POR_RODADA. */
+  limite?: number;
+};
+
+/**
+ * As candidatas de UM agente (linha com id, organization_id, pipeline_ids,
+ * evaluation_settings). Usada pelo cron e pela rota "avaliar conversas
+ * anteriores" — a mesma régua de exclusão nos dois.
+ */
+export async function candidatasDoAgente(
+  admin: SupabaseClient,
+  ag: Linha,
+  agora: Date,
+  opcoes: OpcoesDoAgente = {},
+): Promise<Candidata[]> {
   const orgId = ag.organization_id as string;
   const agentId = ag.id as string;
   const pipelines = (ag.pipeline_ids as string[] | null) ?? [];
   if (pipelines.length === 0) return [];
+  const teto = opcoes.limite ?? LIMITE_POR_RODADA;
 
-  const horas = normalizarConfigDeAvaliacao(ag.evaluation_settings).avaliar_apos_horas;
+  const config = normalizarConfigDeAvaliacao(ag.evaluation_settings);
+  const horas = config.avaliar_apos_horas;
+  const dias = opcoes.dias ?? config.janela_dias;
   const maximo = new Date(agora.getTime() - horas * 3600_000).toISOString();
-  const minimo = new Date(agora.getTime() - JANELA_MAXIMA_MS).toISOString();
+  const minimo = new Date(agora.getTime() - dias * DIA_MS).toISOString();
   const inicioDoDiaUtc = Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate());
 
   // O filtro de lead entra ANTES do limite de conversas: conversa sem lead
@@ -128,7 +148,7 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
   const emFila = new Set(jobs.map((j) => (j.payload as Linha | null)?.conversation_id as string));
 
   const saida: Candidata[] = [];
-  for (let i = 0; i < contatos.length && saida.length < LIMITE_POR_RODADA; i += LOTE_DE_CONTATOS) {
+  for (let i = 0; i < contatos.length && saida.length < teto; i += LOTE_DE_CONTATOS) {
     const convs = ler<Linha>(
       await admin
         .from("conversations")
@@ -139,7 +159,7 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
         .lt("last_message_at", maximo)
         .gt("last_message_at", minimo)
         .order("last_message_at", { ascending: false })
-        .limit(LIMITE_POR_RODADA * 4),
+        .limit(teto * 4),
       "conversations",
     ).filter((c) => !emFila.has(c.id as string));
     if (convs.length === 0) continue;
@@ -175,7 +195,7 @@ async function candidatasDoAgente(admin: SupabaseClient, ag: Linha, agora: Date)
     }
 
     for (const c of convs) {
-      if (saida.length >= LIMITE_POR_RODADA) break;
+      if (saida.length >= teto) break;
       const convId = c.id as string;
       const ultima = new Date(c.last_message_at as string).getTime();
       const feitas = avaliadas.filter((e) => e.conversation_id === convId && e.ultima_mensagem_em != null);

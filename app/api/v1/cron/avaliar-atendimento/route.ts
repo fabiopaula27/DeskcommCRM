@@ -14,11 +14,11 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
-import { enqueueJob } from "@/lib/agent-engine/queue/queue";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { selecionarCandidatas } from "@/lib/avaliacao-atendimento/candidatas";
+import { enfileirarAvaliacoes } from "@/lib/avaliacao-atendimento/enfileirar";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -42,32 +42,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Failed to scan conversations.", 500, { requestId });
   }
 
-  let enfileirados = 0;
-  let falhas = 0;
-  for (const c of candidatas) {
-    try {
-      // `leadId` é a coluna contact_id de job_queue (obrigatória neste kind).
-      await enqueueJob(getRequestPool(), c.organization_id, {
-        kind: "system_agent_turn",
-        leadId: c.contact_id,
-        payload: {
-          system_agent_id: c.system_agent_id,
-          conversation_id: c.conversation_id,
-          message_id: "avaliacao",
-          modo: "avaliacao",
-        },
-      });
-      enfileirados++;
-    } catch (err) {
-      falhas++;
-      logger.error("[avaliar-atendimento] enfileirar falhou", {
-        organization_id: c.organization_id,
-        conversation_id: c.conversation_id,
-        error: err instanceof Error ? err.message : String(err),
-        requestId,
-      });
-    }
-  }
+  const { enfileirados, falhas } = await enfileirarAvaliacoes(getRequestPool(), candidatas, requestId);
 
   if (enfileirados > 0) {
     void audit({

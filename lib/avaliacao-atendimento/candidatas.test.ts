@@ -56,7 +56,7 @@ describe("selecionarCandidatas", () => {
       system_agents: [agente, { ...agente, id: "ag2", kind: "padrao" }, { ...agente, id: "ag3", enabled: false }],
       conversations: [
         conv("recente", { last_message_at: h(1) }),
-        conv("antiga", { last_message_at: h(24 * 8) }),
+        conv("antiga", { last_message_at: h(24 * 40) }),
         conv("grupo", { is_group: true }),
         conv("outro-funil"),
         conv("lead-perdido"),
@@ -209,5 +209,20 @@ describe("selecionarCandidatas", () => {
       system_agents: [agente], conversations: ids.map((i) => conv(i)), crm_leads: ids.map((i) => lead(i)), service_evaluations: [], job_queue: [],
     });
     expect(await selecionarCandidatas(admin, AGORA)).toHaveLength(LIMITE_POR_RODADA);
+  });
+
+  it("janela padrão de 30 dias: inclui conversa de 20 dias, exclui de 40; janela_dias=7 exclui a de 20", async () => {
+    const base = {
+      conversations: [conv("d20", { last_message_at: h(24 * 20) }), conv("d40", { last_message_at: h(24 * 40) })],
+      crm_leads: [lead("d20"), lead("d40")],
+      service_evaluations: [], job_queue: [], system_agent_runs: [],
+    };
+    const r30 = await selecionarCandidatas(fakeAdmin({ ...base, system_agents: [agente] }), AGORA);
+    expect(r30.map((c) => c.conversation_id)).toEqual(["d20"]);
+    const r7 = await selecionarCandidatas(
+      fakeAdmin({ ...base, system_agents: [{ ...agente, evaluation_settings: { janela_dias: 7 } }] }),
+      AGORA,
+    );
+    expect(r7).toEqual([]);
   });
 });

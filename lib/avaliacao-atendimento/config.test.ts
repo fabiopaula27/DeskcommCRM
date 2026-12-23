@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { CRITERIOS, PERFIS, evaluationSettingsSchema, normalizarConfigDeAvaliacao } from "./config";
+import {
+  CONFIG_DE_AVALIACAO_PADRAO,
+  CRITERIOS,
+  PERFIS,
+  evaluationSettingsParcialSchema,
+  evaluationSettingsSchema,
+  fundirConfigDeAvaliacao,
+  normalizarConfigDeAvaliacao,
+} from "./config";
 
 const soma = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
@@ -46,6 +54,28 @@ describe("evaluationSettingsSchema", () => {
     expect(evaluationSettingsSchema.safeParse({ avaliar_apos_horas: 0 }).success).toBe(false);
     expect(evaluationSettingsSchema.safeParse({ avaliar_apos_horas: 73 }).success).toBe(false);
     expect(evaluationSettingsSchema.safeParse({ nota_minima_alerta: 101 }).success).toBe(false);
+  });
+
+  it("janela_dias: padrão 30, de 7 a 90, inteiro", () => {
+    expect(evaluationSettingsSchema.parse({}).janela_dias).toBe(30);
+    expect(evaluationSettingsSchema.parse({ janela_dias: 7 }).janela_dias).toBe(7);
+    expect(evaluationSettingsSchema.parse({ janela_dias: 90 }).janela_dias).toBe(90);
+    expect(evaluationSettingsSchema.safeParse({ janela_dias: 6 }).success).toBe(false);
+    expect(evaluationSettingsSchema.safeParse({ janela_dias: 91 }).success).toBe(false);
+    expect(evaluationSettingsSchema.safeParse({ janela_dias: 10.5 }).success).toBe(false);
+  });
+
+  it("gravado antigo, sem janela_dias, normaliza para 30 sem perder o resto", () => {
+    const c = normalizarConfigDeAvaliacao({ avaliar_apos_horas: 6 });
+    expect(c.janela_dias).toBe(30);
+    expect(c.avaliar_apos_horas).toBe(6);
+  });
+
+  it("parcial com janela_dias funde e valida", () => {
+    const fundido = fundirConfigDeAvaliacao(CONFIG_DE_AVALIACAO_PADRAO, evaluationSettingsParcialSchema.parse({ janela_dias: 60 }));
+    expect(evaluationSettingsSchema.parse(fundido).janela_dias).toBe(60);
+    const ruim = fundirConfigDeAvaliacao(CONFIG_DE_AVALIACAO_PADRAO, { janela_dias: 120 });
+    expect(evaluationSettingsSchema.safeParse(ruim).success).toBe(false);
   });
 });
 

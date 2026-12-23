@@ -40,6 +40,10 @@ export const CRITERIOS: Record<Perfil, readonly CriterioDef[]> = {
 
 export const AVALIAR_APOS_HORAS_PADRAO = 2;
 export const NOTA_MINIMA_ALERTA_PADRAO = 60;
+/** Até quantos dias para trás o agente procura conversas para avaliar (spec 2026-12-23). */
+export const JANELA_DIAS_PADRAO = 30;
+export const JANELA_DIAS_MIN = 7;
+export const JANELA_DIAS_MAX = 90;
 
 export type ConfigDeAvaliacao = {
   perfis: Perfil[];
@@ -47,6 +51,7 @@ export type ConfigDeAvaliacao = {
   avaliar_apos_horas: number;
   alerta_central: boolean;
   nota_minima_alerta: number;
+  janela_dias: number;
 };
 
 export function pesosPadrao(): Record<Perfil, Record<string, number>> {
@@ -90,6 +95,7 @@ export const evaluationSettingsSchema = z
     avaliar_apos_horas: z.number().int().min(1).max(72).default(AVALIAR_APOS_HORAS_PADRAO),
     alerta_central: z.boolean().default(true),
     nota_minima_alerta: z.number().int().min(0).max(100).default(NOTA_MINIMA_ALERTA_PADRAO),
+    janela_dias: z.number().int().min(JANELA_DIAS_MIN).max(JANELA_DIAS_MAX).default(JANELA_DIAS_PADRAO),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -136,6 +142,7 @@ export const evaluationSettingsParcialSchema = z
     avaliar_apos_horas: z.number(),
     alerta_central: z.boolean(),
     nota_minima_alerta: z.number(),
+    janela_dias: z.number(),
   })
   .partial()
   .strict();

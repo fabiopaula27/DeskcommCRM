@@ -170,15 +170,7 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
     },
     async gravar(a) {
       const notas = Object.fromEntries(Object.entries(a.calculada.notas_por_perfil).map(([p, v]) => [p, v?.notas ?? {}]));
-      const { rows } = await pool.query<{ id: string }>(
-        `insert into service_evaluations
-           (organization_id, system_agent_id, conversation_id, lead_id, contact_id, user_id, tipo_atendimento,
-            perfis, nota_geral, classificacao, notas, pontos_positivos, pontos_negativos, evidencias, falhas,
-            recomendacoes, tempos, confianca, ultima_mensagem_em, modelo)
-         values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,
-                 $16::jsonb,$17::jsonb,$18,$19,$20)
-         returning id`,
-        [
+      const valores = [
           a.organization_id,
           a.system_agent_id,
           a.conversation_id,
@@ -199,9 +191,30 @@ export function criarPortasDaAvaliacao(pool: pg.Pool, deps: InboundTurnDeps): Po
           a.calculada.confianca,
           a.ultima_mensagem_em,
           a.modelo,
-        ],
-      );
-      return rows[0]!.id;
+      ];
+      const colunas =
+        "organization_id, system_agent_id, conversation_id, lead_id, contact_id, user_id, tipo_atendimento, " +
+        "perfis, nota_geral, classificacao, notas, pontos_positivos, pontos_negativos, evidencias, falhas, " +
+        "recomendacoes, tempos, confianca, ultima_mensagem_em, modelo";
+      const marcadores =
+        "$1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb," +
+        "$16::jsonb,$17::jsonb,$18,$19,$20";
+      // `conversa_em` (migration 9137) = a última mensagem avaliada, a data que o
+      // relatório usa. Banco sem a 9137 (42703): grava sem ela, nunca perde a nota.
+      try {
+        const { rows } = await pool.query<{ id: string }>(
+          `insert into service_evaluations (${colunas}, conversa_em) values (${marcadores}, $19) returning id`,
+          valores,
+        );
+        return rows[0]!.id;
+      } catch (err) {
+        if ((err as { code?: string } | null)?.code !== "42703") throw err;
+        const { rows } = await pool.query<{ id: string }>(
+          `insert into service_evaluations (${colunas}) values (${marcadores}) returning id`,
+          valores,
+        );
+        return rows[0]!.id;
+      }
     },
     async aviso(orgId, leadId, titulo, corpo) {
       await insertInboxItem(

@@ -402,6 +402,8 @@ export const AUDIT_ACTIONS = [
   "routing.lead_sem_resposta",
   // Rodada do cron avaliar-atendimento que enfileirou ao menos uma avaliação (só com efeito).
   "atendimento.avaliacao_enfileirada",
+  // Botão "avaliar conversas anteriores" do agente de atendimento (só com efeito).
+  "atendimento.avaliacao_retroativa",
   "attendant.heartbeat_swept",
   // A PRIMEIRA batida de presença de um atendente: é ela que insere a linha e
   // acorda o roteamento (`trg_routing_availability_changed`), efeito que outra
