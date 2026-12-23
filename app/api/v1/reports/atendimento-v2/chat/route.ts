@@ -17,6 +17,7 @@ import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { ferramentasDoChat, MOLDURA_DO_CHAT } from "@/lib/relatorio-atendimento/chat";
 import { filtrosSchema } from "@/lib/relatorio-atendimento/consulta";
@@ -47,6 +48,8 @@ export async function POST(req: NextRequest) {
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
   const userId = authz.user.id;
+  const suporte = await requireSupportWrite(orgId);
+  if (suporte) return suporte;
 
   const bruto = await req.json().catch(() => null);
   const parsed = corpoSchema.safeParse(bruto);
