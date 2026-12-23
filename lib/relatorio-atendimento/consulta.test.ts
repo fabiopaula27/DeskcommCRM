@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { consultarBloco, filtrosSchema, periodoAnterior } from "./consulta";
+vi.mock("@/lib/users/nome-do-atendente", () => ({
+  nomesDosAtendentes: vi.fn(async (ids: string[]) => new Map(ids.map((i) => [i, `Nome ${i}`]))),
+}));
+
+import { agenteDeAtendimentoAtivo, comNomesDosAtendentes, consultarBloco, filtrosSchema, periodoAnterior } from "./consulta";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const BASE = { from: "2026-11-08T00:00:00.000Z", to: "2026-11-15T00:00:00.000Z" };
@@ -46,5 +50,51 @@ describe("consultarBloco", () => {
   it("outro erro vira erro", async () => {
     const rpc = vi.fn(async () => ({ data: null, error: { code: "42501" } }));
     expect(await consultarBloco({ rpc } as never, ORG, "visao_geral", BASE, "UTC")).toEqual({ ok: false, motivo: "erro" });
+  });
+});
+
+describe("comNomesDosAtendentes", () => {
+  it("linha do celular: nome nulo, origem preservada, sem consultar id nulo", async () => {
+    const { nomesDosAtendentes } = await import("@/lib/users/nome-do-atendente");
+    vi.mocked(nomesDosAtendentes).mockClear();
+    const r = await comNomesDosAtendentes([
+      { user_id: "u1", origem: "equipe" },
+      { user_id: null, origem: "celular" },
+    ]);
+    expect(r).toEqual([
+      { user_id: "u1", origem: "equipe", nome: "Nome u1" },
+      { user_id: null, origem: "celular", nome: null },
+    ]);
+    expect(vi.mocked(nomesDosAtendentes)).toHaveBeenCalledWith(["u1"]);
+  });
+  it("só a linha do celular: não consulta ninguém", async () => {
+    const { nomesDosAtendentes } = await import("@/lib/users/nome-do-atendente");
+    vi.mocked(nomesDosAtendentes).mockClear();
+    await comNomesDosAtendentes([{ user_id: null }]);
+    expect(vi.mocked(nomesDosAtendentes)).not.toHaveBeenCalled();
+  });
+});
+
+describe("agenteDeAtendimentoAtivo", () => {
+  const admin = (res: unknown, eqs: Array<[string, unknown]> = []) => {
+    const q: Record<string, unknown> = {};
+    Object.assign(q, {
+      select: () => q,
+      eq: (k: string, v: unknown) => { eqs.push([k, v]); return q; },
+      limit: () => q,
+      then: (r: (v: unknown) => unknown) => r(res),
+    });
+    return { from: () => q } as never;
+  };
+  it("true quando há agente ligado, filtrando org, kind e enabled", async () => {
+    const eqs: Array<[string, unknown]> = [];
+    expect(await agenteDeAtendimentoAtivo(admin({ data: [{ id: "a" }], error: null }, eqs), ORG)).toBe(true);
+    expect(eqs).toEqual([["organization_id", ORG], ["kind", "atendimento"], ["enabled", true]]);
+  });
+  it("false sem agente", async () => {
+    expect(await agenteDeAtendimentoAtivo(admin({ data: [], error: null }), ORG)).toBe(false);
+  });
+  it("false se a coluna kind não existe (42703)", async () => {
+    expect(await agenteDeAtendimentoAtivo(admin({ data: null, error: { code: "42703" } }), ORG)).toBe(false);
   });
 });

@@ -61,7 +61,7 @@ describe("ferramentasDoChat", () => {
     Object.assign(q, {
       select: (c: string) => { colunas = c; return q; },
       eq: (k: string, v: unknown) => { eqs.push([k, v]); return q; },
-      gte: () => q, lt: () => q, limit: () => q,
+      gte: () => q, lt: () => q, or: () => q, limit: () => q,
       then: (r: (v: unknown) => unknown) => r({ data: linhas, error: null }),
     });
     const admin = { from: () => q } as never;
@@ -71,13 +71,13 @@ describe("ferramentasDoChat", () => {
     expect(colunas).not.toMatch(/evidencia|trecho/);
     expect(JSON.stringify(out)).not.toMatch(/SEGREDO|trecho|descricao/);
     expect(out.dados).toEqual([
-      { user_id: "u-a", nome: "Ana", avaliacoes: 2, nota_media: 7, classificacoes: { bom: 2 }, falhas_mais_comuns: [{ tipo: "demora", vezes: 2 }, { tipo: "tom", vezes: 1 }] },
+      { user_id: "u-a", nome: "Ana", avaliacoes: 2, nota_media: 7, estrelas: 0.5, classificacoes: { bom: 2 }, falhas_mais_comuns: [{ tipo: "demora", vezes: 2 }, { tipo: "tom", vezes: 1 }] },
     ]);
   });
 
   it("avaliacoes sem tabela → erro amigável", async () => {
     const q: Record<string, unknown> = {};
-    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, limit: () => q,
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, or: () => q, limit: () => q,
       then: (r: (v: unknown) => unknown) => r({ data: null, error: { code: "42P01" } }) });
     const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: base });
     const out = await run(t.avaliacoes_do_atendimento, {});
@@ -105,12 +105,46 @@ describe("ferramentasDoChat", () => {
 
   it("avaliações com canal/setor → observação de filtro ignorado; tipo cortado em 80", async () => {
     const q: Record<string, unknown> = {};
-    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, limit: () => q,
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, or: () => q, limit: () => q,
       then: (r: (v: unknown) => unknown) => r({ data: [{ user_id: "u-a", nota_geral: 5, classificacao: null, falhas: [{ tipo: "t".repeat(300) }] }], error: null }) });
     const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: { ...base, canal: "instagram" } });
     const out = await run(t.avaliacoes_do_atendimento, {});
     expect(out.observacao).toBe("avaliações não têm canal/fila; filtro ignorado");
     const d = out.dados as Array<{ falhas_mais_comuns: Array<{ tipo: string }> }>;
     expect(d[0]!.falhas_mais_comuns[0]!.tipo).toHaveLength(80);
+  });
+
+  it("atendentes: a linha do celular atravessa o corte de 20 e fica com nome nulo", async () => {
+    const linhas = [
+      ...Array.from({ length: 25 }, (_, i) => ({ user_id: `u${i}`, origem: "equipe", concluidos: i + 1 })),
+      { user_id: null, origem: "celular", concluidos: 0 },
+    ];
+    const { admin } = adminRpc(linhas);
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.comparar_atendentes, {});
+    const d = out.dados as Array<{ user_id: string | null; origem: string; nome: string | null }>;
+    expect(d).toHaveLength(20);
+    expect(d.filter((l) => l.origem === "celular")).toEqual([{ user_id: null, origem: "celular", concluidos: 0, nome: null }]);
+  });
+
+  it("banco sem conversa_em (42703): refaz a consulta pelo created_at", async () => {
+    let tentativas = 0;
+    const q: Record<string, unknown> = {};
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, or: () => q, limit: () => q,
+      then: (r: (v: unknown) => unknown) => {
+        tentativas += 1;
+        return r(tentativas === 1
+          ? { data: null, error: { code: "42703" } }
+          : { data: [{ user_id: "u-a", nota_geral: 90, classificacao: null, falhas: [] }], error: null });
+      } });
+    const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.avaliacoes_do_atendimento, {});
+    expect(tentativas).toBe(2);
+    expect((out.dados as Array<{ estrelas: number }>)[0]!.estrelas).toBe(4.5);
+  });
+
+  it("moldura explica a linha do celular e as estrelas", () => {
+    expect(MOLDURA_DO_CHAT).toMatch(/celular/);
+    expect(MOLDURA_DO_CHAT).toMatch(/estrelas/);
   });
 });

@@ -19,7 +19,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const r = await consultarBloco(ctx.admin, ctx.orgId, "atendentes", ctx.filtros, ctx.tz);
   if (!r.ok) return r.motivo === "indisponivel" ? respostaIndisponivel(ctx) : erroDeConsulta(ctx);
-  const linhas = Array.isArray(r.data) ? (r.data as { user_id: string }[]) : [];
+  const linhas = Array.isArray(r.data) ? (r.data as { user_id: string | null }[]) : [];
   const data = await comNomesDosAtendentes(linhas);
   return ok(data, { requestId: ctx.requestId, meta: metaDoRelatorio(ctx) });
 }

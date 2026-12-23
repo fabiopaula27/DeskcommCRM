@@ -81,10 +81,31 @@ export async function consultarBloco(
   return { ok: true, data };
 }
 
-/** Anexa `nome` (full_name, nunca e-mail) a cada linha de atendente. */
-export async function comNomesDosAtendentes<T extends { user_id: string }>(
+/**
+ * Anexa `nome` (full_name, nunca e-mail) a cada linha de atendente.
+ * A linha do celular (`user_id` nulo, `origem: 'celular'`) fica com `nome: null`:
+ * quem traduz "Celular (sem atendente)" é a UI. Nunca consulta usuário com id nulo.
+ */
+export async function comNomesDosAtendentes<T extends { user_id: string | null }>(
   linhas: readonly T[],
 ): Promise<Array<T & { nome: string | null }>> {
-  const nomes = await nomesDosAtendentes(linhas.map((l) => l.user_id));
-  return linhas.map((l) => ({ ...l, nome: nomes.get(l.user_id) ?? null }));
+  const ids = linhas.map((l) => l.user_id).filter((id): id is string => typeof id === "string");
+  const nomes = ids.length ? await nomesDosAtendentes(ids) : new Map<string, string>();
+  return linhas.map((l) => ({ ...l, nome: l.user_id ? (nomes.get(l.user_id) ?? null) : null }));
+}
+
+/**
+ * Existe agente de atendimento (system_agents kind='atendimento') ligado nesta
+ * organização? Tolera coluna/tabela ausente: qualquer erro vira `false`, nunca 500.
+ */
+export async function agenteDeAtendimentoAtivo(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const { data, error } = await admin
+    .from("system_agents")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("kind", "atendimento")
+    .eq("enabled", true)
+    .limit(1);
+  if (error) return false;
+  return Array.isArray(data) && data.length > 0;
 }

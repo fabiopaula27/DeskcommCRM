@@ -20,10 +20,13 @@ const Q = "?from=2026-11-08T00:00:00.000Z&to=2026-11-15T00:00:00.000Z";
 const url = (b: string, q = Q) => new NextRequest(`http://localhost/api/v1/reports/atendimento-v2/${b}${q}`);
 
 let rpc: ReturnType<typeof vi.fn>;
-function admin(resposta: { data: unknown; error: unknown }) {
+function admin(resposta: { data: unknown; error: unknown }, agentes: unknown[] = []) {
   rpc = vi.fn(async () => resposta);
   const org = { data: { timezone: "America/Sao_Paulo" }, error: null };
-  const b = { select: () => b, eq: () => b, maybeSingle: async () => org };
+  const b = {
+    select: () => b, eq: () => b, limit: () => b, maybeSingle: async () => org,
+    then: (r: (v: unknown) => unknown) => r({ data: agentes, error: null }),
+  };
   vi.mocked(createAdminClient).mockReturnValue({ from: () => b, rpc } as never);
 }
 function autorizar() {
@@ -83,7 +86,25 @@ describe("blocos específicos", () => {
     const periodos = rpc.mock.calls.map((x) => [x[1].p_from, x[1].p_to]);
     expect(periodos).toContainEqual(["2026-11-08T00:00:00.000Z", "2026-11-15T00:00:00.000Z"]);
     expect(periodos).toContainEqual(["2026-11-01T00:00:00.000Z", "2026-11-08T00:00:00.000Z"]);
-    expect(c.data).toEqual({ atual: { conversas_unicas: 3 }, anterior: { conversas_unicas: 3 } });
+    expect(c.data).toEqual({
+      atual: { conversas_unicas: 3 },
+      anterior: { conversas_unicas: 3 },
+      agente_atendimento_ativo: false,
+    });
+  });
+  it("visao-geral: agente_atendimento_ativo true quando há agente ligado", async () => {
+    autorizar(); admin({ data: {}, error: null }, [{ id: "ag" }]);
+    const c = await (await visaoGeral(url("visao-geral"))).json();
+    expect(c.data.agente_atendimento_ativo).toBe(true);
+  });
+  it("atendentes: linha do celular vai com nome nulo e origem", async () => {
+    autorizar();
+    admin({ data: [{ user_id: "u-a", origem: "equipe", estrelas: 4 }, { user_id: null, origem: "celular", estrelas: null }], error: null });
+    const c = await (await atendentes(url("atendentes"))).json();
+    expect(c.data).toEqual([
+      { user_id: "u-a", origem: "equipe", estrelas: 4, nome: "Ana" },
+      { user_id: null, origem: "celular", estrelas: null, nome: null },
+    ]);
   });
   it("atendentes traz nome", async () => {
     autorizar(); admin({ data: [{ user_id: "u-a", concluidos: 2 }, { user_id: "u-b", concluidos: 1 }], error: null });

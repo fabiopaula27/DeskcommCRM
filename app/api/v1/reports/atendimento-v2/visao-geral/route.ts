@@ -1,8 +1,8 @@
-/** GET /api/v1/reports/atendimento-v2/visao-geral — `{ atual, anterior }` (migration 9136). */
+/** GET /api/v1/reports/atendimento-v2/visao-geral — `{ atual, anterior, agente_atendimento_ativo }` (migration 9136). */
 import type { NextRequest } from "next/server";
 
 import { ok } from "@/lib/api/wrappers";
-import { consultarBloco, periodoAnterior } from "@/lib/relatorio-atendimento/consulta";
+import { agenteDeAtendimentoAtivo, consultarBloco, periodoAnterior } from "@/lib/relatorio-atendimento/consulta";
 import {
   erroDeConsulta,
   lerContextoV2,
@@ -17,14 +17,19 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!lido.ok) return lido.response;
   const { ctx } = lido;
 
-  const [atual, anterior] = await Promise.all([
+  const [atual, anterior, agenteAtivo] = await Promise.all([
     consultarBloco(ctx.admin, ctx.orgId, "visao_geral", ctx.filtros, ctx.tz),
     consultarBloco(ctx.admin, ctx.orgId, "visao_geral", periodoAnterior(ctx.filtros), ctx.tz),
+    agenteDeAtendimentoAtivo(ctx.admin, ctx.orgId),
   ]);
   if (!atual.ok) return atual.motivo === "indisponivel" ? respostaIndisponivel(ctx) : erroDeConsulta(ctx);
   // O período anterior é comparação: se só ele falhar, o painel segue sem a variação.
   return ok(
-    { atual: atual.data, anterior: anterior.ok ? anterior.data : null },
+    {
+      atual: atual.data,
+      anterior: anterior.ok ? anterior.data : null,
+      agente_atendimento_ativo: agenteAtivo,
+    },
     { requestId: ctx.requestId, meta: metaDoRelatorio(ctx) },
   );
 }
