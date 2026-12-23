@@ -37,6 +37,7 @@ import {
   type ConfigDeAvaliacao,
 } from "@/lib/avaliacao-atendimento/config";
 import { ConfigDeAvaliacaoCampos, configDeAvaliacaoValida } from "./_components/ConfigDeAvaliacao";
+import { AvaliarAnteriores } from "./_components/AvaliarAnteriores";
 import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
 import {
   INSTRUCAO_MAX,
@@ -562,6 +563,11 @@ export function SystemAgentForm({
               onChange={setAvaliacao}
               disabled={!canEdit}
             />
+            {agent.id && agent.kind === "atendimento" ? (
+              <div className="mt-5">
+                <AvaliarAnteriores agentId={agent.id} canEdit={canEdit} janelaInicial={avaliacao.janela_dias} />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : (

@@ -10,7 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
-import { CRITERIOS, PERFIS, type ConfigDeAvaliacao, type Perfil } from "@/lib/avaliacao-atendimento/config";
+import {
+  CRITERIOS,
+  JANELA_DIAS_MAX,
+  JANELA_DIAS_MIN,
+  PERFIS,
+  type ConfigDeAvaliacao,
+  type Perfil,
+} from "@/lib/avaliacao-atendimento/config";
 
 type Traduzir = (s: string) => string;
 
@@ -74,7 +81,8 @@ export function configDeAvaliacaoValida(c: ConfigDeAvaliacao): boolean {
     c.perfis.length >= 1 &&
     c.perfis.every((p) => somaDoPerfil(c, p) === 100) &&
     inteiroEntre(c.avaliar_apos_horas, 1, 72) &&
-    inteiroEntre(c.nota_minima_alerta, 0, 100)
+    inteiroEntre(c.nota_minima_alerta, 0, 100) &&
+    inteiroEntre(c.janela_dias, JANELA_DIAS_MIN, JANELA_DIAS_MAX)
   );
 }
 
@@ -168,6 +176,24 @@ export function ConfigDeAvaliacaoCampos({ value, onChange, disabled }: Props) {
       </div>
       {!inteiroEntre(value.avaliar_apos_horas, 1, 72) ? (
         <p className="text-xs text-destructive">{t("Use um número entre 1 e 72.")}</p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Label htmlFor="sa-janela-dias">{t("Avaliar conversas dos últimos")}</Label>
+        <Input
+          id="sa-janela-dias"
+          type="number"
+          min={JANELA_DIAS_MIN}
+          max={JANELA_DIAS_MAX}
+          className="w-20"
+          value={value.janela_dias}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...value, janela_dias: Number(e.target.value) })}
+        />
+        <span>{t("dias")}</span>
+      </div>
+      {!inteiroEntre(value.janela_dias, JANELA_DIAS_MIN, JANELA_DIAS_MAX) ? (
+        <p className="text-xs text-destructive">{t("Use um número entre 7 e 90.")}</p>
       ) : null}
 
       <div className="flex flex-col gap-2">

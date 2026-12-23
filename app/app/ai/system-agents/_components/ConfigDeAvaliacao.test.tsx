@@ -55,3 +55,15 @@ describe("ConfigDeAvaliacaoCampos", () => {
     expect(configDeAvaliacaoValida({ ...c, perfis: ["comercial"] })).toBe(true);
   });
 });
+
+describe("janela_dias", () => {
+  it("aceita 7–90 e avisa fora disso", () => {
+    expect(configDeAvaliacaoValida({ ...CONFIG_DE_AVALIACAO_PADRAO, janela_dias: 7 })).toBe(true);
+    expect(configDeAvaliacaoValida({ ...CONFIG_DE_AVALIACAO_PADRAO, janela_dias: 90 })).toBe(true);
+    expect(configDeAvaliacaoValida({ ...CONFIG_DE_AVALIACAO_PADRAO, janela_dias: 6 })).toBe(false);
+    expect(configDeAvaliacaoValida({ ...CONFIG_DE_AVALIACAO_PADRAO, janela_dias: 91 })).toBe(false);
+    render(<Wrapper inicial={CONFIG_DE_AVALIACAO_PADRAO} />);
+    fireEvent.change(screen.getByLabelText("Avaliar conversas dos últimos"), { target: { value: "120" } });
+    expect(screen.getByText("Use um número entre 7 e 90.")).toBeTruthy();
+  });
+});
