@@ -26,10 +26,25 @@ export type VisaoGeral = {
   por_dia: { dia: string; recebidas: number; concluidas: number }[];
   por_canal: { canal: string; recebidas: number }[];
   por_hora: { hora: number; recebidas: number }[];
+  /** 9137: ausentes num banco só com a 9136. */
+  respostas_celular?: number;
+  avaliacao?: Avaliacao;
+};
+
+export type Avaliacao = { nota_media: number | null; estrelas: number | null; avaliadas: number };
+
+export type RespostaVisaoGeral = {
+  atual: VisaoGeral;
+  anterior: VisaoGeral | null;
+  /** Ausente em resposta antiga: tratado como false. */
+  agente_atendimento_ativo?: boolean;
 };
 
 export type LinhaAtendente = {
-  user_id: string;
+  /** null na linha do celular (`origem = 'celular'`). */
+  user_id: string | null;
+  origem?: "equipe" | "celular";
+  estrelas?: number | null;
   nome: string | null;
   recebidos: number;
   assumidos: number;

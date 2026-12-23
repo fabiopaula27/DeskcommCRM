@@ -1,6 +1,9 @@
 "use client";
 
+import { Info } from "lucide-react";
 import { useState } from "react";
+
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
@@ -8,11 +11,12 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { Bloco } from "@/app/app/relatorios/_components/blocos/Blocos";
 
 import { EstadoDoBloco } from "./Estados";
+import { Estrelas } from "./Estrelas";
 import { formatarValor, type FormatoDoKpi } from "./Kpi";
 import type { FiltrosAtendimento, LinhaAtendente } from "./tipos";
 import { useAtendimentoV2 } from "./useAtendimentoV2";
 
-type ChaveOrdenavel = Exclude<keyof LinhaAtendente, "user_id">;
+type ChaveOrdenavel = Exclude<keyof LinhaAtendente, "user_id" | "origem">;
 
 export function ordenarAtendentes(
   linhas: LinhaAtendente[],
@@ -21,8 +25,12 @@ export function ordenarAtendentes(
   idioma?: string,
 ): LinhaAtendente[] {
   return [...linhas].sort((x, y) => {
-    const a = x[chave];
-    const b = y[chave];
+    // A linha do celular fica sempre no fim, seja qual for a ordem.
+    const cx = x.origem === "celular";
+    const cy = y.origem === "celular";
+    if (cx !== cy) return cx ? 1 : -1;
+    const a = x[chave] ?? null;
+    const b = y[chave] ?? null;
     if (a === b) return 0;
     if (a === null) return 1; // vazio vai para o fim nos dois sentidos
     if (b === null) return -1;
@@ -90,23 +98,66 @@ export function AbaAtendentes({ filtros }: { filtros: FiltrosAtendimento }) {
               <tr className="border-b border-border text-xs text-text-muted">
                 {cabecalho("nome", t("Nome"), false)}
                 {colunas.map((c) => cabecalho(c.chave, c.titulo))}
+                {cabecalho("estrelas", t("Avaliação"))}
               </tr>
             </thead>
             <tbody>
-              {linhas.map((l) => (
-                <tr key={l.user_id} className="border-b border-border/60 last:border-0">
-                  <td className="py-2.5 font-medium text-text">{l.nome ?? t("Pessoa sem nome")}</td>
-                  {colunas.map((c) => (
-                    <td key={c.chave} className="py-2.5 text-right tabular-nums">
-                      {formatarValor(l[c.chave] as number | null, c.formato, idioma)}
+              {linhas.map((l) => {
+                const celular = l.origem === "celular";
+                return (
+                  <tr
+                    key={celular ? "celular" : (l.user_id ?? "sem-id")}
+                    data-origem={celular ? "celular" : "equipe"}
+                    className={`border-b border-border/60 last:border-0 ${celular ? "border-t border-dashed border-t-border text-text-muted" : ""}`}
+                  >
+                    <td className={`py-2.5 ${celular ? "italic" : "font-medium text-text"}`}>
+                      {celular ? <RotuloDoCelular /> : (l.nome ?? t("Pessoa sem nome"))}
                     </td>
-                  ))}
-                </tr>
-              ))}
+                    {colunas.map((c) => (
+                      <td key={c.chave} className="py-2.5 text-right tabular-nums">
+                        {formatarValor((l[c.chave] ?? null) as number | null, c.formato, idioma)}
+                      </td>
+                    ))}
+                    <td className="py-2.5 text-right">
+                      {typeof l.estrelas === "number" ? <Estrelas valor={l.estrelas} /> : <span className="text-text-subtle">—</span>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
     </Bloco>
+  );
+}
+
+function RotuloDoCelular() {
+  const t = useT();
+  const [aberto, setAberto] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1">
+      {t("Celular (sem atendente)")}
+      <TooltipProvider delayDuration={150}>
+        <Tooltip open={aberto} onOpenChange={setAberto}>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("O que é esta linha?")}
+              onClick={(e) => {
+                e.preventDefault();
+                setAberto((a) => !a);
+              }}
+              className="rounded not-italic text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <Info className="size-3.5" aria-hidden />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            {t("Respostas enviadas pelo WhatsApp do celular; o WhatsApp não informa quem enviou.")}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </span>
   );
 }

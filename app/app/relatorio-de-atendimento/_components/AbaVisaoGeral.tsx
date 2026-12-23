@@ -8,12 +8,13 @@ import { CORES } from "@/app/app/relatorios/_components/blocos/formato";
 import { EstadoDoBloco } from "./Estados";
 import { Kpi } from "./Kpi";
 import { rotuloDoCanal } from "./nomes";
-import type { FiltrosAtendimento, VisaoGeral } from "./tipos";
+import { QualidadeDoAtendimento } from "./QualidadeDoAtendimento";
+import type { FiltrosAtendimento, RespostaVisaoGeral } from "./tipos";
 import { useAtendimentoV2 } from "./useAtendimentoV2";
 
 export function AbaVisaoGeral({ filtros }: { filtros: FiltrosAtendimento }) {
   const t = useT();
-  const { data, isLoading, isError } = useAtendimentoV2<{ atual: VisaoGeral; anterior: VisaoGeral | null }>(
+  const { data, isLoading, isError } = useAtendimentoV2<RespostaVisaoGeral>(
     "visao-geral",
     filtros,
   );
@@ -50,6 +51,12 @@ export function AbaVisaoGeral({ filtros }: { filtros: FiltrosAtendimento }) {
         <Kpi rotulo={t("Taxa de transferência")} valor={a.taxa_transferencia} anterior={p?.taxa_transferencia} formato="pct" menorEMelhor
           definicao={t("Transferências entre atendentes divididas pelas conversas únicas.")} />
       </div>
+
+      <QualidadeDoAtendimento
+        atual={a.avaliacao}
+        anterior={p?.avaliacao}
+        agenteAtivo={data.data.agente_atendimento_ativo === true}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Bloco titulo={t("Por dia")} className="lg:col-span-2">
