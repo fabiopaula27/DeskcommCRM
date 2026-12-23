@@ -13,9 +13,19 @@
 --   Conversa única = conversations.id contada uma vez (count distinct).
 -- * RESPOSTA HUMANA (fn_rel_atend_msg_humana — a regra mora SÓ aqui):
 --   messages.direction = 'outbound' AND sent_via in ('user','crm','external_device')
---   AND sent_by_user_id is not null AND metadata sem campaign_id. Fica de fora: IA
---   ('ai'), automação/follow-up ('automation'), sistema/integração ('system'), envio de
---   campanha (metadata.campaign_id) e eco do aparelho sem autor identificado.
+--   AND sent_by_user_id is not null AND type not in ('reaction','system')
+--   AND metadata.historico_importado <> 'true' AND metadata sem campaign_id (mesma régua
+--   do gatilho trg_mensagem_do_vendedor_e_atividade, migration 0686, mais o autor).
+--   Fica de fora: IA ('ai'), automação/follow-up ('automation'), sistema/integração
+--   ('system'), campanha (metadata.campaign_id), reação, mensagem de sistema,
+--   histórico importado e eco do aparelho sem autor identificado.
+-- * CANAL = tipo de conexão do channel_sessions da conversa (channel_sessions.provider),
+--   com conversations.channel para separar as redes sociais:
+--     conversations.channel in ('instagram','facebook') -> 'instagram' / 'facebook' (Messenger);
+--     channel_sessions.provider = 'meta_cloud'          -> 'whatsapp_oficial' (API oficial);
+--     qualquer outro provider (waha, evolution, ...)   -> 'whatsapp' (extra-oficial);
+--     sem channel_session                               -> conversations.channel.
+--   p_canal filtra por esse mesmo valor derivado.
 -- * Tempo de uma mensagem = messages.sent_at. Tempos corridos, em segundos.
 -- * Recebida (equipe/canal) = conversa com a 1ª mensagem inbound DENTRO do período.
 -- * 1ª resposta humana = da 1ª inbound do período até a 1ª resposta humana com
@@ -23,12 +33,16 @@
 --   (percentile_cont(0.5)); conversa sem resposta humana fica fora das duas.
 -- * Concluída = conversations.service_closed_at dentro do período. É o carimbo que
 --   fn_service_status grava ao entrar em closed/resolved/archived (migration 0222).
--- * Responsável no encerramento = to_user_id do último conversation_assignment_events
---   com created_at <= service_closed_at; sem evento algum, assigned_to_user_id.
+-- * Responsável no encerramento = coalesce(to_user_id do último
+--   conversation_assignment_events com created_at <= service_closed_at,
+--   conversations.assigned_to_user_id). Se o último evento for uma desatribuição
+--   (release, to_user_id nulo), vale o responsável atual da conversa.
 -- * Pendente agora = status in ('open','pending','claimed','ai_handling') no momento da
 --   chamada, no escopo dos filtros (NÃO recortado pelo período).
--- * Transferência = evento reason = 'transfer' no período.
---   taxa_transferencia = transferencias / conversas_unicas; taxa_conclusao = concluidas / recebidas.
+-- * transferencias (visão geral) = conversas DISTINTAS com >= 1 evento reason = 'transfer'
+--   no período, logo taxa_transferencia = transferencias / conversas_unicas <= 1.
+--   No atendente, transferencias_feitas/recebidas contam EVENTOS (from_user_id/to_user_id).
+--   taxa_conclusao = concluidas / recebidas.
 -- * Conversa única no período = recebida, concluída, com mensagem (qualquer direção) ou
 --   com evento de atribuição no período.
 -- * Atendente: recebido = 1º evento de atribuição da conversa (to_user_id não nulo) é
@@ -40,25 +54,30 @@
 --   service_evaluations.nota_geral (created_at no período), só se a tabela existir.
 --
 -- Autorização: p_org tem de estar em fn_user_org_ids() E o papel do chamador nela ser
--- manager ou admin — ou a chamada vir com o papel service_role. As funções são
+-- manager ou admin — ou a chamada vir com o papel service_role. "Papel service_role" é
+-- lido dos GUCs do PostgREST: request.jwt.claim.role ou request.jwt.claims->>'role'
+-- (o admin client do servidor manda o JWT da service key, cujo role é service_role).
+-- Sessão psql/superusuário sem esses GUCs NÃO passa: cai na checagem de membro. As funções são
 -- security definer (somam a equipe inteira, o que a RLS de agent não deixaria), por
 -- isso o papel é checado aqui e não só na rota.
 
 -- ---- relatório de atendimento (migration 9136) ----
 
 create or replace function public.fn_rel_atend_msg_humana(
-  p_direction text, p_sent_via text, p_sent_by uuid, p_metadata jsonb
+  p_direction text, p_sent_via text, p_sent_by uuid, p_type text, p_metadata jsonb
 ) returns boolean
 language sql immutable set search_path = '' as $$
   select coalesce(
     p_direction = 'outbound'
     and p_sent_via in ('user', 'crm', 'external_device')
     and p_sent_by is not null
+    and coalesce(p_type, '') not in ('reaction', 'system')
+    and coalesce(p_metadata ->> 'historico_importado', '') <> 'true'
     and coalesce(p_metadata ->> 'campaign_id', '') = '',
     false);
 $$;
-revoke execute on function public.fn_rel_atend_msg_humana(text, text, uuid, jsonb) from public, anon;
-grant execute on function public.fn_rel_atend_msg_humana(text, text, uuid, jsonb) to authenticated, service_role;
+revoke execute on function public.fn_rel_atend_msg_humana(text, text, uuid, text, jsonb) from public, anon;
+grant execute on function public.fn_rel_atend_msg_humana(text, text, uuid, text, jsonb) to authenticated, service_role;
 
 create or replace function public.fn_rel_atend_autorizar(p_org uuid)
 returns void
@@ -88,11 +107,21 @@ create or replace function public.fn_rel_atend_escopo(
   p_org uuid, p_canal text, p_user uuid, p_setor uuid
 ) returns table (id uuid, channel text)
 language sql stable set search_path = '' as $$
-  select c.id, coalesce(c.channel, 'whatsapp')
+  select c.id, k.canal
   from public.conversations c
+  left join public.channel_sessions cs
+    on cs.id = c.channel_session_id and cs.organization_id = c.organization_id
+  cross join lateral (
+    select case
+      when c.channel in ('instagram', 'facebook') then c.channel
+      when cs.provider = 'meta_cloud' then 'whatsapp_oficial'
+      when cs.provider is not null then 'whatsapp'
+      else coalesce(c.channel, 'whatsapp')
+    end as canal
+  ) k
   where c.organization_id = p_org
     and not c.is_group
-    and (p_canal is null or c.channel = p_canal)
+    and (p_canal is null or k.canal = p_canal)
     and (p_setor is null or c.sector_id = p_setor)
     and (
       p_user is null
@@ -105,7 +134,7 @@ language sql stable set search_path = '' as $$
         select 1 from public.messages m
         where m.organization_id = p_org and m.conversation_id = c.id
           and m.sent_by_user_id = p_user
-          and public.fn_rel_atend_msg_humana(m.direction, m.sent_via, m.sent_by_user_id, m.metadata))
+          and public.fn_rel_atend_msg_humana(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata))
     );
 $$;
 revoke execute on function public.fn_rel_atend_escopo(uuid, text, uuid, uuid) from public, anon, authenticated;
@@ -134,7 +163,7 @@ language sql stable set search_path = '' as $$
     from public.messages h
     where h.organization_id = p_org and h.conversation_id = ch.conversation_id
       and h.sent_at >= ch.chegada
-      and public.fn_rel_atend_msg_humana(h.direction, h.sent_via, h.sent_by_user_id, h.metadata)
+      and public.fn_rel_atend_msg_humana(h.direction, h.sent_via, h.sent_by_user_id, h.type, h.metadata)
     order by h.sent_at, h.id
     limit 1
   ) r on true;
@@ -184,7 +213,7 @@ begin
         (select count(*) from ativ) as unicas,
         (select count(*) from pr) as recebidas,
         (select count(*) from fech) as concluidas,
-        (select count(*) from tr) as transferencias,
+        (select count(distinct conversation_id) from tr) as transferencias,
         (select count(*) from public.conversations c join esc on esc.id = c.id
           where c.organization_id = p_org and c.status in ('open', 'pending', 'claimed', 'ai_handling')) as pendentes
     ),
@@ -301,17 +330,17 @@ begin
       select m.sent_by_user_id as uid, count(distinct m.conversation_id) as conversas, count(*) as mensagens
       from public.messages m join esc on esc.id = m.conversation_id
       where m.organization_id = p_org and m.sent_at >= p_from and m.sent_at < p_to
-        and public.fn_rel_atend_msg_humana(m.direction, m.sent_via, m.sent_by_user_id, m.metadata)
+        and public.fn_rel_atend_msg_humana(m.direction, m.sent_via, m.sent_by_user_id, m.type, m.metadata)
       group by 1
     ),
     concl as (
       select resp.uid, count(*) as n
       from (
-        select case when ult.tem then ult.to_user_id else c.assigned_to_user_id end as uid
+        select coalesce(ult.to_user_id, c.assigned_to_user_id) as uid
         from public.conversations c
         join esc on esc.id = c.id
         left join lateral (
-          select true as tem, e.to_user_id from ev e
+          select e.to_user_id from ev e
           where e.conversation_id = c.id and e.created_at <= c.service_closed_at
           order by e.created_at desc, e.id desc limit 1
         ) ult on true

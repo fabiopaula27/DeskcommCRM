@@ -73,11 +73,34 @@ beforeAll(() => {
       ('${ORG}', '${CV1}', '${S1}', '${CT1}', 'text', 'outbound', 'user', '${AGENT_B}', '2026-07-10T12:06:00+00'),
       ('${ORG_2}', '${CV_ORG2}', '${S_ORG2}', '${CT_ORG2}', 'text', 'inbound', 'crm', null, '2026-07-10T12:00:00+00');
 
-    -- encerramento com B (depois das mensagens, para nenhum gatilho reabrir).
+    -- Encerramento com B, depois das mensagens. Dois UPDATEs de propósito:
+    -- trg_service_stamp_status (BEFORE UPDATE OF status) sobrescreve
+    -- service_closed_at com clock_timestamp() quando o status entra em closed;
+    -- o segundo UPDATE não lista status, então o gatilho não dispara e o
+    -- carimbo literal fica. trg_routing_assignment_changed só resolve avisos
+    -- (status terminal) e não grava conversation_assignment_events.
+    update public.conversations set status = 'closed' where id = '${CV1}';
     update public.conversations
-       set status = 'closed', service_closed_at = '2026-07-10T12:10:00+00', status_changed_at = '2026-07-10T12:10:00+00'
+       set service_closed_at = '2026-07-10T12:10:00+00', status_changed_at = '2026-07-10T12:10:00+00'
      where id = '${CV1}';
+    -- ORG_2: estado explícito depois das mensagens (nenhum gatilho de insert o muda,
+    -- mas o teste lê de volta abaixo em vez de confiar).
+    update public.conversations set status = 'claimed' where id = '${CV_ORG2}';
   `);
+}, 120_000);
+
+describe("fixture", () => {
+  it("o banco guardou o que o cenário precisa (gatilhos não reescreveram)", () => {
+    const out = sql(`
+      select (select status || '|' || (service_closed_at at time zone 'UTC')::text || '|' || coalesce(assigned_to_user_id::text, '-')
+                from public.conversations where id = '${CV1}')
+        || '#' ||
+             (select status from public.conversations where id = '${CV_ORG2}')
+        || '#' ||
+             (select count(*)::text from public.conversation_assignment_events where conversation_id = '${CV1}');
+    `);
+    expect(out.split("\n").pop()).toBe(`closed|2026-07-10 12:10:00|${AGENT_B}#claimed#2`);
+  });
 });
 
 function asRole(actorId: string): string {
