@@ -1513,6 +1513,8 @@ export const AUDIT_ACTIONS = [
   // perfil (`user_metadata.avatar_url`), por upload. Metadata: `{ removido }`.
   "organization.documents_logo_updated",
   "user.avatar_updated",
+  // Chat de IA do Relatório de atendimento. Metadata: nº de mensagens e ferramentas, nunca o texto.
+  "report.chat_asked",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

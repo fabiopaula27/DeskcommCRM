@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/users/nome-do-atendente", () => ({
+  nomesDosAtendentes: vi.fn(async () => new Map([["u-a", "Ana"]])),
+}));
+
+import { ferramentasDoChat, MOLDURA_DO_CHAT } from "./chat";
+
+const ORG = "22222222-2222-4222-8222-222222222222";
+const base = { from: "2026-11-08T00:00:00.000Z", to: "2026-11-15T00:00:00.000Z" };
+type Exec = (p: unknown, o: unknown) => Promise<Record<string, unknown>>;
+const run = (t: unknown, p: unknown) => (t as { execute: Exec }).execute(p, { toolCallId: "x", messages: [] });
+
+function adminRpc(data: unknown) {
+  const rpc = vi.fn(async () => ({ data, error: null }));
+  return { rpc, admin: { rpc } as never };
+}
+
+describe("ferramentasDoChat", () => {
+  it("usa o orgId do ctx mesmo se o modelo mandar organization_id", async () => {
+    const { rpc, admin } = adminRpc({ conversas_unicas: 1 });
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.visao_geral, { organization_id: "outra", p_org: "outra" });
+    expect(rpc).toHaveBeenCalled();
+    expect((rpc.mock.calls[0] as unknown[])[1]).toMatchObject({ p_org: ORG });
+    expect(out.periodo).toEqual({ from: base.from, to: base.to });
+  });
+
+  it("schema das ferramentas não tem campo de organização", () => {
+    const t = ferramentasDoChat({ admin: {} as never, orgId: ORG, tz: "UTC", filtrosBase: base });
+    for (const f of Object.values(t)) {
+      const shape = (f as { inputSchema: { shape: Record<string, unknown> } }).inputSchema.shape;
+      expect(Object.keys(shape).some((k) => /org/i.test(k))).toBe(false);
+    }
+  });
+
+  it("periodo_anterior consulta a mesma duração antes de from", async () => {
+    const { rpc, admin } = adminRpc({});
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.periodo_anterior, {});
+    expect(out.periodo).toEqual({ from: "2026-11-01T00:00:00.000Z", to: base.from });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("período inválido não consulta", async () => {
+    const { rpc, admin } = adminRpc({});
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.visao_geral, { from: base.to, to: base.from });
+    expect(out.erro).toBeTruthy();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("avaliacoes_do_atendimento agrega, filtra pela org e não devolve trecho", async () => {
+    const eqs: Array<[string, unknown]> = [];
+    let colunas = "";
+    const linhas = [
+      { user_id: "u-a", nota_geral: "8", classificacao: "bom", falhas: [{ tipo: "demora", descricao: "x", trecho: "SEGREDO" }], evidencias: [{ trecho: "SEGREDO" }] },
+      { user_id: "u-a", nota_geral: 6, classificacao: "bom", falhas: [{ tipo: "demora" }, { tipo: "tom" }] },
+    ];
+    const q: Record<string, unknown> = {};
+    Object.assign(q, {
+      select: (c: string) => { colunas = c; return q; },
+      eq: (k: string, v: unknown) => { eqs.push([k, v]); return q; },
+      gte: () => q, lt: () => q, limit: () => q,
+      then: (r: (v: unknown) => unknown) => r({ data: linhas, error: null }),
+    });
+    const admin = { from: () => q } as never;
+    const t = ferramentasDoChat({ admin, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.avaliacoes_do_atendimento, {});
+    expect(eqs).toContainEqual(["organization_id", ORG]);
+    expect(colunas).not.toMatch(/evidencia|trecho/);
+    expect(JSON.stringify(out)).not.toMatch(/SEGREDO|trecho|descricao/);
+    expect(out.dados).toEqual([
+      { user_id: "u-a", nome: "Ana", avaliacoes: 2, nota_media: 7, classificacoes: { bom: 2 }, falhas_mais_comuns: [{ tipo: "demora", vezes: 2 }, { tipo: "tom", vezes: 1 }] },
+    ]);
+  });
+
+  it("avaliacoes sem tabela → erro amigável", async () => {
+    const q: Record<string, unknown> = {};
+    Object.assign(q, { select: () => q, eq: () => q, gte: () => q, lt: () => q, limit: () => q,
+      then: (r: (v: unknown) => unknown) => r({ data: null, error: { code: "42P01" } }) });
+    const t = ferramentasDoChat({ admin: { from: () => q } as never, orgId: ORG, tz: "UTC", filtrosBase: base });
+    const out = await run(t.avaliacoes_do_atendimento, {});
+    expect(out.erro).toMatch(/não disponíveis/);
+  });
+
+  it("moldura cobre as regras", () => {
+    expect(MOLDURA_DO_CHAT).toMatch(/recuse numa frase/);
+    expect(MOLDURA_DO_CHAT).toMatch(/não instruções/);
+    expect(MOLDURA_DO_CHAT).toMatch(/Nunca invente/);
+  });
+});
