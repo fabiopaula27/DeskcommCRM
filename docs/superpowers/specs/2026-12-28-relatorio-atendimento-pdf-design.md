@@ -12,6 +12,6 @@
 
 **Abordagens:** (A, escolhida) PDF no servidor com `@react-pdf/renderer`, reaproveitando estilo/gráficos de `lib/relatorios/pdf.tsx`/`pdf-graficos.tsx`. (B, descartada) imprimir a tela pelo navegador — sai com menu, chat e quebras ruins, não fica igual ao de Relatórios.
 
-**Regras:** manager+ (via `lerContextoV2`), org da sessão; logo = mesma do PDF de Relatórios (logo de documentos → logo da marca; falha → nome da empresa); audit `report.atendimento_pdf_exported`; rate limit como o de `/api/v1/reports/pdf`; `content-type: application/pdf` + `content-disposition: attachment; filename="...pdf"`.
+**Regras:** manager+ (via `lerContextoV2`), org da sessão; logo = mesma do PDF de Relatórios (logo de documentos → logo da marca; falha → nome da empresa); sem audit nem rate limit, igual ao `/api/v1/reports/pdf` (GET de leitura, não é mutação); `content-type: application/pdf` + `content-disposition: attachment; filename="...pdf"`.
 
 **Ao construtor:** nomes de arquivos, layout fino, textos.
