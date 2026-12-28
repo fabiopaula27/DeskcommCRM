@@ -22,7 +22,7 @@ import {
   fundirConfigDeAvaliacao,
   normalizarConfigDeAvaliacao,
 } from "@/lib/avaliacao-atendimento/config";
-import { CHAVES_DE_PERMISSAO, PERMISSOES_PADRAO, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
+import { CHAVES_DE_PERMISSAO, FONTES_DE_PRODUTOS, normalizarPermissoes, systemAgentInputSchema } from "@/lib/agente-do-sistema/config";
 import { SYSTEM_AGENT_COLUMNS, UUID_RX, lerComFallbackDeColunas, referenciaInvalida } from "@/lib/agente-do-sistema/api";
 import { TIPOS_DE_MIDIA, mediaSettingsSchema, normalizarMediaSettings, type MediaSettings } from "@/lib/agente-do-sistema/media-settings";
 
@@ -42,10 +42,13 @@ const patchSchema = z
     instructions: shape.instructions.optional(),
     pipeline_ids: shape.pipeline_ids.optional(),
     permissions: z
-      .object(Object.fromEntries(CHAVES_DE_PERMISSAO.map((k) => [k, z.boolean().optional()])) as Record<
-        (typeof CHAVES_DE_PERMISSAO)[number],
-        z.ZodOptional<z.ZodBoolean>
-      >)
+      .object({
+        ...(Object.fromEntries(CHAVES_DE_PERMISSAO.map((k) => [k, z.boolean().optional()])) as Record<
+          (typeof CHAVES_DE_PERMISSAO)[number],
+          z.ZodOptional<z.ZodBoolean>
+        >),
+        produtos_fonte: z.enum(FONTES_DE_PRODUTOS).optional(),
+      })
       .strict()
       .optional(),
     read_media: z.boolean().optional(),
@@ -178,9 +181,8 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
     if (!atual) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
     const gravadas = (atual as { permissions?: Record<string, unknown> }).permissions ?? {};
-    const base = Object.fromEntries(
-      CHAVES_DE_PERMISSAO.map((k) => [k, typeof gravadas[k] === "boolean" ? gravadas[k] : PERMISSOES_PADRAO[k]]),
-    );
+    // Parte do gravado normalizado: preserva produtos_fonte quando o PATCH não o traz.
+    const base = normalizarPermissoes(gravadas);
     const recebidas = Object.fromEntries(Object.entries(input.permissions).filter(([, v]) => v !== undefined));
     update.permissions = { ...base, ...recebidas };
   }

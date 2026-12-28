@@ -127,6 +127,15 @@ describe("SystemAgentForm", () => {
       ).toBeTruthy();
     });
 
+    it("agente antigo sem as chaves no jsonb: abre desligado e, ao ligar, em «Da conversa», sem aviso", async () => {
+      renderizar({ agent: { ...AGENTE, read_media: false, permissions: { nota: true } as never } });
+      const sw = screen.getByRole("switch", { name: "Permissão: Preencher produtos e serviços" });
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+      await ligar();
+      expect((screen.getByRole("radio", { name: "Da conversa" }) as HTMLInputElement).checked).toBe(true);
+      expect(screen.queryByText("Ler foto e documento")).toBeNull();
+    });
+
     it("não aparece no agente de atendimento", () => {
       renderizar({ agent: { ...AGENTE, kind: "atendimento" } });
       expect(screen.queryByText("Preencher produtos e serviços")).toBeNull();

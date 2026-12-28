@@ -42,6 +42,7 @@ import {
   CHAVES_DE_PERMISSAO,
   type FonteDeProdutos,
   type Permissoes,
+  normalizarPermissoes,
 } from "@/lib/agente-do-sistema/config";
 import {
   INSTRUCAO_MAX,
@@ -231,7 +232,7 @@ export function SystemAgentForm({
     empresaInicial(agent.credential_id, agent.model, credentials),
   );
   const [pipelineIds, setPipelineIds] = React.useState<string[]>(agent.pipeline_ids);
-  const [permissions, setPermissions] = React.useState<Permissoes>(agent.permissions);
+  const [permissions, setPermissions] = React.useState<Permissoes>(() => normalizarPermissoes(agent.permissions));
   const [readMedia, setReadMedia] = React.useState(agent.read_media);
   const [midia, setMidia] = React.useState<Record<TipoDeMidia, ConfigDeMidia>>(() => {
     const m: MediaSettings = normalizarMediaSettings(agent.media_settings);

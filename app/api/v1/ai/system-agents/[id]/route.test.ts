@@ -39,6 +39,31 @@ function admin(existe = true) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("/api/v1/ai/system-agents/:id", () => {
+  it("PATCH aceita produtos_fonte (o form manda o objeto inteiro) e o preserva quando ausente", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      if (op.op === "update") return { data: { ...LINHA, ...(op.payload as object) } };
+      return { data: { ...LINHA, permissions: { produtos: true, produtos_fonte: "midia" } } };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const r1 = await PATCH(
+      new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { produtos: true, produtos_fonte: "ambos", nota: true } }) }),
+      ctx,
+    );
+    expect(r1.status).toBe(200);
+    const p1 = a.ops.filter((o) => o.op === "update").at(-1)?.payload as { permissions: Record<string, unknown> };
+    expect(p1.permissions.produtos_fonte).toBe("ambos");
+    const r2 = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { nota: false } }) }), ctx);
+    expect(r2.status).toBe(200);
+    const p2 = a.ops.filter((o) => o.op === "update").at(-1)?.payload as { permissions: Record<string, unknown> };
+    expect(p2.permissions.produtos_fonte).toBe("midia");
+    expect(p2.permissions.produtos).toBe(true);
+    const r3 = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { produtos_fonte: "x" } }) }), ctx);
+    expect(r3.status).toBe(422);
+  });
+
   it("PATCH daily_run_limit=800 é persistido e auditado", async () => {
     mockPapel("admin");
     const a = admin();
