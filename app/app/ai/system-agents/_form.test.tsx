@@ -73,12 +73,12 @@ function renderizar(over: Partial<React.ComponentProps<typeof SystemAgentForm>> 
 }
 
 describe("SystemAgentForm", () => {
-  it("renderiza as 8 permissões com o padrão on/on/on/on/off/off/off/off", () => {
+  it("renderiza as 9 permissões com o padrão on/on/on/on/off/off/off/off/off", () => {
     renderizar();
     const switches = screen.getAllByRole("switch", { name: /^Permissão:/ });
-    expect(switches).toHaveLength(8);
+    expect(switches).toHaveLength(9);
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
-      "true", "true", "true", "true", "false", "false", "false", "false",
+      "true", "true", "true", "true", "false", "false", "false", "false", "false",
     ]);
     expect(screen.getByText("Este agente nunca envia mensagens ao cliente.")).toBeTruthy();
   });
@@ -108,6 +108,63 @@ describe("SystemAgentForm", () => {
   it("avisa quando outro agente cobre o mesmo funil", () => {
     renderizar({ otherAgents: [{ id: "x", name: "Outro", pipeline_ids: ["p1"] }] });
     expect(screen.getByText(/Outro agente do sistema também cobre/)).toBeTruthy();
+  });
+
+  describe("Preencher produtos e serviços", () => {
+    const FONTE = "De onde tirar a informação";
+    const ligar = () =>
+      userEvent.click(screen.getByRole("switch", { name: "Permissão: Preencher produtos e serviços" }));
+
+    it("a fonte só aparece com a permissão ligada, e abre em «Da conversa»", async () => {
+      renderizar();
+      expect(screen.queryByText(FONTE)).toBeNull();
+      await ligar();
+      expect(screen.getByText(FONTE)).toBeTruthy();
+      expect((screen.getByRole("radio", { name: "Da conversa" }) as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByRole("radio", { name: "Somente de documento ou foto" })).toBeTruthy();
+      expect(
+        screen.getByRole("radio", { name: "Do que estiver disponível (conversa, documento ou foto)" }),
+      ).toBeTruthy();
+    });
+
+    it("não aparece no agente de atendimento", () => {
+      renderizar({ agent: { ...AGENTE, kind: "atendimento" } });
+      expect(screen.queryByText("Preencher produtos e serviços")).toBeNull();
+    });
+
+    it("avisa quando a fonte lê mídia e a leitura de foto e documento está desligada", async () => {
+      renderizar({ agent: { ...AGENTE, read_media: false } });
+      await ligar();
+      expect(screen.queryByText(/Ligue/)).toBeNull();
+      await userEvent.click(screen.getByRole("radio", { name: "Somente de documento ou foto" }));
+      expect(screen.getByText("Ler foto e documento").tagName).toBe("STRONG");
+    });
+
+    it("não avisa com a leitura ligada em algum tipo", async () => {
+      renderizar({
+        agent: {
+          ...AGENTE,
+          read_media: true,
+          media_settings: { foto: { ativo: true, origem: "ambos", instrucao: "x" } },
+        },
+      });
+      await ligar();
+      await userEvent.click(screen.getByRole("radio", { name: "Somente de documento ou foto" }));
+      expect(screen.queryByText("Ler foto e documento")).toBeNull();
+    });
+
+    it("salvar envia produtos e produtos_fonte", async () => {
+      renderizar();
+      await ligar();
+      await userEvent.click(
+        screen.getByRole("radio", { name: "Do que estiver disponível (conversa, documento ou foto)" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(patchMock).toHaveBeenCalled());
+      const [, body] = patchMock.mock.calls[0] as unknown as [string, { permissions: Record<string, unknown> }];
+      expect(body.permissions.produtos).toBe(true);
+      expect(body.permissions.produtos_fonte).toBe("ambos");
+    });
   });
 
   describe("A inteligência que ele usa", () => {

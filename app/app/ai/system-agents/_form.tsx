@@ -38,7 +38,11 @@ import {
 } from "@/lib/avaliacao-atendimento/config";
 import { ConfigDeAvaliacaoCampos, configDeAvaliacaoValida } from "./_components/ConfigDeAvaliacao";
 import { AvaliarAnteriores } from "./_components/AvaliarAnteriores";
-import { CHAVES_DE_PERMISSAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import {
+  CHAVES_DE_PERMISSAO,
+  type FonteDeProdutos,
+  type Permissoes,
+} from "@/lib/agente-do-sistema/config";
 import {
   INSTRUCAO_MAX,
   TIPOS_DE_MIDIA,
@@ -134,6 +138,19 @@ export interface OtherAgentLite {
 }
 
 type Chave = (typeof CHAVES_DE_PERMISSAO)[number];
+
+const FONTES: readonly FonteDeProdutos[] = ["conversa", "midia", "ambos"];
+
+function rotuloDaFonte(f: FonteDeProdutos, t: Traduzir): string {
+  switch (f) {
+    case "conversa":
+      return t("Da conversa");
+    case "midia":
+      return t("Somente de documento ou foto");
+    case "ambos":
+      return t("Do que estiver disponível (conversa, documento ou foto)");
+  }
+}
 type Traduzir = (s: string) => string;
 
 /** Rótulos literais — `t()` com literal, para o guarda de i18n enxergar cada um. */
@@ -234,6 +251,7 @@ export function SystemAgentForm({
   const [deleting, setDeleting] = React.useState(false);
 
   const atendimento = kind === "atendimento";
+  const leituraDeMidiaLigada = readMedia && TIPOS_DE_MIDIA.some((tp) => midia[tp].ativo);
   const avaliacaoValida = !atendimento || configDeAvaliacaoValida(avaliacao);
 
   function trocarTipo(novo: Tipo) {
@@ -584,15 +602,43 @@ export function SystemAgentForm({
             {CHAVES_DE_PERMISSAO.map((chave) => {
               const rotulo = rotuloDaPermissao(chave, t);
               return (
-                <div key={chave} className="flex items-center gap-2">
-                  <Switch
-                    id={`sa-perm-${chave}`}
-                    aria-label={`${t("Permissão:")} ${rotulo}`}
-                    checked={permissions[chave]}
-                    disabled={!canEdit}
-                    onCheckedChange={(v) => setPermissions((p) => ({ ...p, [chave]: v }))}
-                  />
-                  <Label htmlFor={`sa-perm-${chave}`}>{rotulo}</Label>
+                <div key={chave} className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id={`sa-perm-${chave}`}
+                      aria-label={`${t("Permissão:")} ${rotulo}`}
+                      checked={permissions[chave]}
+                      disabled={!canEdit}
+                      onCheckedChange={(v) => setPermissions((p) => ({ ...p, [chave]: v }))}
+                    />
+                    <Label htmlFor={`sa-perm-${chave}`}>{rotulo}</Label>
+                  </div>
+                  {chave === "produtos" && permissions.produtos ? (
+                    <fieldset className="ml-10 flex flex-col gap-2">
+                      <legend className="text-sm font-medium">
+                        {t("De onde tirar a informação")}
+                      </legend>
+                      {FONTES.map((f) => (
+                        <label key={f} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="radio"
+                            name="sa-produtos-fonte"
+                            value={f}
+                            checked={permissions.produtos_fonte === f}
+                            disabled={!canEdit}
+                            onChange={() => setPermissions((p) => ({ ...p, produtos_fonte: f }))}
+                          />
+                          {rotuloDaFonte(f, t)}
+                        </label>
+                      ))}
+                      {permissions.produtos_fonte !== "conversa" && !leituraDeMidiaLigada ? (
+                        <p className="text-sm text-muted-foreground">
+                          {t("Ligue")} <strong>{t("Ler foto e documento")}</strong>{" "}
+                          {t("para usar esta opção.")}
+                        </p>
+                      ) : null}
+                    </fieldset>
+                  ) : null}
                 </div>
               );
             })}
