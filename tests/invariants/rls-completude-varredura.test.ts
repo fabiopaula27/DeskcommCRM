@@ -382,6 +382,20 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "pela sessão e qualquer leitura por anon dão permission denied. Migration 0510.",
   },
   {
+    tabela: "cobranca_tokens_ciclos",
+    razao:
+      "tests/invariants/cobranca-tokens.test.ts — tabela só do servidor: anon e o " +
+      "admin da própria org (JWT real) recebem permission denied em SELECT; nenhuma " +
+      "policy, nenhum grant a anon/authenticated. Migration 9138.",
+  },
+  {
+    tabela: "cobranca_tokens_extras",
+    razao:
+      "tests/invariants/cobranca-tokens.test.ts — tabela só do servidor: anon e o " +
+      "admin da própria org (JWT real) recebem permission denied em SELECT e INSERT; " +
+      "nenhuma policy, nenhum grant a anon/authenticated. Migration 9138.",
+  },
+  {
     tabela: "conversation_participants",
     razao:
       "tests/invariants/atendimento-conjunto-participantes.test.ts — dois tenants " +

@@ -5523,6 +5523,7 @@ export type Database = {
           padrao_no_cadastro: boolean;
           preco_cents: number;
           teto_ia_usd_cents: number | null;
+          tokens_ia_mes: number | null;
           trial_dias: number;
           updated_at: string;
           updated_by: string | null;
@@ -5541,6 +5542,7 @@ export type Database = {
           padrao_no_cadastro?: boolean;
           preco_cents: number;
           teto_ia_usd_cents?: number | null;
+          tokens_ia_mes?: number | null;
           trial_dias?: number;
           updated_at?: string;
           updated_by?: string | null;
@@ -5558,11 +5560,90 @@ export type Database = {
           padrao_no_cadastro?: boolean;
           preco_cents?: number;
           teto_ia_usd_cents?: number | null;
+          tokens_ia_mes?: number | null;
           trial_dias?: number;
           updated_at?: string;
           updated_by?: string | null;
         };
         Relationships: [];
+      };
+      cobranca_tokens_ciclos: {
+        Row: {
+          cota: number | null;
+          debito_extras: number | null;
+          fechado_em: string | null;
+          fim_do_ciclo: string;
+          inicio_do_ciclo: string;
+          organization_id: string;
+          usado: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          cota?: number | null;
+          debito_extras?: number | null;
+          fechado_em?: string | null;
+          fim_do_ciclo: string;
+          inicio_do_ciclo: string;
+          organization_id: string;
+          usado?: number | null;
+        };
+        Update: {
+          cota?: number | null;
+          debito_extras?: number | null;
+          fechado_em?: string | null;
+          fim_do_ciclo?: string;
+          inicio_do_ciclo?: string;
+          organization_id?: string;
+          usado?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cobranca_tokens_ciclos_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cobranca_tokens_extras: {
+        Row: {
+          created_at: string;
+          criado_por: string | null;
+          id: string;
+          motivo: string | null;
+          organization_id: string;
+          origem: string;
+          quantidade: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          criado_por?: string | null;
+          id?: string;
+          motivo?: string | null;
+          organization_id: string;
+          origem: string;
+          quantidade: number;
+        };
+        Update: {
+          created_at?: string;
+          criado_por?: string | null;
+          id?: string;
+          motivo?: string | null;
+          organization_id?: string;
+          origem?: string;
+          quantidade?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cobranca_tokens_extras_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       companies: {
         Row: {
@@ -10516,6 +10597,7 @@ export type Database = {
           agent_id: string | null;
           cache_read_tokens: number;
           cache_write_tokens: number;
+          chave_da_instalacao: boolean;
           contact_id: string | null;
           cost_cents: number | null;
           created_at: string;
@@ -10541,6 +10623,7 @@ export type Database = {
           agent_id?: string | null;
           cache_read_tokens?: number;
           cache_write_tokens?: number;
+          chave_da_instalacao?: boolean;
           contact_id?: string | null;
           cost_cents?: number | null;
           created_at?: string;
@@ -10565,6 +10648,7 @@ export type Database = {
           agent_id?: string | null;
           cache_read_tokens?: number;
           cache_write_tokens?: number;
+          chave_da_instalacao?: boolean;
           contact_id?: string | null;
           cost_cents?: number | null;
           created_at?: string;
@@ -16477,6 +16561,7 @@ export type Database = {
         Returns: undefined;
       };
       fn_saldo_de_fidelidade: { Args: { p_contact: string; p_org: string }; Returns: number };
+      fn_saldo_de_tokens: { Args: { p_org: string }; Returns: Json };
       fn_semear_tipos_de_agendamento: { Args: { p_organization_id: string }; Returns: number };
       fn_service_begin: {
         Args: { p_contact: string; p_observed?: Json; p_org: string; p_session?: string };
