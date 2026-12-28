@@ -71,3 +71,33 @@ adicional (parte 3), conversão de planos antigos de US$ para tokens.
 ## Restrições
 Migration 9138 + apêndice idempotente no baseline + `-- manifest:`; tudo multi-tenant; Zod nos
 inputs; audit em mutação; i18n pt-BR (+ en/es como o repo exige); fragmento em `.changes/`.
+
+## Decisões do construtor (calls do Claude, revisáveis pelo usuário)
+1. **"Chave da instalação"** = toda chamada cuja credencial resolvida NÃO é uma linha de
+   `ai_provider_credentials` da organização (o `.env`/padrão da instalação, inclusive o fallback que
+   cai nela). Credencial da organização (BYOK) nunca conta nem bloqueia.
+2. **O que conta**: chamadas de chat/turno que passam por `runModelCall` (agente, roteador,
+   follow-up, resumo, avaliação, agente do sistema, visão de imagem/PDF quando vai pelo modelo de
+   chat). **Não contam**: embeddings da base de conhecimento e transcrição de áudio (outra unidade de
+   cobrança, custo baixo). Se algum desses não passar por runModelCall, fica de fora e é documentado.
+   Tokens = input + output + cache_write + cache_read.
+3. **Histórico**: sem backfill. A contagem começa no deploy; o ciclo em andamento conta só o uso
+   daí em diante.
+4. **Ciclo**: período corrente da assinatura. Em teste grátis vale a cota cheia do plano. Troca de
+   plano no meio do ciclo: vale a cota do plano NOVO na hora (sem pró-rata). Assinatura cancelada ou
+   suspensa: a suspensão de conta que já existe barra o uso. Empresa sem plano ou plano com
+   `tokens_ia_mes` nulo = ilimitado.
+5. **Livro e débito**: `usado_no_ciclo` é calculado de `llm_calls` (agregado, não lançamento por
+   chamada). Extras: `cobranca_tokens_extras` só com créditos (positivos e, para correção do admin,
+   negativos). Extras disponíveis = soma dos créditos − consumo que excedeu a cota do plano em todos
+   os ciclos já fechados e no atual (excedente acima da cota consome extras). Saldo de extras nunca
+   fica negativo na tela (mostra 0); se o consumo do ciclo passar da cota sem extras, bloqueia.
+6. **Bloqueio**: erro tipado `tokens_esgotados` tratado como falha de IA nos chamadores existentes:
+   turno do agente → hand-off existente para humano (sem mensagem nova ao cliente final);
+   roteador/classificador → cai no roteamento padrão sem IA (fallback já existente); follow-up,
+   resumo, avaliação, agente do sistema → pulam a rodada e registram o motivo.
+7. **Avisos**: aos 80% e 100%, um por (org, ciclo, limiar): item na Central e faixa no topo para
+   admin e manager da organização, no idioma da organização.
+8. **Crédito manual do admin** (aba Clientes): quantidade em tokens (aceita negativa para estorno),
+   motivo obrigatório, auditado. Sem teto.
+9. Migration 9138, sujeita à checagem de colisão (`pnpm checar:colisao-de-migration`).
