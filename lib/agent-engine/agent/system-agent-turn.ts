@@ -124,6 +124,11 @@ export interface LeadDoTurno {
   custom_fields: Record<string, unknown>;
 }
 
+export interface ProdutosDoNegocioNoTurno {
+  valor_cents: number | null;
+  itens: { nome: string; quantidade: number; preco_unit_cents: number | null }[];
+}
+
 export interface EscolhaDoModelo {
   provider: string;
   model: string;
@@ -180,6 +185,8 @@ export interface PortasDoTurno {
    * porta, a ferramenta de produtos não é montada.
    */
   catalogo?(orgId: string): Promise<ProdutoDoCatalogo[]>;
+  /** Produtos já no negócio + valor atual — o agente precisa ver o que existe para não repetir nem gravar em campo. */
+  produtosDoNegocio?(orgId: string, leadId: string): Promise<ProdutosDoNegocioNoTurno>;
   locais(ctx: { orgId: string; agente: AgenteDoTurno; lead: LeadDoTurno; contactId: string; conversationId: string; jobId: string }): PortasLocais;
   modelo(entrada: {
     orgId: string;
@@ -206,9 +213,32 @@ export const MOLDURA_DO_AGENTE_DO_SISTEMA =
   "Use apenas as etapas e o negócio informados no contexto; nunca invente identificadores.\n" +
   "Ao terminar, explique o motivo do que fez (ou de não ter feito nada) em UMA frase.";
 
-function montarSystem(agente: AgenteDoTurno): string {
+export const REGRA_DE_PRODUTOS =
+  "## Produtos e serviços do negócio\n" +
+  "Quando a conversa, um orçamento ou uma proposta indicar produtos ou serviços, vincule-os ao negócio com a ação " +
+  "preencher_produtos — nunca em campo personalizado. Ligue cada item ao produto do catálogo de nome equivalente " +
+  "(ignore maiúsculas, acentos e variações pequenas); item sem equivalente no catálogo fica de fora. " +
+  "Se o documento trouxer o preço de um item, informe-o em centavos. O valor do negócio é atualizado pelo sistema " +
+  "a partir dos produtos: não grave valor nem nomes de produtos em campos.";
+
+function montarSystem(agente: AgenteDoTurno, opts: { produtos?: boolean } = {}): string {
   const instr = agente.instructions.trim();
-  return instr === "" ? MOLDURA_DO_AGENTE_DO_SISTEMA : `${MOLDURA_DO_AGENTE_DO_SISTEMA}\n\n## Instruções do dono\n${instr}`;
+  const base = opts.produtos ? `${MOLDURA_DO_AGENTE_DO_SISTEMA}\n\n${REGRA_DE_PRODUTOS}` : MOLDURA_DO_AGENTE_DO_SISTEMA;
+  return instr === "" ? base : `${base}\n\n## Instruções do dono\n${instr}`;
+}
+
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
+
+function blocoDeProdutos(p: ProdutosDoNegocioNoTurno): string[] {
+  const itens = p.itens.map(
+    (i) => `- ${i.nome} · ${i.quantidade} × ${i.preco_unit_cents === null ? "a definir" : reais(i.preco_unit_cents)}`,
+  );
+  return [
+    "## Produtos e valor do negócio",
+    ...(itens.length > 0 ? itens : ["(nenhum produto vinculado ainda)"]),
+    `Valor do negócio: ${p.valor_cents === null || p.valor_cents === 0 ? "(vazio)" : reais(p.valor_cents)}`,
+    "",
+  ];
 }
 
 function montarBriefing(input: {
@@ -218,6 +248,7 @@ function montarBriefing(input: {
   mensagens: LeadContextMessage[];
   contactId: string;
   conversationId: string;
+  produtos?: ProdutosDoNegocioNoTurno | null;
 }): string {
   const etapaAtual = input.etapas.find((e) => e.id === input.lead.stage_id);
   const linhas: string[] = [];
@@ -233,6 +264,7 @@ function montarBriefing(input: {
     "## Etapas disponíveis (use o id em crm_move_lead_stage)",
     ...input.etapas.map((e) => `- ${e.id} · ${e.name}${e.kind === "open" ? "" : ` (${e.kind === "won" ? "ganho" : "perda"})`}`),
     "",
+    ...(input.produtos ? blocoDeProdutos(input.produtos) : []),
     "## Conversa (mais antiga primeiro)",
     ...input.mensagens.map((m) => `[${m.direction === "inbound" ? "cliente" : "empresa"} ${m.sent_at}] ${m.body}`),
   );
@@ -393,6 +425,17 @@ export async function executarTurnoDoAgenteDoSistema(
       const escolha = await portas.resolverModelo(orgId, agente);
       midias = escolha ? await portas.midia(orgId, agente, vistas, escolha) : [];
     }
+    // Produtos: o catálogo decide se a ação existe; os itens atuais entram no briefing.
+    const catalogo = agente.permissions.produtos && portas.catalogo ? await portas.catalogo(orgId) : null;
+    const comProdutos = catalogo !== null && catalogo.length > 0;
+    let produtosAtuais: ProdutosDoNegocioNoTurno | null = null;
+    if (comProdutos && portas.produtosDoNegocio) {
+      try {
+        produtosAtuais = await portas.produtosDoNegocio(orgId, lead.id);
+      } catch {
+        produtosAtuais = null;
+      }
+    }
     const briefing = montarBriefing({
       agoraBlock: renderAgora(agora, fuso ?? "America/Sao_Paulo"),
       lead,
@@ -400,6 +443,7 @@ export async function executarTurnoDoAgenteDoSistema(
       mensagens: vistas,
       contactId,
       conversationId: payload.conversation_id,
+      produtos: produtosAtuais,
     });
     const messages: ModelMessage[] =
       midias.length === 0
@@ -419,11 +463,10 @@ export async function executarTurnoDoAgenteDoSistema(
       idsDoCatalogo(agente.permissions),
     );
     cleanup = mcp?.cleanup ?? null;
-    const catalogo = agente.permissions.produtos && portas.catalogo ? await portas.catalogo(orgId) : null;
     const leuMidia = midias.length > 0;
     const locais = ferramentasLocais(
       portas.locais({ orgId, agente, lead, contactId, conversationId: payload.conversation_id, jobId: job.id }),
-      catalogo ? { catalogo, fonte: agente.permissions.produtos_fonte, leuMidia } : undefined,
+      comProdutos && catalogo ? { catalogo, fonte: agente.permissions.produtos_fonte, leuMidia } : undefined,
     );
     const tools = montarConjunto(mcp?.tools ?? {}, locais, {
       agente: { pipeline_ids: agente.pipeline_ids, permissions: agente.permissions },
@@ -443,7 +486,7 @@ export async function executarTurnoDoAgenteDoSistema(
       agente,
       jobId: job.id,
       contactId,
-      system: montarSystem(agente),
+      system: montarSystem(agente, { produtos: comProdutos }),
       messages,
       tools,
     });
@@ -766,6 +809,28 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         { readOnly: false, semAgenteDeIa: true },
       );
       return r ? { tools: r.tools, cleanup: r.cleanup } : null;
+    },
+    async produtosDoNegocio(orgId, leadId) {
+      const [{ rows: itens }, { rows: leads }] = await Promise.all([
+        pool.query<{ nome: string; quantidade: string | number; preco_unit_cents: string | number | null }>(
+          `select nome, quantidade, preco_unit_cents from crm_lead_products
+            where organization_id = $1 and lead_id = $2 order by created_at limit 50`,
+          [orgId, leadId],
+        ),
+        pool.query<{ value_cents: string | number | null }>(
+          "select value_cents from crm_leads where organization_id = $1 and id = $2",
+          [orgId, leadId],
+        ),
+      ]);
+      const v = leads[0]?.value_cents;
+      return {
+        valor_cents: v === null || v === undefined ? null : Number(v),
+        itens: itens.map((i) => ({
+          nome: i.nome,
+          quantidade: Number(i.quantidade),
+          preco_unit_cents: i.preco_unit_cents === null ? null : Number(i.preco_unit_cents),
+        })),
+      };
     },
     async catalogo(orgId) {
       try {

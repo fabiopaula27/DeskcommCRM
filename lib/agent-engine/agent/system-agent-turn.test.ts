@@ -751,6 +751,38 @@ describe("turno do agente do sistema — preencher produtos", () => {
     return m;
   }
 
+  it("com produtos ligado, o agente é orientado a usar preencher_produtos e vê produtos/valor do negócio", async () => {
+    const m = comProdutos("ambos", [], []);
+    m.portas.produtosDoNegocio = async () => ({ valor_cents: 90000, itens: [{ nome: "Armário", quantidade: 2, preco_unit_cents: 45000 }] });
+    const sistemas: string[] = [];
+    const briefings: string[] = [];
+    const original = m.portas.modelo;
+    m.portas.modelo = async (e) => {
+      sistemas.push(e.system);
+      const c = e.messages[0]!.content;
+      briefings.push(typeof c === "string" ? c : JSON.stringify(c));
+      return original(e);
+    };
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(sistemas[0]).toMatch(/preencher_produtos/);
+    expect(sistemas[0]).toMatch(/nunca em campo personalizado/i);
+    expect(briefings[0]).toMatch(/## Produtos e valor do negócio/);
+    expect(briefings[0]).toMatch(/Armário · 2 × R\$ 450,00/);
+    expect(briefings[0]).toMatch(/Valor do negócio: R\$ 900,00/);
+  });
+
+  it("com produtos desligado, nada sobre produtos no prompt", async () => {
+    const m = montar({});
+    const sistemas: string[] = [];
+    const original = m.portas.modelo;
+    m.portas.modelo = async (e) => {
+      sistemas.push(e.system + JSON.stringify(e.messages));
+      return original(e);
+    };
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(sistemas[0]).not.toMatch(/preencher_produtos|Produtos e valor do negócio/);
+  });
+
   it("fonte midia numa rodada sem mídia lida → recusa, sem escrita", async () => {
     const chamadas: unknown[] = [];
     const recebido: unknown[] = [];

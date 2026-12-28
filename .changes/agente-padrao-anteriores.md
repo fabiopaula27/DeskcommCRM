@@ -20,3 +20,7 @@ dá permissão nova a ninguém: o servidor confere de novo as permissões salvas
 Nessa rodada o agente lê o texto das conversas e o conteúdo já extraído dos
 documentos; a mensagem nova de um cliente continua sendo tratada pela rodada
 normal, com todas as permissões do agente.
+
+O agente com «Preencher produtos e serviços» ligado agora vê os produtos e o valor
+que já estão no negócio e é orientado a vincular os produtos de orçamentos e
+propostas pelo catálogo, em vez de anotá-los num campo personalizado.
