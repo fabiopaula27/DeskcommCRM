@@ -729,12 +729,18 @@ describe("revisão final v2 — derivado vetado e mídia velha", () => {
 
 describe("turno do agente do sistema — preencher produtos", () => {
   const PROD = "00000000-0000-4000-8000-0000000000e1";
-  function comProdutos(fonte: "conversa" | "midia" | "ambos", chamadas: unknown[], recebido: unknown[]) {
-    const permissions: Permissoes = { ...PERMISSOES_PADRAO, produtos: true, produtos_fonte: fonte };
+  function comProdutos(
+    fonte: "conversa" | "midia" | "ambos",
+    chamadas: unknown[],
+    recebido: unknown[],
+    padraoId: string | null = null,
+    entrada: Record<string, unknown> = { itens: [{ product_id: PROD }] },
+  ) {
+    const permissions: Permissoes = { ...PERMISSOES_PADRAO, produtos: true, produtos_fonte: fonte, produtos_padrao_id: padraoId };
     const m = montar({
       agente: agente({ permissions }),
       modelo: async (tools) => {
-        recebido.push(await chamar(tools, "preencher_produtos", { itens: [{ product_id: PROD }] }));
+        recebido.push(await chamar(tools, "preencher_produtos", entrada));
         return { texto: "Produtos.", inputTokens: 1, outputTokens: 1, costCents: 0 };
       },
     });
@@ -743,13 +749,46 @@ describe("turno do agente do sistema — preencher produtos", () => {
       nota: async () => {},
       tarefa: async () => ({ ok: true }),
       aviso: async () => {},
-      produtos: async (itens) => {
-        chamadas.push(itens);
+      produtos: async (itens, semCatalogo) => {
+        chamadas.push(semCatalogo ? { itens, semCatalogo } : itens);
         return { ok: true, adicionados: 1, ja_no_negocio: 0, ignorados: [], valor_atualizado: true };
       },
     });
     return m;
   }
+
+  const SEM_CATALOGO = { itens: [], itens_sem_catalogo: [{ nome: "espelho", preco_unit_cents: 15000 }] };
+  async function sistemaDoTurno(m: ReturnType<typeof comProdutos>) {
+    const sistemas: string[] = [];
+    const original = m.portas.modelo;
+    m.portas.modelo = async (e) => {
+      sistemas.push(e.system);
+      return original(e);
+    };
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    return sistemas[0]!;
+  }
+
+  it("produto padrão ativo no catálogo: o prompt manda lançar item sem equivalente e a ferramenta o repassa à porta", async () => {
+    const chamadas: unknown[] = [];
+    const recebido: unknown[] = [];
+    const m = comProdutos("conversa", chamadas, recebido, PROD, SEM_CATALOGO);
+    const sistema = await sistemaDoTurno(m);
+    expect(sistema).toMatch(/itens_sem_catalogo/);
+    expect(sistema).toMatch(/produto "Armário"/);
+    expect(sistema).not.toMatch(/item sem equivalente no catálogo fica de fora/);
+    expect(chamadas).toEqual([{ itens: [], semCatalogo: [{ nome: "espelho", preco_unit_cents: 15000 }] }]);
+  });
+
+  it("produto padrão que saiu do catálogo ativo: prompt e ferramenta voltam ao de hoje, sem erro", async () => {
+    const chamadas: unknown[] = [];
+    const recebido: unknown[] = [];
+    const m = comProdutos("conversa", chamadas, recebido, "00000000-0000-4000-8000-0000000000ff");
+    const sistema = await sistemaDoTurno(m);
+    expect(sistema).not.toMatch(/itens_sem_catalogo/);
+    expect(sistema).toMatch(/item sem equivalente no catálogo fica de fora/);
+    expect(chamadas).toHaveLength(1);
+  });
 
   it("com produtos ligado, o agente é orientado a usar preencher_produtos e vê produtos/valor do negócio", async () => {
     const m = comProdutos("ambos", [], []);

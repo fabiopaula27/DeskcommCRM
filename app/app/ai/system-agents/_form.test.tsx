@@ -127,6 +127,51 @@ describe("SystemAgentForm", () => {
       ).toBeTruthy();
     });
 
+    describe("produto padrão", () => {
+      const ROTULO = "Quando não identificar o produto, lançar em:";
+      const PRODUTOS = [
+        { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nome: "Armário" },
+        { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", nome: "Projeto" },
+      ];
+
+      it("só aparece com a permissão ligada; abre em «Nenhum (ignorar o item)» e lista os produtos ativos", async () => {
+        renderizar({ produtosAtivos: PRODUTOS });
+        expect(screen.queryByLabelText(ROTULO)).toBeNull();
+        await ligar();
+        const sel = screen.getByLabelText(ROTULO) as HTMLSelectElement;
+        expect(sel.value).toBe("");
+        expect([...sel.options].map((o) => o.text)).toEqual(["Nenhum (ignorar o item)", "Armário", "Projeto"]);
+      });
+
+      it("não aparece no agente de atendimento", () => {
+        renderizar({ agent: { ...AGENTE, kind: "atendimento" }, produtosAtivos: PRODUTOS });
+        expect(screen.queryByLabelText(ROTULO)).toBeNull();
+      });
+
+      it("salvar envia produtos_padrao_id escolhido, e null ao voltar para «Nenhum»", async () => {
+        renderizar({ produtosAtivos: PRODUTOS });
+        await ligar();
+        await userEvent.selectOptions(screen.getByLabelText(ROTULO), PRODUTOS[1]!.id);
+        fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+        await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+        const [, b1] = patchMock.mock.calls[0] as unknown as [string, { permissions: Record<string, unknown> }];
+        expect(b1.permissions.produtos_padrao_id).toBe(PRODUTOS[1]!.id);
+        await userEvent.selectOptions(screen.getByLabelText(ROTULO), "");
+        fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+        await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(2));
+        const [, b2] = patchMock.mock.calls[1] as unknown as [string, { permissions: Record<string, unknown> }];
+        expect(b2.permissions.produtos_padrao_id).toBeNull();
+      });
+
+      it("agente com padrão gravado abre com ele selecionado", async () => {
+        renderizar({
+          produtosAtivos: PRODUTOS,
+          agent: { ...AGENTE, permissions: { ...PERMISSOES_PADRAO, produtos: true, produtos_padrao_id: PRODUTOS[0]!.id } },
+        });
+        expect((screen.getByLabelText(ROTULO) as HTMLSelectElement).value).toBe(PRODUTOS[0]!.id);
+      });
+    });
+
     it("agente antigo sem as chaves no jsonb: abre desligado e, ao ligar, em «Da conversa», sem aviso", async () => {
       renderizar({ agent: { ...AGENTE, read_media: false, permissions: { nota: true } as never } });
       const sw = screen.getByRole("switch", { name: "Permissão: Preencher produtos e serviços" });

@@ -10,16 +10,23 @@ function portas(chamadas: unknown[]): PortasLocais {
     nota: async () => {},
     tarefa: async () => ({ ok: true }),
     aviso: async () => {},
-    produtos: async (itens) => {
-      chamadas.push(itens);
+    produtos: async (itens, semCatalogo) => {
+      chamadas.push(semCatalogo ? { itens, semCatalogo } : itens);
       return { ok: true, adicionados: 1, ja_no_negocio: 0, ignorados: [], valor_atualizado: true };
     },
   };
 }
 
-function conjunto(fonte: "conversa" | "midia" | "ambos", leuMidia: boolean, produtos: boolean, chamadas: unknown[], acoes: AcaoDoTurno[]) {
+function conjunto(
+  fonte: "conversa" | "midia" | "ambos",
+  leuMidia: boolean,
+  produtos: boolean,
+  chamadas: unknown[],
+  acoes: AcaoDoTurno[],
+  padrao?: { id: string; nome: string },
+) {
   const permissions = { ...PERMISSOES_PADRAO, produtos, produtos_fonte: fonte };
-  return montarConjunto({}, ferramentasLocais(portas(chamadas), { catalogo: [{ id: P1, nome: "Armário", tipo_de_preco: "fixo" }], fonte, leuMidia }), {
+  return montarConjunto({}, ferramentasLocais(portas(chamadas), { catalogo: [{ id: P1, nome: "Armário", tipo_de_preco: "fixo" }], fonte, leuMidia, padrao }), {
     agente: { pipeline_ids: [], permissions },
     leadId: "l",
     contactId: "c",
@@ -56,5 +63,31 @@ describe("preencher_produtos", () => {
     await t.execute!({ itens: [{ product_id: P1 }] }, {} as never);
     expect(chamadas).toHaveLength(1);
     expect(acoes[0]?.status).toBe("feita");
+  });
+});
+
+describe("preencher_produtos com produto padrão", () => {
+  const padrao = { id: P1, nome: "Armário" };
+  const schemaDe = (t: { inputSchema?: unknown }) => t.inputSchema as { safeParse(v: unknown): { success: boolean } };
+
+  it("sem padrão: itens_sem_catalogo não existe no schema nem na descrição (como hoje)", () => {
+    const t = conjunto("conversa", false, true, [], [])["preencher_produtos"]!;
+    expect(String(t.description)).not.toContain("itens_sem_catalogo");
+    const r = schemaDe(t as never).safeParse({ itens: [{ product_id: P1 }], itens_sem_catalogo: [{ nome: "x", preco_unit_cents: 1 }] });
+    expect(r.success).toBe(true); // chave extra é descartada, nunca chega à porta
+  });
+
+  it("com padrão: a descrição ensina e o schema aceita; itens pode faltar se há sem-catálogo", async () => {
+    const chamadas: unknown[] = [];
+    const t = conjunto("conversa", false, true, chamadas, [], padrao)["preencher_produtos"]!;
+    expect(String(t.description)).toContain("itens_sem_catalogo");
+    expect(String(t.description)).toContain("Armário");
+    const s = schemaDe(t as never);
+    expect(s.safeParse({ itens_sem_catalogo: [{ nome: "espelho", preco_unit_cents: 15000 }] }).success).toBe(true);
+    expect(s.safeParse({}).success).toBe(false);
+    expect(s.safeParse({ itens_sem_catalogo: [{ nome: "", preco_unit_cents: 1 }] }).success).toBe(false);
+    expect(s.safeParse({ itens_sem_catalogo: [{ nome: "a", preco_unit_cents: -1 }] }).success).toBe(false);
+    await t.execute!({ itens: [], itens_sem_catalogo: [{ nome: "espelho", preco_unit_cents: 15000 }] }, {} as never);
+    expect(chamadas).toEqual([{ itens: [], semCatalogo: [{ nome: "espelho", preco_unit_cents: 15000 }] }]);
   });
 });

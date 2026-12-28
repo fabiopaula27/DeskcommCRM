@@ -24,6 +24,35 @@ export interface PedidoDeProduto {
   preco_unit_cents?: number;
 }
 
+/** Item que o cliente pediu e que não tem equivalente no catálogo. */
+export interface ItemSemCatalogo {
+  nome: string;
+  preco_unit_cents: number;
+  quantidade?: number;
+}
+
+/**
+ * Junta os itens sem equivalente numa ÚNICA linha do produto padrão: quantidade 1,
+ * preço = soma de quantidade × preço. Os nomes originais voltam para a nota do negócio.
+ */
+export function colapsarSemCatalogo(
+  produtoPadraoId: string,
+  itens: ItemSemCatalogo[],
+): { pedido: PedidoDeProduto; nomes: string[] } | null {
+  if (itens.length === 0) return null;
+  const soma = itens.reduce((acc, i) => acc + Math.round((i.quantidade ?? 1) * i.preco_unit_cents), 0);
+  const nomes: string[] = [];
+  for (const i of itens) {
+    const nome = i.nome.trim();
+    if (nome !== "" && !nomes.includes(nome)) nomes.push(nome);
+  }
+  return { pedido: { product_id: produtoPadraoId, quantidade: 1, preco_unit_cents: soma }, nomes };
+}
+
+export function notaDeSemCatalogo(nomeDoProdutoPadrao: string, nomes: string[]): string {
+  return `Itens lançados em ${nomeDoProdutoPadrao}: ${nomes.join(", ")}`;
+}
+
 export type ItemExistente = Pick<ItemDoNegocio, "product_id" | "quantidade" | "preco_unit_cents" | "desconto_cents" | "vendido">;
 
 export interface ItemNovo {

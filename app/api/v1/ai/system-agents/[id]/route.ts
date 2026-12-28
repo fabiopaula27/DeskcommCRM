@@ -48,6 +48,7 @@ const patchSchema = z
           z.ZodOptional<z.ZodBoolean>
         >),
         produtos_fonte: z.enum(FONTES_DE_PRODUTOS).optional(),
+        produtos_padrao_id: z.string().uuid().nullable().optional(),
       })
       .strict()
       .optional(),
@@ -181,7 +182,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     if (loadErr) return fail("internal_error", "Erro ao buscar agente do sistema.", 500, { requestId });
     if (!atual) return fail("not_found", "Agente do sistema não encontrado.", 404, { requestId });
     const gravadas = (atual as { permissions?: Record<string, unknown> }).permissions ?? {};
-    // Parte do gravado normalizado: preserva produtos_fonte quando o PATCH não o traz.
+    // Parte do gravado normalizado: preserva produtos_fonte e produtos_padrao_id quando o PATCH não o traz.
     const base = normalizarPermissoes(gravadas);
     const recebidas = Object.fromEntries(Object.entries(input.permissions).filter(([, v]) => v !== undefined));
     update.permissions = { ...base, ...recebidas };

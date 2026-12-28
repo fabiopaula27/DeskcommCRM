@@ -46,6 +46,8 @@ import {
 } from "@/lib/agente-do-sistema/media-settings";
 import {
   LIMITE_DO_CATALOGO_NO_PROMPT,
+  colapsarSemCatalogo,
+  notaDeSemCatalogo,
   planejarProdutos,
   type ItemExistente,
   type ProdutoDoCatalogo,
@@ -221,9 +223,19 @@ export const REGRA_DE_PRODUTOS =
   "Se o documento trouxer o preço de um item, informe-o em centavos. O valor do negócio é atualizado pelo sistema " +
   "a partir dos produtos: não grave valor nem nomes de produtos em campos.";
 
-function montarSystem(agente: AgenteDoTurno, opts: { produtos?: boolean } = {}): string {
+/** Com produto padrão ativo, o item sem equivalente não fica de fora: vai em itens_sem_catalogo, com o preço. */
+export function regraDeProdutosComPadrao(nomeDoPadrao: string): string {
+  return REGRA_DE_PRODUTOS.replace(
+    "item sem equivalente no catálogo fica de fora. ",
+    `item sem equivalente no catálogo NÃO fica de fora: informe-o em itens_sem_catalogo, com o nome e o preço em centavos ` +
+      `(o sistema lança tudo numa linha do produto "${nomeDoPadrao}"). `,
+  );
+}
+
+function montarSystem(agente: AgenteDoTurno, opts: { produtos?: boolean; padraoNome?: string } = {}): string {
   const instr = agente.instructions.trim();
-  const base = opts.produtos ? `${MOLDURA_DO_AGENTE_DO_SISTEMA}\n\n${REGRA_DE_PRODUTOS}` : MOLDURA_DO_AGENTE_DO_SISTEMA;
+  const regra = opts.padraoNome !== undefined ? regraDeProdutosComPadrao(opts.padraoNome) : REGRA_DE_PRODUTOS;
+  const base = opts.produtos ? `${MOLDURA_DO_AGENTE_DO_SISTEMA}\n\n${regra}` : MOLDURA_DO_AGENTE_DO_SISTEMA;
   return instr === "" ? base : `${base}\n\n## Instruções do dono\n${instr}`;
 }
 
@@ -428,6 +440,9 @@ export async function executarTurnoDoAgenteDoSistema(
     // Produtos: o catálogo decide se a ação existe; os itens atuais entram no briefing.
     const catalogo = agente.permissions.produtos && portas.catalogo ? await portas.catalogo(orgId) : null;
     const comProdutos = catalogo !== null && catalogo.length > 0;
+    // Produto padrão só vale se ainda está no catálogo ativo agora; senão, o item sem equivalente é ignorado como antes.
+    const padraoId = agente.permissions.produtos_padrao_id;
+    const padrao = comProdutos && padraoId ? catalogo.find((p) => p.id === padraoId) : undefined;
     let produtosAtuais: ProdutosDoNegocioNoTurno | null = null;
     if (comProdutos && portas.produtosDoNegocio) {
       try {
@@ -466,7 +481,14 @@ export async function executarTurnoDoAgenteDoSistema(
     const leuMidia = midias.length > 0;
     const locais = ferramentasLocais(
       portas.locais({ orgId, agente, lead, contactId, conversationId: payload.conversation_id, jobId: job.id }),
-      comProdutos && catalogo ? { catalogo, fonte: agente.permissions.produtos_fonte, leuMidia } : undefined,
+      comProdutos && catalogo
+        ? {
+            catalogo,
+            fonte: agente.permissions.produtos_fonte,
+            leuMidia,
+            ...(padrao ? { padrao: { id: padrao.id, nome: padrao.nome } } : {}),
+          }
+        : undefined,
     );
     const tools = montarConjunto(mcp?.tools ?? {}, locais, {
       agente: { pipeline_ids: agente.pipeline_ids, permissions: agente.permissions },
@@ -486,7 +508,7 @@ export async function executarTurnoDoAgenteDoSistema(
       agente,
       jobId: job.id,
       contactId,
-      system: montarSystem(agente, { produtos: comProdutos }),
+      system: montarSystem(agente, { produtos: comProdutos, ...(padrao ? { padraoNome: padrao.nome } : {}) }),
       messages,
       tools,
     });
@@ -853,8 +875,46 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
       }
     },
     locais({ orgId, agente, lead, contactId, conversationId }) {
+      async function registrarNota(texto: string): Promise<void> {
+        const row = buildLeadActivityRow({
+          organizationId: orgId,
+          leadId: lead.id,
+          contactId,
+          type: "note",
+          sourceModule: "agente-do-sistema",
+          sourceId: agente.id,
+          actor: { type: "ai_agent", id: agente.id, role: "ai_operator" },
+          reason: texto,
+          payload: { system_agent_id: agente.id },
+        });
+        await pool.query(
+          `insert into crm_lead_activities
+             (organization_id, lead_id, contact_id, type, source_module, source_id, actor_kind,
+              actor_agent_id, performed_by_user_id, reason, evidence, payload)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)`,
+          [
+            row.organization_id,
+            row.lead_id,
+            row.contact_id,
+            row.type,
+            row.source_module,
+            row.source_id,
+            row.actor_kind,
+            row.actor_agent_id,
+            row.performed_by_user_id,
+            row.reason,
+            row.evidence === null ? null : JSON.stringify(row.evidence),
+            JSON.stringify(row.payload),
+          ],
+        );
+      }
       return {
-        async produtos(pedidos) {
+        nota: registrarNota,
+        async produtos(pedidosDoCatalogo, semCatalogo) {
+          // Item sem equivalente: UMA linha no produto padrão (só se ainda ativo — a consulta abaixo filtra `ativo`).
+          const padraoId = agente.permissions.produtos_padrao_id;
+          const colapsado = padraoId && semCatalogo && semCatalogo.length > 0 ? colapsarSemCatalogo(padraoId, semCatalogo) : null;
+          const pedidos = colapsado ? [...pedidosDoCatalogo, colapsado.pedido] : pedidosDoCatalogo;
           const client = await pool.connect();
           try {
             await client.query("begin");
@@ -920,6 +980,13 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
               ]);
             }
             await client.query("commit");
+            const lancado = colapsado ? plano.novos.find((n) => n.product_id === colapsado.pedido.product_id) : undefined;
+            if (colapsado && lancado) {
+              // Depois do commit: a nota é rastro, e falhar nela não desfaz o que já foi gravado.
+              await registrarNota(notaDeSemCatalogo(lancado.nome, colapsado.nomes)).catch((err) =>
+                log.warn("system_agent.nota_sem_catalogo_falhou", { err: String(err) }),
+              );
+            }
             return {
               ok: true,
               adicionados: plano.novos.length,
@@ -934,39 +1001,6 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
           } finally {
             client.release();
           }
-        },
-        async nota(texto) {
-          const row = buildLeadActivityRow({
-            organizationId: orgId,
-            leadId: lead.id,
-            contactId,
-            type: "note",
-            sourceModule: "agente-do-sistema",
-            sourceId: agente.id,
-            actor: { type: "ai_agent", id: agente.id, role: "ai_operator" },
-            reason: texto,
-            payload: { system_agent_id: agente.id },
-          });
-          await pool.query(
-            `insert into crm_lead_activities
-               (organization_id, lead_id, contact_id, type, source_module, source_id, actor_kind,
-                actor_agent_id, performed_by_user_id, reason, evidence, payload)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)`,
-            [
-              row.organization_id,
-              row.lead_id,
-              row.contact_id,
-              row.type,
-              row.source_module,
-              row.source_id,
-              row.actor_kind,
-              row.actor_agent_id,
-              row.performed_by_user_id,
-              row.reason,
-              row.evidence === null ? null : JSON.stringify(row.evidence),
-              JSON.stringify(row.payload),
-            ],
-          );
         },
         async tarefa(p) {
           const [{ criarTarefaInterna }, { portaDaAplicacao }] = await Promise.all([

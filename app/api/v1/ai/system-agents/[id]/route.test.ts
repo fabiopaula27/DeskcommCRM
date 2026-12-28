@@ -64,6 +64,27 @@ describe("/api/v1/ai/system-agents/:id", () => {
     expect(r3.status).toBe(422);
   });
 
+  it("PATCH aceita produtos_padrao_id (uuid ou null), o preserva quando ausente e recusa lixo", async () => {
+    const PADRAO = "11111111-1111-4111-8111-111111111111";
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table !== "system_agents") return {};
+      if (op.op === "update") return { data: { ...LINHA, ...(op.payload as object) } };
+      return { data: { ...LINHA, permissions: { produtos: true, produtos_padrao_id: PADRAO } } };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const ultimo = () => (a.ops.filter((o) => o.op === "update").at(-1)?.payload as { permissions: Record<string, unknown> }).permissions;
+    const r1 = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { produtos_padrao_id: null } }) }), ctx);
+    expect(r1.status).toBe(200);
+    expect(ultimo().produtos_padrao_id).toBeNull();
+    const r2 = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { nota: false } }) }), ctx);
+    expect(r2.status).toBe(200);
+    expect(ultimo().produtos_padrao_id).toBe(PADRAO);
+    const r3 = await PATCH(new NextRequest(URL_, { method: "PATCH", body: JSON.stringify({ permissions: { produtos_padrao_id: "x" } }) }), ctx);
+    expect(r3.status).toBe(422);
+  });
+
   it("PATCH daily_run_limit=800 é persistido e auditado", async () => {
     mockPapel("admin");
     const a = admin();

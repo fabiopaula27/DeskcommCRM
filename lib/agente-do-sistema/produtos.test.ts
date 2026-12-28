@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PERMISSOES_PADRAO, normalizarPermissoes, systemAgentInputSchema } from "./config";
 import { ferramentasPermitidas } from "./regras";
-import { planejarProdutos, type ProdutoDoCatalogo } from "./produtos";
+import { colapsarSemCatalogo, notaDeSemCatalogo, planejarProdutos, type ProdutoDoCatalogo } from "./produtos";
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const P2 = "22222222-2222-4222-8222-222222222222";
@@ -89,5 +89,42 @@ describe("planejarProdutos", () => {
     expect(r.novos).toEqual([]);
     expect(r.ignorados).toEqual([DESCONHECIDO]);
     expect(r.novoValorCents).toBeNull();
+  });
+});
+
+describe("permissões: produtos_padrao_id", () => {
+  it("padrão null; schema aceita uuid ou null; normalização derruba lixo", () => {
+    expect(PERMISSOES_PADRAO.produtos_padrao_id).toBeNull();
+    const base = { name: "a", instructions: "", pipeline_ids: [] };
+    expect(systemAgentInputSchema.parse({ ...base, permissions: { produtos_padrao_id: P1 } }).permissions.produtos_padrao_id).toBe(P1);
+    expect(systemAgentInputSchema.parse({ ...base, permissions: { produtos_padrao_id: null } }).permissions.produtos_padrao_id).toBeNull();
+    expect(systemAgentInputSchema.parse({ ...base, permissions: {} }).permissions.produtos_padrao_id).toBeNull();
+    expect(systemAgentInputSchema.safeParse({ ...base, permissions: { produtos_padrao_id: "x" } }).success).toBe(false);
+    expect(normalizarPermissoes({ produtos_padrao_id: P1 }).produtos_padrao_id).toBe(P1);
+    expect(normalizarPermissoes({ produtos_padrao_id: "x" }).produtos_padrao_id).toBeNull();
+    expect(normalizarPermissoes({ produtos_padrao_id: 7 }).produtos_padrao_id).toBeNull();
+  });
+});
+
+describe("colapsarSemCatalogo", () => {
+  it("soma qtd × preço em UMA linha de quantidade 1 e lista os nomes", () => {
+    const r = colapsarSemCatalogo(P1, [
+      { nome: " espelho ", preco_unit_cents: 15000 },
+      { nome: "moldura", preco_unit_cents: 2500, quantidade: 2 },
+    ]);
+    expect(r?.pedido).toEqual({ product_id: P1, quantidade: 1, preco_unit_cents: 20000 });
+    expect(r?.nomes).toEqual(["espelho", "moldura"]);
+    expect(notaDeSemCatalogo("Armário", r!.nomes)).toBe("Itens lançados em Armário: espelho, moldura");
+  });
+  it("lista vazia → null", () => {
+    expect(colapsarSemCatalogo(P1, [])).toBeNull();
+  });
+  it("a linha colapsada entra no plano e o valor do negócio segue a regra de hoje", () => {
+    const c = colapsarSemCatalogo(P1, [{ nome: "espelho", preco_unit_cents: 15000 }])!;
+    const r = planejarProdutos({ pedidos: [c.pedido], catalogo, existentes: [], valorAtualCents: null });
+    expect(r.novos.map((n) => [n.product_id, n.quantidade, n.preco_unit_cents])).toEqual([[P1, 1, 15000]]);
+    expect(r.novoValorCents).toBe(15000);
+    const digitado = planejarProdutos({ pedidos: [c.pedido], catalogo, existentes: [], valorAtualCents: 99900 });
+    expect(digitado.novoValorCents).toBeNull();
   });
 });

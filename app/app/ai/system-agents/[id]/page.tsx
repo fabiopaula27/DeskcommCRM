@@ -39,6 +39,7 @@ export default async function SystemAgentEditorPage({
     { data: pipelines },
     { data: credentials },
     provedoresOferecidos,
+    { data: produtosAtivos },
   ] = await Promise.all([
     lerComFallbackDeColunas((colunas) =>
       admin
@@ -66,6 +67,13 @@ export default async function SystemAgentEditorPage({
       .eq("organization_id", orgId)
       .eq("is_active", true),
     idsDosProvedoresOferecidos(admin),
+    admin
+      .from("catalog_products")
+      .select("id, nome")
+      .eq("organization_id", orgId)
+      .eq("ativo", true)
+      .order("nome", { ascending: true })
+      .limit(200),
   ]);
   if (!agentRow) notFound();
 
@@ -93,6 +101,7 @@ export default async function SystemAgentEditorPage({
       credentials={lista}
       provedoresOferecidos={provedoresOferecidos}
       canEdit={canEdit}
+      produtosAtivos={(produtosAtivos ?? []) as Array<{ id: string; nome: string }>}
     />
   );
 

@@ -22,7 +22,11 @@ export type FonteDeProdutos = (typeof FONTES_DE_PRODUTOS)[number];
 
 export type Permissoes = Record<(typeof CHAVES_DE_PERMISSAO)[number], boolean> & {
   produtos_fonte: FonteDeProdutos;
+  /** Produto do catálogo que recebe o item pedido sem equivalente; `null` = ignora o item. */
+  produtos_padrao_id: string | null;
 };
+
+const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const PERMISSOES_PADRAO: Permissoes = {
   mover_etapa: true,
@@ -35,6 +39,7 @@ export const PERMISSOES_PADRAO: Permissoes = {
   ganho_perda: false,
   produtos: false,
   produtos_fonte: "conversa",
+  produtos_padrao_id: null,
 };
 
 /** Lê o jsonb do banco: chave ausente ou com lixo cai no padrão, nunca lança. */
@@ -50,6 +55,8 @@ export function normalizarPermissoes(bruto: unknown): Permissoes {
     if (typeof f === "string" && (FONTES_DE_PRODUTOS as readonly string[]).includes(f)) {
       p.produtos_fonte = f as FonteDeProdutos;
     }
+    const padrao = o["produtos_padrao_id"];
+    p.produtos_padrao_id = typeof padrao === "string" && UUID_RX.test(padrao) ? padrao : null;
   }
   return p;
 }
@@ -68,6 +75,7 @@ const permissoesSchema = z
     ganho_perda: z.boolean(),
     produtos: z.boolean(),
     produtos_fonte: z.enum(FONTES_DE_PRODUTOS),
+    produtos_padrao_id: z.string().uuid().nullable(),
   })
   .partial()
   .strict()
@@ -103,7 +111,7 @@ export type SystemAgentInput = z.infer<typeof systemAgentInputSchema>;
  * Permissões de uma rodada retroativa ("Verificar negócios anteriores"):
  * ligadas no agente ∩ `acoes` escolhidas na tela. Permissão desligada nunca
  * liga; `acoes` que não seja lista de strings desliga tudo. `produtos_fonte`
- * é mantido.
+ * e `produtos_padrao_id` são mantidos.
  */
 export function permissoesDaRodadaRetroativa(perms: Permissoes, acoes: unknown): Permissoes {
   const lista = Array.isArray(acoes) ? acoes.filter((a): a is string => typeof a === "string") : [];

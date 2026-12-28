@@ -15,7 +15,7 @@ import { tool, type Tool } from "ai";
 import { z } from "zod";
 
 import type { FonteDeProdutos, Permissoes } from "@/lib/agente-do-sistema/config";
-import { LIMITE_DO_CATALOGO_NO_PROMPT, type PedidoDeProduto } from "@/lib/agente-do-sistema/produtos";
+import { LIMITE_DO_CATALOGO_NO_PROMPT, type ItemSemCatalogo, type PedidoDeProduto } from "@/lib/agente-do-sistema/produtos";
 import {
   ferramentasPermitidas,
   mudancaHumanaRecente,
@@ -68,7 +68,7 @@ export interface PortasLocais {
   tarefa(p: { titulo: string; vence_em_dias: number; prioridade: "low" | "medium" | "high" | "urgent" }): Promise<{ ok: boolean; erro?: string }>;
   aviso(p: { titulo: string; corpo: string | null }): Promise<void>;
   /** Ausente = a porta não existe neste ambiente, e a ferramenta não é montada. */
-  produtos?(itens: PedidoDeProduto[]): Promise<ResultadoDeProdutos>;
+  produtos?(itens: PedidoDeProduto[], semCatalogo?: ItemSemCatalogo[]): Promise<ResultadoDeProdutos>;
 }
 
 export interface ResultadoDeProdutos {
@@ -86,6 +86,8 @@ export interface OpcoesDeProdutos {
   catalogo: { id: string; nome: string; tipo_de_preco: "fixo" | "orcamento" }[];
   fonte: FonteDeProdutos;
   leuMidia: boolean;
+  /** Produto padrão configurado E ainda ativo no catálogo; ausente = item sem equivalente é descartado. */
+  padrao?: { id: string; nome: string };
 }
 
 export const ENSINO = {
@@ -244,6 +246,12 @@ function descricaoDeProdutos(o: OpcoesDeProdutos): string {
     "e produto que já está no negócio não é repetido. Use apenas os ids da lista abaixo; nunca invente.",
     "Informe preco_unit_cents só quando a fonte citar um valor fechado explícito; senão deixe vazio.",
     INSTRUCAO_DA_FONTE[o.fonte],
+    ...(o.padrao
+      ? [
+          `Item pedido que NÃO tem equivalente no catálogo: não o descarte — informe-o em itens_sem_catalogo com nome e preco_unit_cents (obrigatório, em centavos, o valor citado na fonte).`,
+          `O sistema lança todos juntos numa linha do produto "${o.padrao.nome}" e anota os nomes no negócio. Não use itens_sem_catalogo para item que existe no catálogo.`,
+        ]
+      : []),
     "Catálogo:",
     ...(linhas.length > 0 ? linhas : ["(vazio — não há o que vincular)"]),
   ].join("\n");
@@ -253,22 +261,38 @@ export function ferramentasLocais(p: PortasLocais, produtos?: OpcoesDeProdutos):
   const extras: Record<string, Tool> = {};
   const porta = p.produtos?.bind(p);
   if (porta && produtos) {
-    extras["preencher_produtos"] = tool({
-      description: descricaoDeProdutos(produtos),
-      inputSchema: z.object({
-        itens: z
-          .array(
-            z.object({
-              product_id: z.string().uuid(),
-              quantidade: z.number().positive().max(1_000_000).optional(),
-              preco_unit_cents: z.number().int().min(0).optional(),
-            }),
-          )
-          .min(1)
-          .max(20),
-      }),
-      execute: async ({ itens }) => porta(itens),
+    const itemDoCatalogo = z.object({
+      product_id: z.string().uuid(),
+      quantidade: z.number().positive().max(1_000_000).optional(),
+      preco_unit_cents: z.number().int().min(0).optional(),
     });
+    if (produtos.padrao) {
+      extras["preencher_produtos"] = tool({
+        description: descricaoDeProdutos(produtos),
+        inputSchema: z
+          .object({
+            itens: z.array(itemDoCatalogo).max(20).default([]),
+            itens_sem_catalogo: z
+              .array(
+                z.object({
+                  nome: z.string().trim().min(1).max(120),
+                  preco_unit_cents: z.number().int().min(0),
+                  quantidade: z.number().positive().max(1_000_000).optional(),
+                }),
+              )
+              .max(20)
+              .default([]),
+          })
+          .refine((v) => v.itens.length + v.itens_sem_catalogo.length > 0, { message: "informe ao menos um item" }),
+        execute: async ({ itens, itens_sem_catalogo }) => porta(itens, itens_sem_catalogo),
+      });
+    } else {
+      extras["preencher_produtos"] = tool({
+        description: descricaoDeProdutos(produtos),
+        inputSchema: z.object({ itens: z.array(itemDoCatalogo).min(1).max(20) }),
+        execute: async ({ itens }) => porta(itens),
+      });
+    }
   }
   return {
     ...extras,

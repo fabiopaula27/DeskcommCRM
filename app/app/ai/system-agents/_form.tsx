@@ -211,6 +211,8 @@ interface FormProps {
   otherAgents: OtherAgentLite[];
   limiteAtingidoHoje: boolean;
   canEdit: boolean;
+  /** Produtos ATIVOS do catálogo da organização — opções do «produto padrão». */
+  produtosAtivos?: { id: string; nome: string }[];
 }
 
 export function SystemAgentForm({
@@ -221,6 +223,7 @@ export function SystemAgentForm({
   otherAgents,
   limiteAtingidoHoje,
   canEdit,
+  produtosAtivos = [],
 }: FormProps) {
   const t = useT();
   const router = useRouter();
@@ -615,6 +618,29 @@ export function SystemAgentForm({
                     />
                     <Label htmlFor={`sa-perm-${chave}`}>{rotulo}</Label>
                   </div>
+                  {chave === "produtos" && permissions.produtos ? (
+                    <div className="ml-10 flex flex-col gap-1">
+                      <Label htmlFor="sa-produtos-padrao" className="text-sm font-medium">
+                        {t("Quando não identificar o produto, lançar em:")}
+                      </Label>
+                      <select
+                        id="sa-produtos-padrao"
+                        className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        value={permissions.produtos_padrao_id ?? ""}
+                        disabled={!canEdit}
+                        onChange={(e) =>
+                          setPermissions((p) => ({ ...p, produtos_padrao_id: e.target.value === "" ? null : e.target.value }))
+                        }
+                      >
+                        <option value="">{t("Nenhum (ignorar o item)")}</option>
+                        {produtosAtivos.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
                   {chave === "produtos" && permissions.produtos ? (
                     <fieldset className="ml-10 flex flex-col gap-2">
                       <legend className="text-sm font-medium">
