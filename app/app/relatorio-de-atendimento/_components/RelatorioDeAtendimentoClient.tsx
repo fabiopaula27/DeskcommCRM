@@ -174,6 +174,7 @@ export function RelatorioDeAtendimentoClient({
           onAplicar={() => setAplicados(campos)}
           atendentes={atendentes}
           filas={filas}
+          filtrosAplicados={filtros}
         />
       </header>
 

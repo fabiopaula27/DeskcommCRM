@@ -10986,6 +10986,7 @@ export const DICIONARIO: Traducoes = {
   "Todas as abas": { es: "Todas las pestañas" },
   "Gerar PDF": { es: "Generar PDF" },
   "Escolha as abas que entram no PDF.": { es: "Elige las pestañas que entran en el PDF." },
+  "Sugestões de melhoria": { es: "Sugerencias de mejora" },
   "Não há dados neste período; o PDF sairá vazio.": { es: "No hay datos en este período; el PDF saldrá vacío." },
   "Não consegui gerar o PDF agora.": { es: "No pude generar el PDF ahora." },
   "Escolha ao menos uma aba para o PDF.": { es: "Elige al menos una pestaña para el PDF." },

@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks/i18n/useT";
 
+import { BaixarPdfDoAtendimento } from "./BaixarPdfDoAtendimento";
 import { rotuloDoCanal } from "./nomes";
-import { CANAIS, type Canal, type Opcao } from "./tipos";
+import { CANAIS, type Canal, type FiltrosAtendimento, type Opcao } from "./tipos";
 
 export type Preset = "hoje" | "ontem" | "7d" | "30d" | "mes" | "personalizado";
 
@@ -58,6 +59,7 @@ export function BarraDeFiltros({
   onAplicar,
   atendentes,
   filas,
+  filtrosAplicados,
 }: {
   campos: CamposDoFiltro;
   onChange: (c: CamposDoFiltro) => void;
@@ -65,6 +67,8 @@ export function BarraDeFiltros({
   onAplicar: () => void;
   atendentes: Opcao[];
   filas: Opcao[];
+  /** Os filtros que o Aplicar confirmou por último: é o que o PDF usa. */
+  filtrosAplicados: FiltrosAtendimento;
 }) {
   const t = useT();
   const longoDemais = diasNoPeriodo(campos.de, campos.ate) > MAX_DIAS;
@@ -146,6 +150,7 @@ export function BarraDeFiltros({
         <Button type="submit" disabled={invalido}>
           {t("Aplicar")}
         </Button>
+        <BaixarPdfDoAtendimento filtros={filtrosAplicados} />
       </div>
       {longoDemais ? (
         <p role="alert" className="text-xs text-error-fg">
