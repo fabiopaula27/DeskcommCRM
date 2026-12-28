@@ -21,6 +21,7 @@
  * O reenvio (`ad_conversion.retry_requested`) usa o RETRATO gravado no primeiro
  * envio — quando aconteceu e qual evento —, nunca a regra de agora.
  */
+import { ativacaoLeadMeta } from "@/lib/conversoes/ativacao-lead-meta";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarConversao } from "./envio.handler";
@@ -68,6 +69,21 @@ async function handle(row: EventRow): Promise<HandlerResult> {
     const regra = await lerRegraMetaDaEtapa(admin, row.organization_id, etapaId);
     if (!regra || !regra.enabled) return ignorar("etapa_sem_regra_meta");
     if (!ehEventoDeEtapaMeta(regra.eventName)) return ignorar("regra_invalida");
+
+    // Nascer numa etapa cuja regra manda LeadSubmitted, com o envio de lead
+    // novo da Meta ligado (nascimento-meta.handler.ts), contaria o lead duas
+    // vezes na Meta com event_ids diferentes: quem manda é o de lead novo.
+    if (row.event_type === "lead.created" && regra.metaEvent === "LeadSubmitted") {
+      const { data: org, error: erroOrg } = await admin
+        .from("organizations")
+        .select("meta_lead_birth_enabled_at")
+        .eq("id", row.organization_id)
+        .maybeSingle();
+      if (erroOrg) throw erroOrg;
+      const ativado = (org as { meta_lead_birth_enabled_at?: unknown } | null)
+        ?.meta_lead_birth_enabled_at;
+      if (ativacaoLeadMeta(ativado) !== null) return ignorar("lead_novo_ja_envia");
+    }
 
     const registro = await lerRegistro(admin, row.organization_id, row.entity_id, regra.eventName);
     if (registro?.status === "sent") return ignorar("ja_enviada");

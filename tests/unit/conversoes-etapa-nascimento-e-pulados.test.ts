@@ -308,3 +308,39 @@ describe("o pulado por motivo do lead fica no livro-razão", () => {
     expect(tabelas.ad_conversion_dispatches).toMatchObject({ status: "sent" });
   });
 });
+
+describe("LeadSubmitted na etapa de nascimento não duplica o envio de lead novo", () => {
+  it("com o envio de lead novo ligado, o nascimento não manda LeadSubmitted pela etapa", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({ meta_event: "LeadSubmitted" });
+    tabelas.organizations = { meta_lead_birth_enabled_at: "2026-01-01T00:00:00Z" };
+    const spy = aceito();
+
+    const r = await conversaoDeEtapaMetaHandler.handle(nasceu());
+
+    expect(r).toMatchObject({ status: "skipped" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("com o envio de lead novo desligado, a etapa manda o LeadSubmitted", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({ meta_event: "LeadSubmitted" });
+    tabelas.organizations = { meta_lead_birth_enabled_at: null };
+    const spy = aceito();
+
+    await conversaoDeEtapaMetaHandler.handle(nasceu());
+
+    expect(enviados(spy)[0]?.event_name).toBe("LeadSubmitted");
+  });
+
+  it("entrar depois na etapa (não nascer) segue mandando, mesmo com lead novo ligado", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({ meta_event: "LeadSubmitted" });
+    tabelas.organizations = { meta_lead_birth_enabled_at: "2026-01-01T00:00:00Z" };
+    const spy = aceito();
+
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    expect(enviados(spy)[0]?.event_name).toBe("LeadSubmitted");
+  });
+});
