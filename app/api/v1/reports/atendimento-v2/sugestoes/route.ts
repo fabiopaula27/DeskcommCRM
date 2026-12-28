@@ -19,7 +19,8 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
-import { filtrosSchema, type FiltrosDoRelatorio } from "@/lib/relatorio-atendimento/consulta";
+import { filtrosSchema } from "@/lib/relatorio-atendimento/consulta";
+import { filtrosGravaveis } from "@/lib/relatorio-atendimento/filtros-gravaveis";
 import { lerContextoV2, metaDoRelatorio, type ContextoV2 } from "@/lib/relatorio-atendimento/rota";
 import { gerarSugestoes } from "@/lib/relatorio-atendimento/sugestoes";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -30,15 +31,6 @@ export const maxDuration = 60;
 
 const LIMITE_POR_MINUTO = 5;
 const COLUNAS = "id, periodo_from, periodo_to, filtros, itens, modelo, created_at";
-
-/** Filtros sem from/to, só chaves definidas, em ordem fixa — é a chave de busca. */
-function filtrosGravaveis(f: FiltrosDoRelatorio): Record<string, string> {
-  const r: Record<string, string> = {};
-  if (f.canal) r.canal = f.canal;
-  if (f.setor_id) r.setor_id = f.setor_id;
-  if (f.user_id) r.user_id = f.user_id;
-  return r;
-}
 
 function semMigration(requestId: string): Response {
   return fail(

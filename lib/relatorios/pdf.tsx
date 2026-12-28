@@ -13,7 +13,7 @@ import { BarraDeMeta, Linha, Rosca, Seta } from "./pdf-graficos";
 import type { DadosDoRastreador, TipoDeConversao } from "./rastreador";
 
 // Modelo "Executivo" (spec 2026-12-17). Tema sempre claro.
-const COR = {
+export const COR = {
   texto: "#111827",
   suave: "#6b7390",
   linha: "#e3e6ee",
@@ -27,7 +27,7 @@ const COR = {
   vazio: "#eef1f7",
 };
 
-const s = StyleSheet.create({
+export const s = StyleSheet.create({
   pagina: { paddingTop: 0, paddingBottom: 40, paddingHorizontal: 0, fontSize: 9, color: COR.texto, fontFamily: "Helvetica", backgroundColor: "#ffffff" },
   corpo: { paddingHorizontal: 32 },
   topo: { backgroundColor: COR.faixa, paddingVertical: 16, paddingHorizontal: 32, marginBottom: 6 },
@@ -62,12 +62,12 @@ const s = StyleSheet.create({
   rodape: { position: "absolute", bottom: 18, left: 32, right: 32, fontSize: 7, color: COR.suave, textAlign: "center" },
 });
 
-const n = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("pt-BR"));
+export const n = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("pt-BR"));
 const brl = (c: number, moeda: string) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: moeda });
 const usd = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD" });
-const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%` : "0,0%");
-const dataBr = (ymd: string) => ymd.split("-").reverse().join("/");
-function duracao(sg: number | null): string {
+export const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%` : "0,0%");
+export const dataBr = (ymd: string) => ymd.split("-").reverse().join("/");
+export function duracao(sg: number | null): string {
   if (sg === null) return "—";
   if (sg < 60) return `${Math.round(sg)}s`;
   const m = Math.round(sg / 60);
@@ -79,7 +79,7 @@ export function textoDoPeriodo(p: { de: string; ate: string }): string {
   return p.de === p.ate ? dataBr(p.de) : `${dataBr(p.de)} a ${dataBr(p.ate)}`;
 }
 
-function Titulo({ children }: { children: string }) {
+export function Titulo({ children }: { children: string }) {
   return (
     <View style={s.h2Linha}>
       <View style={s.h2Barra} />
@@ -88,7 +88,7 @@ function Titulo({ children }: { children: string }) {
   );
 }
 
-function Numero({ rotulo, valor }: { rotulo: string; valor: string }) {
+export function Numero({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <View style={s.num}>
       <Text style={s.numRotulo}>{rotulo}</Text>
@@ -97,7 +97,7 @@ function Numero({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
-function Tabela({ colunas, linhas }: { colunas: { titulo: string; largura: number }[]; linhas: string[][] }) {
+export function Tabela({ colunas, linhas }: { colunas: { titulo: string; largura: number }[]; linhas: string[][] }) {
   return (
     <View style={s.tabela}>
       <View style={s.cab}>
@@ -171,7 +171,7 @@ export function logoValida(logo: string | null): string | null {
   return m[2]!.startsWith(assinatura) ? logo : null;
 }
 
-function partesNoFuso(d: Date, tz: string) {
+export function partesNoFuso(d: Date, tz: string) {
   let f: Intl.DateTimeFormat;
   try {
     f = new Intl.DateTimeFormat("pt-BR", { timeZone: tz, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -213,7 +213,7 @@ function Secao({ aba, children }: { aba: AbaDoPdf; children: React.ReactNode }) 
   );
 }
 
-const Aviso = ({ children }: { children: string }) => <Text style={s.nada}>{children}</Text>;
+export const Aviso = ({ children }: { children: string }) => <Text style={s.nada}>{children}</Text>;
 
 function conteudoDaAba(aba: AbaDoPdf, d: DadosDoPdf, moeda: string): React.ReactNode {
   const vazio = <Aviso>Nenhum dado no período</Aviso>;
