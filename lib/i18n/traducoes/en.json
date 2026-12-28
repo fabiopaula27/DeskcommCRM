@@ -9681,5 +9681,18 @@
   "principal": "main",
   "Participante": "Participant",
   "Sem conversa aberta para enviar o link a:": "No open conversation to send the link to:",
-  "Não foi possível autorizar o envio a:": "Could not authorize delivery to:"
+  "Não foi possível autorizar o envio a:": "Could not authorize delivery to:",
+  "Os tokens de IA do plano chegaram a 80%": "The plan's AI tokens reached 80%",
+  "Neste ciclo a empresa já usou {usado} de {cota} tokens de IA do plano. Ao esgotar, a IA para de responder e as conversas passam para a equipe. Compre mais tokens em Plano e cobrança.": "This cycle the company has used {usado} of the plan's {cota} AI tokens. Once they run out, the AI stops replying and conversations go to the team. Buy more tokens in Plan and billing.",
+  "Os tokens de IA do plano acabaram": "The plan's AI tokens have run out",
+  "Os {cota} tokens de IA do plano neste ciclo acabaram e não há tokens extras. A IA não responde até o ciclo renovar ou até você comprar mais tokens em Plano e cobrança; as conversas passam para a equipe.": "The plan's {cota} AI tokens for this cycle have run out and there are no extra tokens. The AI will not reply until the cycle renews or you buy more tokens in Plan and billing; conversations go to the team.",
+  "Os tokens de IA do plano acabaram. A IA não responde até o ciclo renovar ou até você comprar mais tokens.": "The plan's AI tokens have run out. The AI will not reply until the cycle renews or you buy more tokens.",
+  "Você já usou {pct}% dos tokens de IA do plano neste ciclo.": "You have used {pct}% of the plan's AI tokens this cycle.",
+  "Comprar mais tokens": "Buy more tokens",
+  "Avise quem administra a empresa para comprar mais tokens.": "Ask whoever administers the company to buy more tokens.",
+  "Tokens de IA: sem limite": "AI tokens: unlimited",
+  "{usado} de {cota} tokens": "{usado} of {cota} tokens",
+  "renova em {data}": "renews on {data}",
+  "Tokens de IA": "AI tokens",
+  "Tokens extras": "Extra tokens"
 }

@@ -89,11 +89,43 @@ export async function conferirSaldoDeTokens(
   return veredito;
 }
 
+const avisados = new Map<string, number>();
+const UMA_HORA_MS = 3_600_000;
+
+/** Só para testes: a memória de "já avisei" é de processo. */
+export function esquecerAvisosDeTokens(): void {
+  avisados.clear();
+}
+
 /**
- * Chamado pelo seam quando uma chamada é recusada por tokens esgotados.
- * Ponto de extensão da Task 4 do plano (aviso de 100% na Central e faixa no
- * topo); nesta etapa não faz nada. Nunca deve lançar para o chamador.
+ * Chamado pelo seam a CADA chamada recusada por tokens esgotados: abre o aviso
+ * de 100% na Central (um por empresa e ciclo; o banco deduplica) — a faixa do
+ * topo sai do mesmo saldo. Barato quando já avisou: a memória do processo vale
+ * até o fim do ciclo (no máximo 1 h, para o ciclo novo não herdar o silêncio).
+ * Nunca lança para o chamador.
  */
-export async function aoEsgotarTokens(_orgId: string): Promise<void> {
-  // A Task 4 preenche este corpo.
+export async function aoEsgotarTokens(orgId: string, agora: number = Date.now()): Promise<void> {
+  const ate = avisados.get(orgId);
+  if (ate !== undefined && agora < ate) return;
+  try {
+    const [{ createAdminClient }, { lerSaldoDeTokens }, { avisarTokens }, { normalizarIdioma }] = await Promise.all([
+      import("@/lib/supabase/admin"),
+      import("./tokens"),
+      import("./avisos-de-tokens"),
+      import("@/lib/i18n/idiomas"),
+    ]);
+    const admin = createAdminClient();
+    const saldo = await lerSaldoDeTokens(admin, orgId);
+    // O saldo pode ter voltado (crédito do admin entre a recusa e esta leitura): sem aviso.
+    if (saldo.restante === null || saldo.restante > 0) return;
+    const { data: org } = await admin.from("organizations").select("locale").eq("id", orgId).maybeSingle();
+    await avisarTokens(admin, orgId, 100, saldo, normalizarIdioma((org as { locale?: string | null } | null)?.locale ?? null));
+    const fim = saldo.fim_do_ciclo ? Date.parse(saldo.fim_do_ciclo) : Number.NaN;
+    avisados.set(orgId, Number.isFinite(fim) ? Math.min(fim, agora + UMA_HORA_MS) : agora + UMA_HORA_MS);
+  } catch (err) {
+    logger.warn("cobranca: aviso de tokens esgotados não pôde ser aberto", {
+      organization_id: orgId,
+      causa: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+    });
+  }
 }

@@ -1,4 +1,4 @@
--- manifest: planos em tokens de IA — cobranca_planos.tokens_ia_mes, llm_calls.chave_da_instalacao, livro cobranca_tokens_extras, ciclos cobranca_tokens_ciclos e fn_saldo_de_tokens (service_role)
+-- manifest: planos em tokens de IA — cobranca_planos.tokens_ia_mes, llm_calls.chave_da_instalacao, livro cobranca_tokens_extras, ciclos cobranca_tokens_ciclos e fn_saldo_de_tokens (service_role), fn_cobranca_avisar_tokens (aviso 80%/100% na Central)
 --
 -- Spec: docs/superpowers/specs/2026-12-28-planos-em-tokens-design.md (Decisões do construtor).
 -- Espelho idempotente no apêndice do baseline.sql, bloco
@@ -178,5 +178,37 @@ end;
 $$;
 revoke execute on function public.fn_saldo_de_tokens(uuid) from public, anon, authenticated;
 grant execute on function public.fn_saldo_de_tokens(uuid) to service_role;
+
+-- Aviso de tokens (80% e 100%): um por organização por CICLO e por limiar. A Central
+-- guarda o item como kind 'cobranca' (já no CHECK; nenhum kind novo), com ref_kind
+-- 'tokens_ia_80' / 'tokens_ia_100' e ref_id = a organização. A trava consultiva por
+-- org (chave 2285, vizinha da 2284 do teto de IA em dólar) faz do "já avisei neste
+-- ciclo?" e do INSERT uma coisa só — o gate e a rodada diária podem correr juntos.
+create or replace function public.fn_cobranca_avisar_tokens(p_org uuid, p_limiar int, p_inicio_do_ciclo timestamptz, p_titulo text, p_corpo text)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_ref text;
+begin
+  if p_limiar not in (80, 100) then
+    raise exception 'fn_cobranca_avisar_tokens: limiar % fora do vocabulário (80, 100)', p_limiar using errcode = '22023';
+  end if;
+  v_ref := 'tokens_ia_' || p_limiar::text;
+  perform pg_advisory_xact_lock(hashtextextended(p_org::text, 2285));
+  if exists (select 1 from public.agent_inbox_items
+              where organization_id = p_org and kind = 'cobranca' and ref_kind = v_ref
+                and created_at >= p_inicio_do_ciclo) then
+    return false;
+  end if;
+  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+  values (p_org, 'cobranca', case when p_limiar = 100 then 'critical' else 'warn' end, p_titulo, p_corpo, v_ref, p_org);
+  return true;
+end;
+$$;
+revoke execute on function public.fn_cobranca_avisar_tokens(uuid, int, timestamptz, text, text) from public, anon, authenticated;
+grant execute on function public.fn_cobranca_avisar_tokens(uuid, int, timestamptz, text, text) to service_role;
 
 notify pgrst, 'reload schema';

@@ -41,7 +41,7 @@ export const REFERENCIAS_DE_AVISO = {
   task: { tabela: "crm_tasks", papel: "agent", rotulo: "Abrir tarefa", href: () => "/app/tasks" },
 } satisfies Record<string, Alvo>;
 
-export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
+export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "tokens_ia_80" | "tokens_ia_100" | "job_queue" | "cron_jobs";
 type ContextoGeral = { papel: Role; href: string; rotulo: string };
 interface Politica { refs: readonly InboxRefKind[]; orientacao: string; geral?: ContextoGeral }
 const EVOLUCAO: ContextoGeral = { papel: "manager", href: "/app/ai/evolution", rotulo: "Abrir evolução do assistente" };
@@ -161,7 +161,7 @@ export const POLITICAS_DE_AVISO = {
   // mesmo lugar — Plano e cobrança, onde está o "Pagar agora" — e só quem
   // administra a empresa chega lá (a entrada do menu é `minRole: "admin"`).
   cobranca: {
-    refs: ["plano"],
+    refs: ["plano", "tokens_ia_80", "tokens_ia_100"],
     orientacao:
       "Abra Plano e cobrança: lá estão o link para pagar, a troca do cartão e a troca de plano. Só quem administra a empresa vê essa tela.",
     geral: { papel: "admin", href: "/app/settings/billing", rotulo: "Abrir plano e cobrança" },
@@ -307,7 +307,7 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
             : item.kind === "contact_proposal_expired" ? { estado: "sem_destino", orientacao: p.orientacao }
             : !permite(papel, item.ref_kind === "ai_budget" ? "manager" : "agent") ? semPermissao("manager")
             : { estado: "disponivel", href: item.ref_kind === "ai_budget" ? "/app/ai/usage" : "/app/radar", rotulo: item.ref_kind === "ai_budget" ? "Abrir uso de IA" : "Abrir Radar" };
-        } else if (item.ref_kind === "plano") {
+        } else if (item.ref_kind === "plano" || item.ref_kind === "tokens_ia_80" || item.ref_kind === "tokens_ia_100") {
           // Plano é assunto do ADMIN (a entrada de Configurações é `minRole: "admin"`).
           destination = item.ref_id !== organizationId ? INDISPONIVEL
             : !permite(papel, "admin") ? semPermissao("admin")

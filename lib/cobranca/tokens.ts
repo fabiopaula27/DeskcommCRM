@@ -9,6 +9,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import type { Idioma } from "@/lib/i18n/idiomas";
+
 export interface SaldoDeTokens {
   /** null = plano sem limite (ou empresa sem assinatura). */
   cota_plano: number | null;
@@ -54,4 +56,13 @@ export function tokensParaMilhoes(n: number): string {
   if (Math.abs(n) >= 1_000_000) return `${decimalPt(n / 1_000_000)} mi`;
   if (Math.abs(n) >= 1_000) return `${decimalPt(n / 1_000)} mil`;
   return String(n);
+}
+
+/** "1,2 mi" / "500 mil" no idioma da tela (en: "1.2M" / "500K"; es: "1,2 M" / "500 mil"). */
+export function formatarTokens(n: number, idioma: Idioma = "pt-BR"): string {
+  const num = (v: number) => new Intl.NumberFormat(idioma, { maximumFractionDigits: 1 }).format(v);
+  const en = (idioma as string) === "en";
+  if (Math.abs(n) >= 1_000_000) return en ? `${num(n / 1_000_000)}M` : `${num(n / 1_000_000)} ${idioma === "es" ? "M" : "mi"}`;
+  if (Math.abs(n) >= 1_000) return en ? `${num(n / 1_000)}K` : `${num(n / 1_000)} mil`;
+  return num(n);
 }

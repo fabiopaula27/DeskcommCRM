@@ -35,6 +35,8 @@ import {
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
+import { FaixaDeTokens } from "@/components/cobranca/FaixaDeTokens";
+import { faixaDeTokens, saldoParaAFaixa, type FaixaDeTokens as FaixaTokens } from "@/lib/cobranca/faixa-de-tokens";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { logger } from "@/lib/logger";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
@@ -82,6 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let conexoesCaidas: ConexaoCaida[] = [];
   let agendaCaida: AgendaCaida | null = null;
   let faixa: Faixa = null;
+  let faixaTokens: FaixaTokens = null;
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
@@ -216,6 +219,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       } else {
         orgFuso = orgRow?.timezone ?? null;
         faixa = faixaDaCobranca(data, new Date(), roleAtLeast(activeOrg.role, "admin"));
+        // Faixa de tokens (80%/100%): só quem decide o plano (admin/manager) e só com assinatura.
+        if (data && roleAtLeast(activeOrg.role, "manager")) {
+          faixaTokens = faixaDeTokens(await saldoParaAFaixa(admin, activeOrg.orgId), activeOrg.role);
+        }
       }
     }
 
@@ -357,6 +364,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ConexaoCaidaBanner caidas={conexoesCaidas} />
           <AgendaGoogleCaidaBanner caida={agendaCaida} />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
+          {faixaTokens !== null && <FaixaDeTokens faixa={faixaTokens} />}
         </FaixasDeCima>
         {needsMfaGate ? (
           // Gate always mounted for MFA-required roles; it latches the blocking

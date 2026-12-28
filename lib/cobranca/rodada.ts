@@ -9,7 +9,9 @@
  *     rodada não passa pela régua: com o provedor fora, suspender seria decidir
  *     sobre uma linha velha;
  *  3. aviso de 80% do teto de IA do plano, um por empresa por mês (a função
- *     do banco deduplica); de 100% em diante quem fala é o bloqueio do motor.
+ *     do banco deduplica); de 100% em diante quem fala é o bloqueio do motor;
+ *  4. aviso de 80%/100% dos TOKENS do plano, um por empresa por ciclo e limiar
+ *     (`avisarTokensDaRodada`; a recusa do gate avisa o 100% na hora).
  * Cada empresa é isolada: a falha de uma vira contagem e log, e a rodada segue.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -20,6 +22,7 @@ import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 
+import { avisarTokensDaRodada } from "./avisos-de-tokens";
 import { aplicarRegua, sincronizar, type DependenciasDaCobranca } from "./sincronizar";
 
 export interface ResumoDaRodada {
@@ -30,6 +33,7 @@ export interface ResumoDaRodada {
   reativadas: number;
   canceladas: number;
   avisosDeIa: number;
+  avisosDeTokens: number;
 }
 
 export const LIMITE_DA_RECONCILIACAO = 50;
@@ -47,7 +51,7 @@ interface Reconciliavel {
 const instante = (v: string | null) => (v === null ? Number.MIN_SAFE_INTEGER : Date.parse(v));
 
 export async function rodadaDaCobranca(admin: SupabaseClient, deps: DependenciasDaCobranca = {}): Promise<ResumoDaRodada> {
-  const resumo: ResumoDaRodada = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0 };
+  const resumo: ResumoDaRodada = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0, avisosDeTokens: 0 };
   const contar = (acao: AcaoDaRegua["tipo"]) => {
     if (acao === "avisar") resumo.avisos += 1;
     else if (acao === "suspender") resumo.suspensas += 1;
@@ -117,6 +121,13 @@ export async function rodadaDaCobranca(admin: SupabaseClient, deps: Dependencias
   }
 
   resumo.avisosDeIa = await avisarTetoDeIa(admin);
+  // 80% dos tokens do plano, ao lado do teto em dólar. Aviso é informação: se a
+  // leitura falhar, a rodada já fez o que importa (régua, reconciliação) e segue.
+  try {
+    resumo.avisosDeTokens = await avisarTokensDaRodada(admin);
+  } catch (e) {
+    logger.warn("cobranca.avisos_de_tokens_falharam", { erro: e instanceof Error ? e.message : "desconhecido" });
+  }
   return resumo;
 }
 

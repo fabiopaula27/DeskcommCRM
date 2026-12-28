@@ -5,8 +5,11 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { emailDeSuporte } from "@/lib/branding/saida";
 import { Card } from "@/components/ui/card";
 import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
+import { BarraDeTokens } from "@/components/cobranca/BarraDeTokens";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
 import { lerPainelDaAssinatura } from "@/lib/cobranca/painel";
+import { lerSaldoDeTokens, type SaldoDeTokens } from "@/lib/cobranca/tokens";
+import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,6 +37,18 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const painel = (await moduloLigado(admin, "cobranca"))
     ? await lerPainelDaAssinatura(admin, activeOrg.orgId)
     : null;
+  // A barra de tokens é informação: se o saldo não puder ser lido, a barra some e a tela segue.
+  let saldoDeTokens: SaldoDeTokens | null = null;
+  if (painel?.assinatura && painel.plano) {
+    try {
+      saldoDeTokens = await lerSaldoDeTokens(admin, activeOrg.orgId);
+    } catch (e) {
+      logger.warn("billing: saldo de tokens ilegível — sem barra de tokens", {
+        organization_id: activeOrg.orgId,
+        erro: e instanceof Error ? e.message.slice(0, 200) : "desconhecido",
+      });
+    }
+  }
   const suporte = painel ? null : await emailDeSuporte();
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -47,6 +62,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       {painel ? (
         <>
           <PainelDaAssinatura dados={painel} idioma={idioma} />
+          {saldoDeTokens && <BarraDeTokens saldo={saldoDeTokens} idioma={idioma} fuso={painel.fuso} />}
           {painel.assinatura && (
             <AcoesDaAssinatura
               estado={painel.assinatura.estado}
