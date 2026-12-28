@@ -64,6 +64,8 @@ import { custoTerraPorPassos, costCents, gravacaoDeUmaHora } from './pricing';
 import { custoDoModeloForaDoMotor } from './pricing-do-catalogo';
 import { chaveDeOrcamentoDaInstalacao } from '../../../instalacao/comportamento';
 import { cobrancaLigadaComMemo } from '../../../instalacao/modulos';
+import { aoEsgotarTokens, conferirSaldoDeTokens, TokensEsgotadosError } from '../../../cobranca/gate-de-tokens';
+import { LlmBudgetExceededError } from './erros-de-orcamento';
 import { createDefaultRegistry, type ProviderRegistry } from './providers';
 import { buildStablePrefix } from './stable-prefix';
 import {
@@ -81,26 +83,8 @@ export type { LlmEdgeConfig } from './credentials';
 export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 
 /** Teto mensal da org esgotado — runs recusados ANTES do provider (zero tokens). */
-export class LlmBudgetExceededError extends Error {
-  override readonly name = 'llm_budget_exceeded';
-  /**
-   * Veto PERMANENTE de negócio, não incidente de sistema — tentar de novo daqui
-   * a um minuto dá o mesmo resultado, porque o gasto não diminui sozinho.
-   *
-   * Quem lê isto é a fila (`workers/agent-worker/main.ts`), para mandar o job
-   * ao `cancelJob` em vez do `failJob`: sem isso, um bloqueio produz N conversas
-   * × `max_attempts` tentativas e N alertas CRÍTICOS `job_dead` sem dedup,
-   * afogando o único `budget_exceeded` — que é o alerta que explica. O
-   * REPONTAMENTO da fila é da onda seguinte; o rótulo entra aqui, com o erro.
-   */
-  readonly terminal = true;
-  /** `motivo` só muda no teto do PLANO (`MOTIVO_TETO_DO_PLANO`); o padrão é o do orçamento da org. */
-  constructor(
-    motivo = 'orçamento mensal de IA da organização atingido — chamada recusada antes de sair byte para o provedor; ajuste o teto em Uso de IA › Orçamento, desligue a proteção, ou aguarde a virada do mês (agent_inbox_items kind=budget_exceeded)',
-  ) {
-    super(motivo);
-  }
-}
+export { LlmBudgetExceededError } from './erros-de-orcamento';
+export { TokensEsgotadosError } from '../../../cobranca/gate-de-tokens';
 
 /** Provider da config sem entrada no registry — erro de config, nunca fallback. */
 export class LlmProviderUnknownError extends Error {
@@ -423,7 +407,35 @@ export async function aplicarOrcamento(d: EntradaDoGate): Promise<void> {
   // levaria junto o orçamento que já existe.
   // Com a cobrança desligada — a instalação de empresa única, quase todas —
   // o statement nem sai: a chave vem do memo de módulos (MEMO_DO_MODULO_MS).
-  if (d.origemDaChave === 'chave_da_instalacao' && (await cobrancaLigadaComMemo(d.db))) {
+  const cobraDoPlano = d.origemDaChave === 'chave_da_instalacao' && (await cobrancaLigadaComMemo(d.db));
+
+  // (2a) A COTA DE TOKENS do plano (spec 2026-12-28-planos-em-tokens). Mesma
+  // condição do teto em dinheiro: só a chave da instalação, só com a cobrança
+  // ligada. O saldo vem de `fn_saldo_de_tokens` com cache de 30 s e falha
+  // ABERTA (erro de leitura → segue). Recusa = linha `tokens_esgotados` em
+  // `llm_calls` + gancho `aoEsgotarTokens` (avisos da Task 4) + throw.
+  if (cobraDoPlano && (await conferirSaldoDeTokens(d.db, d.organizationId)) === 'esgotado') {
+    const erro = new TokensEsgotadosError();
+    await aoEsgotarTokens(d.organizationId).catch((err: unknown) => {
+      d.log?.warn('llm: aviso de tokens esgotados falhou — a recusa segue', { ...comum, ...normalizarErro(err) });
+    });
+    await registrarFalha(d.db, {
+      input: d.input,
+      purpose: d.purpose,
+      provider: d.provider,
+      model: d.model,
+      origem: d.origem,
+      latencyMs: Date.now() - inicio,
+      erro,
+      chaveDaInstalacao: true,
+    }).catch(() => {
+      // Gravar a recusa não pode impedir a recusa.
+    });
+    d.log?.warn('llm: chamada recusada — tokens de IA do plano esgotados', comum);
+    throw erro;
+  }
+
+  if (cobraDoPlano) {
     const plano = await lerTetoDoPlano(d.db, d.organizationId);
     if ('indisponivel' in plano) {
       d.log?.warn('llm: teto do plano não pôde ser lido — a chamada SEGUE sem ele', {
@@ -1195,6 +1207,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       origem: origemDaFalha,
       latencyMs: Date.now() - startedAt,
       erro: err,
+      chaveDaInstalacao: config.origemDaChave === 'chave_da_instalacao',
     }).catch(() => {
       // O log da falha não pode causar uma segunda falha.
     });
@@ -1254,6 +1267,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         origem,
         latencyMs: Date.now() - startedAt,
         erro: errDaReserva,
+        chaveDaInstalacao: config.origemDaChave === 'chave_da_instalacao',
       }).catch(() => {});
       deps.log?.error('llm: chamada falhou', {
         organization_id: input.tenantId,
@@ -1307,8 +1321,8 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     `insert into llm_calls
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
-        status, origem_da_escolha, agent_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ok', $14, $15)
+        status, origem_da_escolha, agent_id, chave_da_instalacao)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ok', $14, $15, $16)
      returning id`,
     [
       input.tenantId,
@@ -1326,6 +1340,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       latencyMs,
       origem,
       input.agentId ?? null,
+      // Decisão 1 da spec dos planos em tokens: conta para a cota só o que saiu
+      // com a chave da instalação; credencial da organização (BYOK) nunca conta.
+      config.origemDaChave === 'chave_da_instalacao',
     ],
   );
 
@@ -1405,6 +1422,9 @@ export function normalizarErro(err: unknown): {
   // grafias de fornecedor para reconciliar — há um objeto que nós mesmos
   // construímos. Sem este ramo a tela de Execuções mostraria "Não conseguimos
   // classificar esta falha" no caso mais bem explicado do produto.
+  if (err instanceof TokensEsgotadosError) {
+    return { error_code: 'tokens_esgotados', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
+  }
   if (err instanceof LlmBudgetExceededError) {
     return { error_code: 'orcamento_esgotado', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
   }
@@ -1494,6 +1514,8 @@ async function registrarFalha(
     origem: string;
     latencyMs: number;
     erro: unknown;
+    /** Linha de erro tem zero tokens; o valor só deixa a origem visível. */
+    chaveDaInstalacao?: boolean;
   },
 ): Promise<void> {
   const { error_code, error_message, http_status } = normalizarErro(d.erro);
@@ -1501,8 +1523,8 @@ async function registrarFalha(
     `insert into llm_calls
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
-        status, error_code, error_message, http_status, origem_da_escolha, agent_id)
-     values ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, 0, null, $8, 'erro', $9, $10, $11, $12, $13)`,
+        status, error_code, error_message, http_status, origem_da_escolha, agent_id, chave_da_instalacao)
+     values ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, 0, null, $8, 'erro', $9, $10, $11, $12, $13, $14)`,
     [
       d.input.tenantId,
       d.input.leadId ?? null,
@@ -1517,6 +1539,7 @@ async function registrarFalha(
       http_status,
       d.origem,
       d.input.agentId ?? null,
+      d.chaveDaInstalacao ?? false,
     ],
   );
 }

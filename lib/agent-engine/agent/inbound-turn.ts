@@ -73,6 +73,7 @@ import { blocoDaRespostaFalada, resolverVozDoTurno } from './voz-do-turno';
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import {
   LlmBudgetExceededError,
+  TokensEsgotadosError,
   runModelCall,
   tool,
   type LlmEdgeConfig,
@@ -860,6 +861,19 @@ export const RESUMO_DO_HANDOFF_POR_ORCAMENTO =
 export const TITULO_DO_HANDOFF_POR_ORCAMENTO = 'Teto de gasto com IA atingido — assumir a conversa';
 
 /**
+ * A mesma passagem quando quem parou a IA foi a COTA DE TOKENS do plano
+ * (spec 2026-12-28-planos-em-tokens, decisão 6). Texto próprio porque o gesto
+ * é outro: não há teto da organização para ajustar, há tokens a comprar.
+ */
+export const RESUMO_DO_HANDOFF_POR_TOKENS =
+  'A IA parou de responder porque os tokens de IA do plano desta organização acabaram — ' +
+  'o lead NÃO pediu atendimento humano e não foi avisado. Assuma a conversa; a IA volta na ' +
+  'virada do ciclo ou quando entrarem tokens extras, e então use "Devolver ao automático" no ' +
+  'cabeçalho da conversa.';
+
+export const TITULO_DO_HANDOFF_POR_TOKENS = 'Tokens de IA do plano esgotados — assumir a conversa';
+
+/**
  * Título do item da Central do handoff por SUSPEITA de opt-out (#1713).
  *
  * Ele descreve só a ação que existe HOJE, e é o mesmo nos dois caminhos que
@@ -954,6 +968,12 @@ export async function comHandoffSeOrcamentoAcabar<T>(
      */
     avisarLead: () => Promise<DesfechoDoAviso>;
     log: Logger;
+    /**
+     * Turno de follow-up (`followup_turn`). Só muda o desfecho de
+     * `TokensEsgotadosError`: follow-up PULA a rodada (relança, a fila cancela
+     * com o motivo) em vez de passar a conversa — o cliente não pediu nada.
+     */
+    turnoDeFollowup?: boolean;
   },
   chamada: () => Promise<T>,
 ): Promise<T> {
@@ -961,6 +981,11 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     return await chamada();
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
+    const porTokens = err instanceof TokensEsgotadosError;
+    if (porTokens && ctx.turnoDeFollowup === true) {
+      ctx.log.warn('follow-up pulado — tokens de IA do plano esgotados', { motivo: 'tokens_esgotados' });
+      throw err;
+    }
     const doCheckpoint = await ctx.briefingDoCheckpoint();
     // AVISA antes de silenciar — ver a nota de ORDEM no gatilho determinístico:
     // `performHumanHandoff` arma a trava que o gate de envio lê, então a única
@@ -974,7 +999,9 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     // passagem"), que reprovava a versão anterior desta linha.
     let aviso: DesfechoDoAviso;
     try {
-      aviso = await ctx.avisarLead();
+      // Tokens esgotados: decisão 6 da spec — passagem SEM mensagem nova ao
+      // cliente final. O aviso de código do teto de gasto não sai.
+      aviso = porTokens ? { avisado: false, porque: 'tokens_esgotados' } : await ctx.avisarLead();
     } catch (erroDoAviso) {
       ctx.log.warn('aviso ao lead falhou antes da passagem por orçamento', {
         error:
@@ -988,7 +1015,7 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     // aqui, e é o ponto: o motivo do desvio é justamente não haver orçamento.
     const briefing: BriefingDaPassagem = {
       ...doCheckpoint,
-      body: `${RESUMO_DO_HANDOFF_POR_ORCAMENTO}\n\n${doCheckpoint.body}`,
+      body: `${porTokens ? RESUMO_DO_HANDOFF_POR_TOKENS : RESUMO_DO_HANDOFF_POR_ORCAMENTO}\n\n${doCheckpoint.body}`,
     };
     await performHumanHandoff(
       ctx.pool,
@@ -996,7 +1023,7 @@ export async function comHandoffSeOrcamentoAcabar<T>(
       {
         reason: HANDOFF_REASON_ORCAMENTO,
         conversationSummary: briefing.body,
-        inboxTitle: TITULO_DO_HANDOFF_POR_ORCAMENTO,
+        inboxTitle: porTokens ? TITULO_DO_HANDOFF_POR_TOKENS : TITULO_DO_HANDOFF_POR_ORCAMENTO,
         passagem: { origem: 'teto_de_gasto', motivoCodigo: 'orcamento_de_ia', briefing },
         avisoAoLead: aviso,
         log: ctx.log,
@@ -2135,6 +2162,7 @@ export async function runAgentTurn(
         conversationId: input.conversationId,
         briefingDoCheckpoint: () =>
           briefingDoCheckpointDuravel(pool, job.organization_id, leadIdDoJob, logDaEscolta),
+        turnoDeFollowup: job.kind === 'followup_turn',
         // O canal nasce DENTRO da closure: instanciá-lo aqui faria todo turno feliz
         // pagar por um adapter que só o caminho de erro usa. Sem `agentActorId` de
         // propósito — quando o teto estoura antes da primeira chamada, não houve

@@ -56,6 +56,9 @@ const O_QUE_FAZER: Record<string, string> = {
     "A IA parou porque o gasto do mês atingiu o limite que você definiu. Ajuste o limite (ou desligue a parada) em Uso de IA › Orçamento.",
   // A outra recusa deliberada: o ponto aponta para um endereço escolhido pela
   // empresa, e a chave que ia junto era a da instalação (decisão 22-a).
+  // A cota de TOKENS do plano (spec 2026-12-28-planos-em-tokens): outra recusa deliberada.
+  tokens_esgotados:
+    "A IA parou porque os tokens de IA do plano acabaram. Ela volta na virada do ciclo ou quando entrarem tokens extras — fale com quem vende o seu plano.",
   endereco_exige_chave_da_empresa:
     "A chamada foi recusada porque este ponto usa um endereço próprio e a empresa não tem chave cadastrada para ele — a chave da instalação não vai para endereço escolhido pela empresa. Cadastre a chave da empresa em Agente de IA › Provedores, ou tire o endereço próprio do ponto.",
   erro_desconhecido:

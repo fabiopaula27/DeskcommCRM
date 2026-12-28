@@ -5717,6 +5717,9 @@ export const DICIONARIO: Traducoes = {
   "A IA parou porque o gasto do mês atingiu o limite que você definiu. Ajuste o limite (ou desligue a parada) em Uso de IA › Orçamento.": {
     es: "La IA se detuvo porque el gasto del mes llegó al límite que definiste. Ajusta el límite (o desactiva el corte) en Uso de IA › Presupuesto.",
   },
+  "A IA parou porque os tokens de IA do plano acabaram. Ela volta na virada do ciclo ou quando entrarem tokens extras — fale com quem vende o seu plano.": {
+    es: "La IA se detuvo porque se acabaron los tokens de IA del plan. Vuelve al cambiar el ciclo o cuando entren tokens extra; habla con quien te vende el plan.",
+  },
   "A chamada foi recusada porque este ponto usa um endereço próprio e a empresa não tem chave cadastrada para ele — a chave da instalação não vai para endereço escolhido pela empresa. Cadastre a chave da empresa em Agente de IA › Provedores, ou tire o endereço próprio do ponto.": {
     es: "Se rechazó la llamada porque este punto usa una dirección propia y la empresa no tiene una clave registrada para esa dirección. La clave de la instalación no se envía a direcciones que elige la empresa. Registra la clave de la empresa en Agente de IA › Proveedores o quita la dirección propia del punto.",
   },
