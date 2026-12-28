@@ -260,3 +260,53 @@ describe("qualificação por etapa", () => {
     ).toMatchObject({ detail: "outro_evento" });
   });
 });
+
+describe("qualificação ao nascer na etapa e pulados registrados", () => {
+  const nasceu: EventRow = {
+    ...row,
+    event_type: "lead.created",
+    payload: { pipeline_id: "p", stage_id: ETAPA },
+  };
+
+  it("lead.created numa etapa com regra envia, e depois mover para ela não repete", async () => {
+    expect(await conversaoDeQualificacaoHandler.handle(nasceu)).toMatchObject({ status: "ok" });
+    expect(registros.QualifiedLead).toMatchObject({ status: "sent", event_occurred_at: ocorridoEm });
+    expect((await conversaoDeQualificacaoHandler.handle(row)).detail).toBe("ja_enviada");
+    expect(mocks.enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it("lead.created numa etapa sem regra fica quieto", async () => {
+    const r = await conversaoDeQualificacaoHandler.handle({
+      ...nasceu,
+      payload: { stage_id: OUTRA },
+    });
+    expect(r.detail).toBe("etapa_sem_qualificacao");
+    expect(registros).toEqual({});
+  });
+
+  it("sem atribuição grava skipped/sem_atribuicao no Google", async () => {
+    mocks.atribuicao.mockResolvedValue({ temAtribuicao: false, motivo: "sem_atribuicao" });
+    const r = await conversaoDeQualificacaoHandler.handle(row);
+    expect(r.detail).toBe("sem_atribuicao");
+    expect(mocks.enviar).not.toHaveBeenCalled();
+    expect(registros.QualifiedLead).toMatchObject({
+      status: "skipped",
+      reason: "sem_atribuicao",
+      platform: "google_ads",
+      organization_id: "org",
+    });
+  });
+
+  it("anterior à configuração grava skipped sem retrato", async () => {
+    const r = await conversaoDeQualificacaoHandler.handle({
+      ...row,
+      created_at: "2026-09-24T00:00:00.000Z",
+    });
+    expect(r.detail).toBe("anterior_a_configuracao");
+    expect(registros.QualifiedLead).toMatchObject({
+      status: "skipped",
+      reason: "anterior_a_configuracao",
+    });
+    expect(registros.QualifiedLead?.event_occurred_at).toBeUndefined();
+  });
+});

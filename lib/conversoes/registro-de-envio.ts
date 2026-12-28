@@ -127,3 +127,29 @@ export async function registraEnvio(
     throw new Error("Não foi possível persistir o resultado da conversão.");
   }
 }
+
+/**
+ * Motivos de pulo que são do LEAD — os únicos que deixam linha `skipped`. Pulos
+ * do sistema (outro evento, etapa sem regra, origem de outra plataforma, já
+ * enviado) não têm o que mostrar e continuam sem linha.
+ */
+export const MOTIVOS_DE_PULO_DO_LEAD = [
+  "sem_atribuicao",
+  "sem_contato",
+  "plataforma_desconhecida",
+  "anterior_a_configuracao",
+] as const;
+export type MotivoDePuloDoLead = (typeof MOTIVOS_DE_PULO_DO_LEAD)[number];
+
+/**
+ * Grava o pulo — mas nunca por cima de um `sent` (relido aqui, falha fechada).
+ * Um `sent`/`error` posterior sobrescreve o `skipped` pelo upsert normal.
+ */
+export async function registraPulado(
+  admin: SupabaseClient,
+  registro: Omit<RegistroDeEnvio, "status" | "motivo"> & { motivo: MotivoDePuloDoLead },
+): Promise<void> {
+  const atual = await lerRegistro(admin, registro.organizationId, registro.leadId, registro.evento);
+  if (atual?.status === "sent") return;
+  await registraEnvio(admin, { ...registro, status: "skipped" });
+}

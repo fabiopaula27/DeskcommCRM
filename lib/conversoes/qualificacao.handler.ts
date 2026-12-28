@@ -18,12 +18,12 @@
  * envio — quando aconteceu e qual ação —, nunca a regra de agora: mudar a regra
  * depois não pode redirecionar uma conversão antiga para outra ação.
  */
-import { z } from "zod";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { NomeDoEvento } from "@/lib/plataformas-de-anuncio/types";
 import { processarConversao } from "./envio.handler";
-import { lerRegistro } from "./registro-de-envio";
+import { etapaDoEvento, EVENTOS_DE_ENTRADA_NA_ETAPA } from "./etapa-do-evento";
+import { lerRegistro, registraPulado } from "./registro-de-envio";
 import { canalAtende, canalDoLead, ehEventoDeEtapa, lerRegraDaEtapa } from "./regras-google";
 
 const KEY = "conversoes.qualificacao";
@@ -66,12 +66,13 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       return await enviar(row, evento, registro.event_occurred_at, registro.google_action_id);
     }
 
-    if (row.event_type !== "lead.stage_changed") return ignorar("outro_evento");
-    const etapaId = z.uuid().safeParse(row.payload.to_stage_id);
-    if (!etapaId.success || !row.created_at || !Number.isFinite(Date.parse(row.created_at)))
+    if (row.event_type !== "lead.stage_changed" && row.event_type !== "lead.created")
+      return ignorar("outro_evento");
+    const etapaId = await etapaDoEvento(admin, row);
+    if (!etapaId || !row.created_at || !Number.isFinite(Date.parse(row.created_at)))
       return ignorar("sem_etapa_ou_data");
 
-    const regra = await lerRegraDaEtapa(admin, row.organization_id, etapaId.data);
+    const regra = await lerRegraDaEtapa(admin, row.organization_id, etapaId);
     if (!regra || !regra.enabled) return ignorar("etapa_sem_qualificacao");
 
     const registro = await lerRegistro(
@@ -89,14 +90,26 @@ async function handle(row: EventRow): Promise<HandlerResult> {
         registro.google_action_id,
       );
 
-    if (Date.parse(row.created_at) < Date.parse(regra.configuredAt))
+    if (Date.parse(row.created_at) < Date.parse(regra.configuredAt)) {
+      // Pulo do lead: fica no livro-razão, SEM o retrato (momento/evento), para
+      // que uma entrada futura já com a regra envie com o momento novo — e o
+      // reenvio desta linha não ache o que mandar.
+      await registraPulado(admin, {
+        organizationId: row.organization_id,
+        leadId: row.entity_id,
+        plataforma: "google_ads",
+        evento: regra.eventName as NomeDoEvento,
+        motivo: "anterior_a_configuracao",
+        eventoId: `${row.entity_id}:${regra.eventName}`,
+      });
       return ignorar("anterior_a_configuracao");
+    }
 
     const { data: etapa, error: erroEtapa } = await admin
       .from("crm_stages")
       .select("id")
       .eq("organization_id", row.organization_id)
-      .eq("id", etapaId.data)
+      .eq("id", etapaId)
       .eq("is_won", false)
       .eq("is_lost", false)
       .maybeSingle();
@@ -122,6 +135,6 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 export const conversaoDeQualificacaoHandler: EventHandler = {
   key: KEY,
   naOrgParada: "pula",
-  events: ["lead.stage_changed", "ad_conversion.retry_requested"],
+  events: [...EVENTOS_DE_ENTRADA_NA_ETAPA, "ad_conversion.retry_requested"],
   handle,
 };

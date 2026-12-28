@@ -60,7 +60,7 @@ import {
   ehEventoDeEtapaMeta,
   rotuloDoEventoDaMeta,
 } from "./regras-meta";
-import { lerRegistro, registraEnvio } from "./registro-de-envio";
+import { lerRegistro, registraEnvio, registraPulado } from "./registro-de-envio";
 
 const CONSUMER_KEY = "conversoes.venda";
 
@@ -148,7 +148,30 @@ export async function processarConversao(
           atribuicao: { plataforma: registro.platform, cliqueDeOrigem: "", telefone: null },
         }
       : await lerAtribuicao(admin, row.organization_id, lead.contact_id);
-  if (!leitura.temAtribuicao) return ok("skipped", leitura.motivo);
+  if (!leitura.temAtribuicao) {
+    // Evento de ETAPA pulado por motivo do lead fica no livro-razão como
+    // `skipped` — senão o Rastreador diz "nenhuma pendência" com leads de
+    // anúncio que nunca saíram. A venda (Purchase) segue como antes.
+    if (qualificacao)
+      await registraPulado(admin, {
+        organizationId: row.organization_id,
+        leadId: lead.id,
+        plataforma: qualificacao.eventoMeta ? "meta_ads" : "google_ads",
+        evento: EVENTO,
+        motivo: leitura.motivo,
+        eventoId: `${lead.id}:${EVENTO}`,
+        valorCentavos: null,
+        moeda: null,
+        ocorridoEm: registro?.event_occurred_at ?? qualificacao.ocorridoEm,
+        ...(qualificacao.googleActionId || registro?.google_action_id
+          ? { googleActionId: registro?.google_action_id ?? qualificacao.googleActionId }
+          : {}),
+        ...(qualificacao.eventoMeta || registro?.meta_event_name
+          ? { metaEventName: registro?.meta_event_name ?? qualificacao.eventoMeta }
+          : {}),
+      });
+    return ok("skipped", leitura.motivo);
+  }
 
   const { plataforma, cliqueDeOrigem, telefone } = leitura.atribuicao;
   // Presente só na captura de PÁGINA (formulário): o ramo do protocolo
