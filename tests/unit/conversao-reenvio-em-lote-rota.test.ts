@@ -1,0 +1,95 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { POST } from "@/app/api/v1/conversions/retry-bulk/route";
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { audit } from "@/lib/audit";
+import { requireRole } from "@/lib/auth/require-role";
+import type * as historico from "@/lib/conversoes/historico";
+import { listarReenviaveis } from "@/lib/conversoes/historico";
+import { requireSupportWrite } from "@/lib/impersonate/support";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
+vi.mock("@/lib/conversoes/historico", async (original) => ({
+  ...(await original<typeof historico>()),
+  listarReenviaveis: vi.fn(),
+}));
+
+const rpc = vi.fn();
+const pedir = (corpo: unknown) =>
+  POST(new Request("https://example.test/api/v1/conversions/retry-bulk", { method: "POST", body: JSON.stringify(corpo) }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(requireSupportWrite).mockResolvedValue(null);
+  vi.mocked(requireRole).mockResolvedValue({ ok: true, org: { orgId: "org-da-sessao" }, user: { id: "admin" } } as never);
+  vi.mocked(createAdminClient).mockReturnValue({ rpc } as never);
+  vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, count: 1, limit: 10 } as never);
+  vi.mocked(listarReenviaveis).mockResolvedValue({
+    itens: [
+      { leadId: "l1", evento: "Purchase" },
+      { leadId: "l2", evento: "MetaEtapa:11111111-1111-4111-8111-111111111111" },
+    ],
+    elegiveis: 2,
+  });
+  rpc.mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({ data: false, error: null });
+});
+
+describe("reenvio em lote", () => {
+  it("prévia não agenda nada", async () => {
+    const r = await pedir({ filtros: { plataforma: "meta_ads" }, confirmar: false });
+    expect(r.status).toBe(200);
+    expect((await r.json()).data).toMatchObject({ elegiveis: 2, a_reenviar: 2, agendados: 0 });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("usa a org da sessão, exige admin como a rota por linha, chama a mesma RPC e audita cada agendado", async () => {
+    const r = await pedir({ filtros: { plataforma: "meta_ads", organization_id: "atacante" }, confirmar: true });
+    expect(r.status).toBe(200);
+    expect((await r.json()).data).toMatchObject({ agendados: 1, a_reenviar: 2 });
+    expect(requireRole).toHaveBeenCalledWith("admin", expect.anything());
+    expect(vi.mocked(listarReenviaveis).mock.calls[0]![1]).toBe("org-da-sessao");
+    expect(vi.mocked(listarReenviaveis).mock.calls[0]![2]).toMatchObject({ plataforma: "meta_ads" });
+    expect(rpc).toHaveBeenNthCalledWith(1, "fn_solicitar_reenvio_conversao", { p_org: "org-da-sessao", p_lead: "l1" });
+    expect(rpc).toHaveBeenNthCalledWith(2, "fn_solicitar_reenvio_conversao", {
+      p_org: "org-da-sessao",
+      p_lead: "l2",
+      p_event: "MetaEtapa:11111111-1111-4111-8111-111111111111",
+    });
+    expect(audit).toHaveBeenCalledOnce();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "ad_conversion.retry_requested", organizationId: "org-da-sessao", resourceId: "l1" }),
+    );
+  });
+
+  it("suporte sem escrita para antes de qualquer efeito", async () => {
+    vi.mocked(requireSupportWrite).mockResolvedValue(new Response(null, { status: 403 }) as never);
+    expect((await pedir({ filtros: {}, confirmar: true })).status).toBe(403);
+    expect(listarReenviaveis).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("papel insuficiente é recusado", async () => {
+    vi.mocked(requireRole).mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) } as never);
+    expect((await pedir({ filtros: {}, confirmar: true })).status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("limite de taxa responde 429 com Retry-After", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 11, limit: 10 } as never);
+    const r = await pedir({ filtros: {}, confirmar: true });
+    expect(r.status).toBe(429);
+    expect(r.headers.get("Retry-After")).toBeTruthy();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("corpo inválido é 400 antes do banco", async () => {
+    expect((await pedir({ filtros: { situacao: 3 }, confirmar: "sim" })).status).toBe(400);
+    expect(listarReenviaveis).not.toHaveBeenCalled();
+  });
+});

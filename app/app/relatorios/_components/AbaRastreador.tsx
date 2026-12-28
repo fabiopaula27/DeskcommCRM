@@ -6,6 +6,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { useRelatorio, type Indisponivel } from "@/hooks/relatorios/useRelatorio";
 import { rotuloDoMotivo, type DadosDoRastreador, type Plataforma, type ResumoDaPlataforma, type TipoDeConversao } from "@/lib/relatorios/rastreador";
 
+import { DicaDoIndicador } from "@/app/app/relatorio-de-atendimento/_components/Kpi";
+
 import { AvisoDaAba, Bloco, Carregando, Numero, Vazio } from "./blocos/Blocos";
 import { formatarMoeda, formatarNumero, formatarPct, rotuloDoDia } from "./blocos/formato";
 import type { FiltrosDoRelatorio } from "./RelatoriosClient";
@@ -30,10 +32,44 @@ const MOTIVO: Record<string, string> = {
   evento_de_teste: "Enviado em modo de teste",
 };
 
-function LinhaDoResumo({ rotulo, valor }: { rotulo: string; valor: string }) {
+/** O que cada número conta, numa frase (o círculo (i)). */
+export const DEFINICAO: Record<string, string> = {
+  Leads: "Contatos que chegaram no período, com ou sem rastreio de anúncio.",
+  "Com rastreio": "Contatos do período que chegaram com a marca de um anúncio da Meta ou do Google.",
+  "Sem rastreio": "Contatos do período sem marca de anúncio: vieram de outro canal ou a origem se perdeu.",
+  Vendas: "Negócios ganhos no período; a plataforma é a da origem real do contato.",
+  "Taxa de conversão": "Vendas do período divididas pelos leads do período.",
+  "Leads do anúncio": "Contatos do período que chegaram rastreados por esta plataforma.",
+  "Cliques capturados na página": "Cliques em anúncio da Meta registrados pela sua página no período.",
+  "Cliques capturados (gclid)": "Cliques em anúncio do Google (gclid) registrados pela sua página no período.",
+  Receita: "Soma do valor dos negócios ganhos no período vindos desta plataforma.",
+  Enviados: "Eventos aceitos pela plataforma no período; um lead pode gerar mais de um.",
+  Pendentes: "Eventos ainda em processamento ou aguardando a confirmação da plataforma.",
+  Pulados: "Eventos que o sistema não enviou por um motivo do lead, como falta de identificador do anúncio.",
+  Recusados: "Eventos que a plataforma recusou; o motivo está no Histórico de envios.",
+  "Enviados por tipo de conversão": "Eventos aceitos no período, separados pelo momento do funil que os gerou.",
+  "Por que não foi enviado": "Eventos do período que não saíram, agrupados pelo motivo gravado.",
+  "Vendas de outras origens enviadas à Meta": "Vendas de contatos que não vieram da Meta e mesmo assim foram enviadas a ela.",
+  "Vendas sem clique enviadas pelo telefone": "Vendas enviadas ao Google pelo telefone do contato, sem clique capturado.",
+};
+
+/** Título de seção com o (i); `texto` e `definicao` já vêm traduzidos. */
+function Titulo({ texto, definicao }: { texto: string; definicao?: string }) {
+  return (
+    <h3 className="mt-4 mb-1 flex items-center gap-1 text-xs font-semibold text-text">
+      {texto}
+      {definicao ? <DicaDoIndicador definicao={definicao} rotulo={texto} /> : null}
+    </h3>
+  );
+}
+
+function LinhaDoResumo({ rotulo, valor, definicao }: { rotulo: string; valor: string; definicao?: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-border py-2 text-sm last:border-b-0">
-      <span className="text-text-muted">{rotulo}</span>
+      <span className="flex items-center gap-1 text-text-muted">
+        {rotulo}
+        {definicao ? <DicaDoIndicador definicao={definicao} rotulo={rotulo} /> : null}
+      </span>
       <span className="font-semibold tabular-nums text-text">{valor}</span>
     </div>
   );
@@ -59,24 +95,27 @@ function ColunaDaPlataforma({
   tipos: TipoDeConversao[];
 }) {
   const t = useT();
+  const def = (k: string) => (DEFINICAO[k] ? t(DEFINICAO[k]) : undefined);
+  const extra = t(rotuloDoExtra);
   const maior = Math.max(1, ...tipos.map((x) => x.total));
   return (
     <Bloco titulo={nome} descricao={t("Leads que chegaram rastreados por esta plataforma e o que foi enviado a ela.")}>
       <div className="mb-3 h-1 w-12 rounded-full" style={{ background: cor }} aria-hidden />
-      <LinhaDoResumo rotulo={t("Leads do anúncio")} valor={formatarNumero(p.leads)} />
-      <LinhaDoResumo rotulo={t(rotuloDosCliques)} valor={formatarNumero(p.cliques)} />
-      <LinhaDoResumo rotulo={t("Vendas")} valor={formatarNumero(p.vendas)} />
-      <LinhaDoResumo rotulo={t("Receita")} valor={formatarMoeda(p.receita_cents, moeda)} />
+      <LinhaDoResumo rotulo={t("Leads do anúncio")} valor={formatarNumero(p.leads)} definicao={def("Leads do anúncio")} />
+      <LinhaDoResumo rotulo={t(rotuloDosCliques)} valor={formatarNumero(p.cliques)} definicao={def(rotuloDosCliques)} />
+      <LinhaDoResumo rotulo={t("Vendas")} valor={formatarNumero(p.vendas)} definicao={def("Vendas")} />
+      <LinhaDoResumo rotulo={t("Receita")} valor={formatarMoeda(p.receita_cents, moeda)} definicao={def("Receita")} />
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Numero rotulo={t("Enviados")} valor={formatarNumero(p.enviados)} tom="sucesso" />
-        <Numero rotulo={t("Pendentes")} valor={formatarNumero(p.pendentes)} tom="alerta" />
-        <Numero rotulo={t("Pulados")} valor={formatarNumero(p.pulados)} />
-        <Numero rotulo={t("Recusados")} valor={formatarNumero(p.recusados)} />
+        <Numero rotulo={t("Enviados")} valor={formatarNumero(p.enviados)} definicao={def("Enviados")} tom="sucesso" />
+        <Numero rotulo={t("Pendentes")} valor={formatarNumero(p.pendentes)} definicao={def("Pendentes")} tom="alerta" />
+        <Numero rotulo={t("Pulados")} valor={formatarNumero(p.pulados)} definicao={def("Pulados")} />
+        <Numero rotulo={t("Recusados")} valor={formatarNumero(p.recusados)} definicao={def("Recusados")} />
       </div>
-      <p className="mt-2 text-xs text-text-muted">
-        {t(rotuloDoExtra)}: {formatarNumero(p.extras)}
+      <p className="mt-2 flex items-center gap-1 text-xs text-text-muted">
+        {extra}: {formatarNumero(p.extras)}
+        {def(rotuloDoExtra) ? <DicaDoIndicador definicao={def(rotuloDoExtra)!} rotulo={extra} /> : null}
       </p>
-      <h3 className="mt-4 mb-1 text-xs font-semibold text-text">{t("Enviados por tipo de conversão")}</h3>
+      <Titulo texto={t("Enviados por tipo de conversão")} definicao={def("Enviados por tipo de conversão")} />
       {tipos.length === 0 ? (
         <p className="text-xs text-text-muted">{t("Nenhum envio no período.")}</p>
       ) : (
@@ -98,7 +137,7 @@ function ColunaDaPlataforma({
           ))}
         </ul>
       )}
-      <h3 className="mt-4 mb-1 text-xs font-semibold text-text">{t("Por que não foi enviado")}</h3>
+      <Titulo texto={t("Por que não foi enviado")} definicao={def("Por que não foi enviado")} />
       {p.motivos.length === 0 ? (
         <p className="text-xs text-text-muted">{t("Nenhuma pendência no período.")}</p>
       ) : (
@@ -124,16 +163,17 @@ export function AbaRastreador({ filtros, moeda }: { filtros: FiltrosDoRelatorio;
   const d = data.data as DadosDoRastreador | Indisponivel;
   if (!d.disponivel) return <AvisoDaAba texto={d.motivo} />;
 
+  const def = (k: string) => (DEFINICAO[k] ? t(DEFINICAO[k]) : undefined);
   const temLead = d.por_dia.some((p) => p.meta + p.google + p.sem > 0);
 
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <Numero rotulo={t("Leads")} valor={formatarNumero(d.leads)} tom="destaque" />
-        <Numero rotulo={t("Com rastreio")} valor={formatarNumero(d.com_rastreio)} tom="sucesso" />
-        <Numero rotulo={t("Sem rastreio")} valor={formatarNumero(d.sem_rastreio)} tom="alerta" />
-        <Numero rotulo={t("Vendas")} valor={formatarNumero(d.vendas)} />
-        <Numero rotulo={t("Taxa de conversão")} valor={formatarPct(d.taxa)} />
+        <Numero rotulo={t("Leads")} valor={formatarNumero(d.leads)} definicao={def("Leads")} tom="destaque" />
+        <Numero rotulo={t("Com rastreio")} valor={formatarNumero(d.com_rastreio)} definicao={def("Com rastreio")} tom="sucesso" />
+        <Numero rotulo={t("Sem rastreio")} valor={formatarNumero(d.sem_rastreio)} definicao={def("Sem rastreio")} tom="alerta" />
+        <Numero rotulo={t("Vendas")} valor={formatarNumero(d.vendas)} definicao={def("Vendas")} />
+        <Numero rotulo={t("Taxa de conversão")} valor={formatarPct(d.taxa)} definicao={def("Taxa de conversão")} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

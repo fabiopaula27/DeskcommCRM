@@ -63,13 +63,18 @@ import { LinkDoNegocio } from "./_linkDoNegocio";
 import { HistoricoDeEnvios } from "./_historico";
 import { HistoricoDeCliques } from "./_historicoCliques";
 import { lerHistoricoDeCliques } from "@/lib/conversoes/historico-de-cliques";
-import { DiagnosticoGoogle } from "./_diagnostico";
+import { DiagnosticoGoogle, VerificarEnvio } from "./_diagnostico";
 import {
   lerDiagnosticoGoogle,
   lerFiltros,
   lerHistorico,
+  lerOpcoesDeEvento,
+  listarReenviaveis,
   rotuloDoEvento,
 } from "@/lib/conversoes/historico";
+import { lerVerificacao, type Verificacao } from "@/lib/conversoes/verificacao";
+import { periodoPadrao } from "@/lib/relatorios/periodo";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { FormularioDeCapturaDeUtm } from "./_formCapturaDeUtm";
 import { FormularioDeConversoes } from "./_form";
 import { FormularioDeConversoesGoogle } from "./_formGoogle";
@@ -152,7 +157,7 @@ export default async function ConversoesPage({
     // O `slug` é o `[org]` da rota pública, e não está no `ActiveOrg`.
     admin
       .from("organizations")
-      .select("slug, settings, meta_lead_birth_enabled_at")
+      .select("slug, settings, meta_lead_birth_enabled_at, timezone")
       .eq("id", activeOrg.orgId)
       .maybeSingle(),
     lerEstadoDaCaptura(admin, "google_ads_landing_pages", activeOrg.orgId),
@@ -181,6 +186,7 @@ export default async function ConversoesPage({
     slug: string | null;
     settings?: unknown;
     meta_lead_birth_enabled_at?: unknown;
+    timezone?: string | null;
   } | null;
   const slug = linhaDaOrganizacao?.slug ?? null;
   // Página / WABA gravadas pela tela (#2098) — a MESMA leitura que a credencial
@@ -223,6 +229,16 @@ export default async function ConversoesPage({
     aba === "historico"
       ? await lerHistorico(admin, activeOrg.orgId, filtrosDoHistorico).catch(() => null)
       : null;
+  const t = (texto: string) => traduzir(texto, user.idioma);
+  // O filtro Evento lista só o que já saiu, com o nome do Rastreador. Falha
+  // aqui não derruba o histórico: o filtro fica só com "Todos os eventos".
+  const opcoesDeEvento =
+    aba === "historico" ? await lerOpcoesDeEvento(admin, activeOrg.orgId, t).catch(() => []) : [];
+  // A prévia do "Reenviar não enviados": quantos da lista filtrada sairiam.
+  const reenviaveis =
+    aba === "historico"
+      ? await listarReenviaveis(admin, activeOrg.orgId, filtrosDoHistorico).catch(() => null)
+      : null;
   const historicoCliques =
     aba === "historico"
       ? await lerHistoricoDeCliques(admin, activeOrg.orgId).catch(() => null)
@@ -239,6 +255,20 @@ export default async function ConversoesPage({
         }).catch(() => null)
       : null;
 
+  // "Verificar envio": o período padrão do Rastreador, no fuso da organização,
+  // para os números baterem com o que a pessoa vê em Relatórios.
+  const fusoDaOrganizacao = fusoUtilizavel(linhaDaOrganizacao?.timezone);
+  const periodoDaVerificacao = periodoPadrao(new Date(), fusoDaOrganizacao);
+  let verificacao: Verificacao | null = null;
+  let erroDaVerificacao = false;
+  if (aba === "diagnostico" && parametros.verificar === "1") {
+    verificacao = await lerVerificacao(admin, activeOrg.orgId, {
+      from: new Date(periodoDaVerificacao.from),
+      to: new Date(periodoDaVerificacao.to),
+    }).catch(() => null);
+    erroDaVerificacao = verificacao === null;
+  }
+
   const links =
     aba === "links" ? await listarLinks(admin, activeOrg.orgId).catch(() => null) : null;
   const metricas =
@@ -248,7 +278,6 @@ export default async function ConversoesPage({
     .map((c) => c.phone_number)
     .filter((n): n is string => Boolean(n));
   const idioma = user.idioma;
-  const t = (texto: string) => traduzir(texto, idioma);
 
   /**
    * O exemplo do link é GERADO aqui, e não escrito à mão.
@@ -323,6 +352,8 @@ export default async function ConversoesPage({
               total={historico.total}
               filtros={filtrosDoHistorico}
               regras={rotulosDeEtapa}
+              opcoesDeEvento={opcoesDeEvento}
+              reenviaveis={reenviaveis}
               idioma={idioma}
             />
             {historicoCliques ? (
@@ -341,13 +372,26 @@ export default async function ConversoesPage({
           </p>
         )
       ) : aba === "diagnostico" ? (
-        diagnostico ? (
-          <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
-        ) : (
-          <p className="rounded-md border p-4 text-sm">
-            {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
-          </p>
-        )
+        <div className="flex flex-col gap-8">
+          <VerificarEnvio
+            verificacao={verificacao}
+            erro={erroDaVerificacao}
+            fuso={fusoDaOrganizacao}
+            periodo={{
+              de: periodoDaVerificacao.from,
+              // `to` é exclusivo (meia-noite de amanhã): mostra o dia de hoje.
+              ate: new Date(new Date(periodoDaVerificacao.to).getTime() - 1).toISOString(),
+            }}
+            idioma={idioma}
+          />
+          {diagnostico ? (
+            <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
+          ) : (
+            <p className="rounded-md border p-4 text-sm">
+              {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
+            </p>
+          )}
+        </div>
       ) : (
         <>
           {erroDoGoogle && (

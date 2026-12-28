@@ -38,6 +38,38 @@ export function variacaoDoKpi(
   return { tipo: "mudou", delta, sobe, melhora: menorEMelhor ? !sobe : sobe };
 }
 
+/**
+ * O círculo (i) com a definição de um número, numa frase. Abre no hover e no
+ * foco do teclado; o toque alterna. Reusado pelo Rastreador e pelo Diagnóstico
+ * de Conversões: um padrão só para "o que é este número?".
+ */
+export function DicaDoIndicador({ definicao, rotulo }: { definicao: string; rotulo?: string }) {
+  const t = useT();
+  const [aberto, setAberto] = useState(false);
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip open={aberto} onOpenChange={setAberto}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={rotulo ? `${t("O que é este indicador?")} ${rotulo}` : t("O que é este indicador?")}
+            onClick={(e) => {
+              e.preventDefault();
+              setAberto((a) => !a);
+            }}
+            className="rounded text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <Info className="size-3.5" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs">
+          {definicao}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 export function Kpi({
   rotulo,
   valor,
@@ -58,31 +90,12 @@ export function Kpi({
 }) {
   const t = useT();
   const idioma = useTagDeIdioma();
-  const [aberto, setAberto] = useState(false);
   const v = variacaoDoKpi(valor, anterior, menorEMelhor, formato === "pct");
   return (
     <div className="rounded-lg border border-border bg-surface p-4 shadow-xs break-inside-avoid">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-text-muted">{rotulo}</p>
-        {/* Tooltip do repo: abre no hover e no foco do teclado; o toque alterna. */}
-        <TooltipProvider delayDuration={150}>
-          <Tooltip open={aberto} onOpenChange={setAberto}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label={t("O que é este indicador?")}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setAberto((a) => !a);
-                }}
-                className="rounded text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
-              >
-                <Info className="size-3.5" aria-hidden />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">{definicao}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <DicaDoIndicador definicao={definicao} />
       </div>
       <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-text">
         {formatarValor(valor, formato, idioma)}

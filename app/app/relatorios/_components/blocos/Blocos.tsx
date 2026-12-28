@@ -23,6 +23,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/hooks/i18n/useT";
 import type { Variacao } from "@/lib/relatorios/series";
+import { DicaDoIndicador } from "@/app/app/relatorio-de-atendimento/_components/Kpi";
 
 import { CORES, formatarNumero, rotuloDoDia } from "./formato";
 
@@ -59,10 +60,13 @@ export function Numero({
   rotulo,
   valor,
   tom = "neutro",
+  definicao,
 }: {
   rotulo: string;
   valor: string;
   tom?: "neutro" | "destaque" | "sucesso" | "alerta";
+  /** Uma frase: o que este número conta. Vira o círculo (i). */
+  definicao?: string;
 }) {
   const cor = {
     neutro: "text-text",
@@ -72,7 +76,10 @@ export function Numero({
   }[tom];
   return (
     <div className="min-w-[7rem] rounded-md border border-border bg-bg px-3 py-2">
-      <p className="text-[11px] text-text-muted">{rotulo}</p>
+      <div className="flex items-start justify-between gap-1">
+        <p className="text-[11px] text-text-muted">{rotulo}</p>
+        {definicao ? <DicaDoIndicador definicao={definicao} rotulo={rotulo} /> : null}
+      </div>
       <p className={`mt-0.5 text-lg font-semibold tabular-nums ${cor}`}>{valor}</p>
     </div>
   );

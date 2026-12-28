@@ -9,6 +9,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { carregarRotulosDoRastreador } from "@/lib/relatorios/rastreador-rotulos";
+import type { ContextoDeRotulos } from "@/lib/relatorios/rastreador";
+
 import { listarRegrasGoogle, type RegraDeConversaoGoogle } from "./regras-google";
 
 export const PERIODOS = ["hoje", "24h", "7d", "30d", "tudo"] as const;
@@ -94,9 +97,10 @@ export function lerFiltros(bruto: Record<string, string | undefined>): FiltrosDo
   return {
     periodo: um(PERIODOS, bruto.periodo, "30d"),
     situacao: um(SITUACOES, bruto.situacao, "todas"),
-    evento: /^(Purchase|QualifiedLead|LeadSubmitted|(Meta)?Etapa:[0-9a-f-]{36})$/.test(evento)
-      ? evento
-      : "",
+    // Todo nome que o livro-razão grava: os fixos (Purchase, PurchaseOutraOrigem,
+    // PurchaseSemCliqueGoogle, LeadSubmitted...) e os de etapa. A lista antiga
+    // deixava de fora os de "outra origem" e "sem clique", e o filtro sumia calado.
+    evento: EVENTO_DO_LIVRO.test(evento) ? evento : "",
     plataforma: um(["", "google_ads", "meta_ads"] as const, bruto.plataforma, ""),
     // Só letras, números, espaço e pontuação comum: vai para um ilike.
     busca: (bruto.busca ?? "")
@@ -107,22 +111,22 @@ export function lerFiltros(bruto: Record<string, string | undefined>): FiltrosDo
   };
 }
 
-export async function lerHistorico(
-  admin: SupabaseClient,
+/** Formato de `event_name` do livro-razão; vai para um `.eq`, nunca para SQL cru. */
+const EVENTO_DO_LIVRO = /^([A-Za-z]{1,40}|(Meta)?Etapa:[0-9a-f-]{36})$/;
+
+/**
+ * Os filtros escolhidos, sobre uma consulta de `ad_conversion_dispatches` que já
+ * embute `crm_leads!inner(...)`. Uma só implementação para a lista e para o
+ * reenvio em lote: o lote age exatamente sobre o que a pessoa está vendo.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- builder do PostgREST, tipado pela tabela
+function aplicarFiltros<Q extends Record<string, any>>(
+  consulta: Q,
   organizationId: string,
-  filtros: FiltrosDoHistorico,
-  agora: Date = new Date(),
-): Promise<{ linhas: LinhaDoHistorico[]; total: number }> {
-  let q = admin
-    .from("ad_conversion_dispatches")
-    .select(
-      "id, lead_id, platform, event_name, status, reason, detail, event_id, remote_request_id, google_action_id, value_cents, currency, event_occurred_at, attempted_at, crm_leads!inner(title)",
-      { count: "exact" },
-    )
-    .eq("organization_id", organizationId);
-
-  q = q.eq("crm_leads.organization_id", organizationId);
-
+  filtros: Omit<FiltrosDoHistorico, "pagina">,
+  agora: Date,
+): Q {
+  let q = consulta.eq("organization_id", organizationId).eq("crm_leads.organization_id", organizationId);
   const inicio = inicioDoPeriodo(filtros.periodo, agora);
   if (inicio) q = q.gte("attempted_at", inicio);
   if (filtros.evento) q = q.eq("event_name", filtros.evento);
@@ -144,6 +148,26 @@ export async function lerHistorico(
       q = q.eq("status", "skipped").not("reason", "in", `(${MOTIVOS_AGUARDANDO.join(",")})`);
       break;
   }
+  return q;
+}
+
+export async function lerHistorico(
+  admin: SupabaseClient,
+  organizationId: string,
+  filtros: FiltrosDoHistorico,
+  agora: Date = new Date(),
+): Promise<{ linhas: LinhaDoHistorico[]; total: number }> {
+  const q = aplicarFiltros(
+    admin
+      .from("ad_conversion_dispatches")
+      .select(
+        "id, lead_id, platform, event_name, status, reason, detail, event_id, remote_request_id, google_action_id, value_cents, currency, event_occurred_at, attempted_at, crm_leads!inner(title)",
+        { count: "exact" },
+      ),
+    organizationId,
+    filtros,
+    agora,
+  );
 
   const de = (filtros.pagina - 1) * TAMANHO_DA_PAGINA;
   const { data, count, error } = await q
@@ -203,6 +227,165 @@ export function rotuloDoEvento(
   const regra = regras.find((r) => r.eventName === evento);
   if (regra) return regra.label;
   return evento === "QualifiedLead" ? "Lead qualificado" : "Etapa do funil";
+}
+
+// ── Opções do filtro Evento ─────────────────────────────────────────────────
+
+const ROTULO_FIXO_DO_EVENTO: Record<string, string> = {
+  Purchase: "Compra",
+  PurchaseOutraOrigem: "Compra de outra origem",
+  PurchaseSemCliqueGoogle: "Compra sem clique (telefone)",
+  LeadSubmitted: "Lead",
+  Lead: "Lead",
+  QualifiedLead: "Lead qualificado",
+};
+
+const NOME_DA_PLATAFORMA: Record<string, string> = { meta_ads: "Meta", google_ads: "Google" };
+
+/**
+ * O nome legível de um evento enviado, no vocabulário do Rastreador. `t`
+ * traduz só as partes fixas: o nome da etapa é do usuário.
+ */
+export function rotuloLegivelDoEvento(
+  evento: string,
+  ctx: ContextoDeRotulos,
+  t: (texto: string) => string = (x) => x,
+): string {
+  if (Object.hasOwn(ROTULO_FIXO_DO_EVENTO, evento)) return t(ROTULO_FIXO_DO_EVENTO[evento]!);
+  if (evento.startsWith("MetaEtapa:")) {
+    const nome = ctx.etapas.get(evento.slice("MetaEtapa:".length));
+    return nome ? `${t("Etapa")}: ${nome}` : t("Etapa removida");
+  }
+  if (evento.startsWith("Etapa:")) {
+    const nome = ctx.regrasGoogle.get(evento) ?? ctx.etapas.get(evento.slice("Etapa:".length));
+    return nome ?? t("Etapa removida");
+  }
+  return evento;
+}
+
+export interface OpcaoDeEvento {
+  valor: string;
+  rotulo: string;
+}
+
+/**
+ * As opções do filtro Evento: só nomes que já tiveram envio aceito. A lista
+ * antiga era fixa mais as regras de hoje, e escolher um evento que nunca saiu
+ * (ou cuja regra mudou) devolvia uma lista vazia sem explicação.
+ */
+export function opcoesDeEventoEnviado(
+  linhas: { event_name: string; platform: string }[],
+  ctx: ContextoDeRotulos,
+  t: (texto: string) => string = (x) => x,
+): OpcaoDeEvento[] {
+  const plataformas = new Map<string, Set<string>>();
+  for (const l of linhas) {
+    const p = plataformas.get(l.event_name) ?? new Set<string>();
+    p.add(l.platform);
+    plataformas.set(l.event_name, p);
+  }
+  return [...plataformas.entries()]
+    .map(([valor, ps]) => {
+      const base = rotuloLegivelDoEvento(valor, ctx, t);
+      const unica = ps.size === 1 ? NOME_DA_PLATAFORMA[[...ps][0]!] : undefined;
+      return { valor, rotulo: unica ? `${base} (${unica})` : base };
+    })
+    .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR"));
+}
+
+/** Lê do livro-razão (só a organização da sessão) os eventos já enviados. */
+export async function lerOpcoesDeEvento(
+  admin: SupabaseClient,
+  organizationId: string,
+  t?: (texto: string) => string,
+): Promise<OpcaoDeEvento[]> {
+  const [enviados, ctx] = await Promise.all([
+    admin
+      .from("ad_conversion_dispatches")
+      .select("event_name, platform")
+      .eq("organization_id", organizationId)
+      .eq("status", "sent")
+      .limit(50_000),
+    carregarRotulosDoRastreador(admin, organizationId).catch(
+      (): ContextoDeRotulos => ({ etapas: new Map(), regrasGoogle: new Map() }),
+    ),
+  ]);
+  if (enviados.error) throw new Error("Não foi possível ler os eventos enviados.");
+  return opcoesDeEventoEnviado(
+    (enviados.data ?? []) as { event_name: string; platform: string }[],
+    ctx,
+    t,
+  );
+}
+
+// ── Reenvio em lote ─────────────────────────────────────────────────────────
+
+/** Quantos eventos um clique de "Reenviar não enviados" agenda, no máximo. */
+export const LIMITE_DO_LOTE = 200;
+/** Quantas linhas filtradas o lote examina para achar as elegíveis. */
+const VARREDURA_DO_LOTE = 5_000;
+
+/** Os eventos que `fn_solicitar_reenvio_conversao` aceita (o mesmo whitelist da RPC). */
+const EVENTO_REENVIAVEL = /^(Purchase|QualifiedLead|LeadSubmitted|(Meta)?Etapa:[0-9a-f-]{36})$/;
+
+/**
+ * Tentou sair e não saiu: falhou, ou foi pulado já com o retrato do momento
+ * (quando aconteceu + qual evento). Linha que espera a plataforma (ou já tem
+ * reprocessamento pedido) não entra; `sent` nunca. É o filtro da RPC por linha,
+ * no lado de cá — a RPC confere de novo e recusa o que não couber.
+ */
+export function ehReenviavel(l: {
+  status: string;
+  reason: string | null;
+  event_name: string;
+  event_occurred_at: string | null;
+}): boolean {
+  if (!EVENTO_REENVIAVEL.test(l.event_name)) return false;
+  if (l.status === "error") return true;
+  if (l.status !== "skipped" || !l.event_occurred_at) return false;
+  return !(l.reason && (MOTIVOS_AGUARDANDO as readonly string[]).includes(l.reason));
+}
+
+export interface ItemDoLote {
+  leadId: string;
+  evento: string;
+}
+
+/**
+ * As linhas da lista FILTRADA que o lote reenvia, até `LIMITE_DO_LOTE`. Nunca
+ * inventa evento: só o que já tem linha no livro-razão.
+ */
+export async function listarReenviaveis(
+  admin: SupabaseClient,
+  organizationId: string,
+  filtros: Omit<FiltrosDoHistorico, "pagina">,
+  agora: Date = new Date(),
+): Promise<{ itens: ItemDoLote[]; elegiveis: number }> {
+  const { data, error } = await aplicarFiltros(
+    admin
+      .from("ad_conversion_dispatches")
+      .select("lead_id, event_name, status, reason, event_occurred_at, crm_leads!inner(title)"),
+    organizationId,
+    filtros,
+    agora,
+  )
+    .in("status", ["error", "skipped"])
+    .order("attempted_at", { ascending: false })
+    .limit(VARREDURA_DO_LOTE);
+  if (error) throw new Error("Não foi possível ler os envios a reenviar.");
+  const elegiveis = (
+    (data ?? []) as {
+      lead_id: string;
+      event_name: string;
+      status: string;
+      reason: string | null;
+      event_occurred_at: string | null;
+    }[]
+  ).filter(ehReenviavel);
+  return {
+    itens: elegiveis.slice(0, LIMITE_DO_LOTE).map((l) => ({ leadId: l.lead_id, evento: l.event_name })),
+    elegiveis: elegiveis.length,
+  };
 }
 
 // ── Diagnóstico ─────────────────────────────────────────────────────────────

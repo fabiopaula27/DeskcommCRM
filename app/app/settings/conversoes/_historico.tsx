@@ -14,6 +14,7 @@ import {
   TAMANHO_DA_PAGINA,
   type FiltrosDoHistorico,
   type LinhaDoHistorico,
+  type OpcaoDeEvento,
   type Situacao,
 } from "@/lib/conversoes/historico";
 import { MOTIVO_LEGIVEL } from "@/lib/conversoes/estado-da-conexao";
@@ -23,6 +24,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 
 import { ReprocessarConversao } from "./_reprocessar";
 import { LinkDoNegocio } from "./_linkDoNegocio";
+import { ReenviarEmLote } from "./_reenviarEmLote";
 
 const ROTULO_DO_PERIODO: Record<(typeof PERIODOS)[number], string> = {
   hoje: "Hoje",
@@ -59,6 +61,8 @@ export function HistoricoDeEnvios({
   total,
   filtros,
   regras,
+  opcoesDeEvento = [],
+  reenviaveis = null,
   idioma,
 }: {
   linhas: LinhaDoHistorico[];
@@ -66,17 +70,20 @@ export function HistoricoDeEnvios({
   filtros: FiltrosDoHistorico;
   /** O nome de cada evento de etapa (Google e Meta), para o filtro e a tabela. */
   regras: Pick<RegraDeConversaoGoogle, "eventName" | "label">[];
+  /** Só os eventos que já tiveram envio aceito, com o nome do Rastreador. */
+  opcoesDeEvento?: OpcaoDeEvento[];
+  /** A prévia do lote sobre os filtros atuais; null quando não deu para ler. */
+  reenviaveis?: { elegiveis: number; itens: unknown[] } | null;
   idioma: Idioma;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
   const paginas = Math.max(1, Math.ceil(total / TAMANHO_DA_PAGINA));
-  const eventos = [
-    { valor: "Purchase", rotulo: "Compra" },
-    { valor: "PurchaseOutraOrigem", rotulo: "Compra (outra origem, na Meta)" },
-    { valor: "PurchaseSemCliqueGoogle", rotulo: "Compra sem clique (Google, pelo telefone)" },
-    { valor: "LeadSubmitted", rotulo: "Nascimento por anúncio" },
-    ...regras.map((r) => ({ valor: r.eventName, rotulo: r.label })),
-  ];
+  // O evento escolhido continua na lista mesmo se ainda não tiver envio aceito
+  // (link compartilhado, filtro de falhas): sumir com ele mentiria sobre o filtro.
+  const eventos =
+    filtros.evento && !opcoesDeEvento.some((o) => o.valor === filtros.evento)
+      ? [...opcoesDeEvento, { valor: filtros.evento, rotulo: "" }]
+      : opcoesDeEvento;
   const rotuloVisivel = (evento: string) => {
     if (!evento.startsWith("MetaEtapa:")) return t(rotuloDoEvento(evento, regras));
     const nome = regras.find((r) => r.eventName === evento)?.label;
@@ -137,7 +144,7 @@ export function HistoricoDeEnvios({
             <option value="">{t("Todos os eventos")}</option>
             {eventos.map((e) => (
               <option key={e.valor} value={e.valor}>
-                {rotuloVisivel(e.valor)}
+                {e.rotulo || rotuloVisivel(e.valor)}
               </option>
             ))}
           </select>
@@ -171,9 +178,25 @@ export function HistoricoDeEnvios({
         </button>
       </form>
 
-      <p className="text-sm text-muted-foreground" data-testid="historico-total">
-        {total} {t(total === 1 ? "envio" : "envios")}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground" data-testid="historico-total">
+          {total} {t(total === 1 ? "envio" : "envios")}
+        </p>
+        {reenviaveis && reenviaveis.elegiveis > 0 && (
+          <ReenviarEmLote
+            filtros={{
+              periodo: filtros.periodo,
+              situacao: filtros.situacao,
+              evento: filtros.evento,
+              plataforma: filtros.plataforma,
+              busca: filtros.busca,
+            }}
+            aReenviar={reenviaveis.itens.length}
+            elegiveis={reenviaveis.elegiveis}
+            idioma={idioma}
+          />
+        )}
+      </div>
 
       {linhas.length === 0 ? (
         <p className="rounded-md border p-4 text-sm text-muted-foreground">
