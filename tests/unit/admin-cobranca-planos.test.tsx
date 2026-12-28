@@ -16,7 +16,7 @@ import { PlanosDaInstalacao, type PlanoDaTela } from "@/app/admin/(protected)/co
 
 const PLANO: PlanoDaTela = {
   id: "cccccccc-0000-4000-8000-000000000001", nome: "Básico", preco_cents: 4990, intervalo: "mes", trial_dias: 14,
-  max_assentos: 3, max_canais: null, teto_ia_usd_cents: null, padrao_no_cadastro: false, oferecido_ao_cliente: true, arquivado_em: null,
+  max_assentos: 3, max_canais: null, teto_ia_usd_cents: null, tokens_ia_mes: null, padrao_no_cadastro: false, oferecido_ao_cliente: true, arquivado_em: null,
 };
 
 beforeEach(() => {
@@ -31,7 +31,7 @@ async function preencher(u: ReturnType<typeof userEvent.setup>, preco: string) {
   await u.type(screen.getByLabelText("Preço (R$)"), preco);
   await u.clear(screen.getByLabelText("Dias de teste grátis"));
   await u.type(screen.getByLabelText("Dias de teste grátis"), "7");
-  await u.type(screen.getByLabelText("Máximo de pessoas"), "5");
+  await u.type(screen.getByLabelText("Usuários incluídos"), "5");
 }
 
 describe("Planos da instalação", () => {
@@ -43,7 +43,7 @@ describe("Planos da instalação", () => {
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
     expect(h.post).toHaveBeenCalledWith("/api/v1/admin/cobranca/planos", {
       nome: "Pro", preco_cents: 9990, intervalo: "mes", trial_dias: 7,
-      max_assentos: 5, max_canais: null, teto_ia_usd_cents: null,
+      max_assentos: 5, max_canais: null, tokens_ia_mes: null,
     });
     expect(h.refresh).toHaveBeenCalled();
   });
@@ -87,5 +87,50 @@ describe("Planos da instalação", () => {
     rerender(<PlanosDaInstalacao planos={[{ ...PLANO, oferecido_ao_cliente: false }]} />);
     expect(screen.getByText("Só você atribui")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mostrar às empresas" })).toBeTruthy();
+  });
+
+  it("⭐ tokens: campo em milhões vira tokens inteiros; o teto em US$ sumiu do formulário", async () => {
+    const u = userEvent.setup();
+    render(<PlanosDaInstalacao planos={[]} />);
+    expect(screen.queryByLabelText("Teto de uso de IA por mês (US$)")).toBeNull();
+    await preencher(u, "99,90");
+    await u.type(screen.getByLabelText("Tokens de IA por mês"), "2,5");
+    await u.click(screen.getByRole("button", { name: "Salvar plano" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(h.post.mock.calls[0]![1]).toMatchObject({ tokens_ia_mes: 2_500_000 });
+  });
+
+  it("⭐ tokens: texto que não é número não vira 'sem limite' calado", async () => {
+    const u = userEvent.setup();
+    render(<PlanosDaInstalacao planos={[]} />);
+    await preencher(u, "99,90");
+    await u.type(screen.getByLabelText("Tokens de IA por mês"), "muitos");
+    await u.click(screen.getByRole("button", { name: "Salvar plano" }));
+    expect(h.post).not.toHaveBeenCalled();
+    expect(h.erro).toHaveBeenCalled();
+  });
+
+  it("⭐ salvar plano antigo não toca no teto em US$: a chave nem vai no corpo", async () => {
+    const u = userEvent.setup();
+    render(<PlanosDaInstalacao planos={[{ ...PLANO, teto_ia_usd_cents: 5000 }]} />);
+    await u.click(screen.getByRole("button", { name: "Editar" }));
+    await u.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(h.patch).toHaveBeenCalledTimes(1));
+    expect(h.patch.mock.calls[0]![1]).not.toHaveProperty("teto_ia_usd_cents");
+    expect(h.patch.mock.calls[0]![1]).toMatchObject({ tokens_ia_mes: null });
+  });
+
+  it("editar plano com tokens carrega a cota em milhões", async () => {
+    const u = userEvent.setup();
+    render(<PlanosDaInstalacao planos={[{ ...PLANO, tokens_ia_mes: 3_000_000 }]} />);
+    await u.click(screen.getByRole("button", { name: "Editar" }));
+    expect((screen.getByLabelText("Tokens de IA por mês") as HTMLInputElement).value).toBe("3");
+  });
+
+  it("a linha do plano mostra Usuários e IA em tokens; o teto US$ só aparece em plano sem tokens", () => {
+    const { rerender } = render(<PlanosDaInstalacao planos={[{ ...PLANO, max_assentos: 1, max_canais: 1, tokens_ia_mes: 3_000_000, teto_ia_usd_cents: 5000 }]} />);
+    expect(screen.getByText(/Usuários: 1 · Números conectados: 1 · IA: 3 mi tokens\/mês/)).toBeTruthy();
+    rerender(<PlanosDaInstalacao planos={[{ ...PLANO, tokens_ia_mes: null, teto_ia_usd_cents: 5000 }]} />);
+    expect(screen.getByText(/IA: .*50/)).toBeTruthy();
   });
 });

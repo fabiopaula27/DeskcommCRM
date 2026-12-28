@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { cadastroExigeEscolhaDePlano } from "@/lib/cobranca/cadastro";
+import { milhoesParaTokens, tokensParaMilhoes } from "@/lib/cobranca/tokens";
 import type { Intervalo } from "@/lib/cobranca/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { novoPlanoSchema } from "@/lib/schemas/cobranca-plano";
@@ -25,6 +26,7 @@ export interface PlanoDaTela {
   max_assentos: number | null;
   max_canais: number | null;
   teto_ia_usd_cents: number | null;
+  tokens_ia_mes: number | null;
   padrao_no_cadastro: boolean;
   /** false = só o dono atribui (plano negociado): a empresa não o vê nem o escolhe. */
   oferecido_ao_cliente: boolean;
@@ -38,18 +40,26 @@ interface Campos {
   trial_dias: string;
   max_assentos: string;
   max_canais: string;
-  teto_ia: string;
+  tokens: string;
 }
 
-const VAZIO: Campos = { nome: "", preco: "", intervalo: "mes", trial_dias: "14", max_assentos: "", max_canais: "", teto_ia: "" };
+const VAZIO: Campos = { nome: "", preco: "", intervalo: "mes", trial_dias: "14", max_assentos: "", max_canais: "", tokens: "" };
 const AVISO_DE_CAMPOS =
   "Confira os campos do plano: preço a partir de R$ 5,00, teste grátis de 0 a 90 dias e limites a partir de 1.";
 
 const centavos = (v: string) => Math.round(Number(v.replace(",", ".")) * 100);
 const inteiroOuNulo = (v: string) => (v.trim() === "" ? null : Number(v));
 const decimal = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+/** A cota em milhões, como se digita: 3.000.000 → "3"; 2.500.000 → "2,5". */
+const emMilhoes = (tokens: number) => String(tokens / 1_000_000).replace(".", ",");
+/** Vazio = sem limite (null). Texto que não é número positivo vira 0, que o schema recusa (não vira "ilimitado" calado). */
+const tokensDoCampo = (v: string) => (v.trim() === "" ? null : (milhoesParaTokens(v) ?? 0));
 
-/** O corpo que as rotas de plano recebem. Campo de limite vazio = sem limite (null). */
+/**
+ * O corpo que as rotas de plano recebem. Campo de limite vazio = sem limite
+ * (null). `teto_ia_usd_cents` NÃO sai daqui: o campo foi tirado do formulário
+ * e o valor que o plano já tem fica como está (PATCH parcial).
+ */
 function corpoDoPlano(c: Campos) {
   return {
     nome: c.nome.trim(),
@@ -58,7 +68,7 @@ function corpoDoPlano(c: Campos) {
     trial_dias: Number(c.trial_dias),
     max_assentos: inteiroOuNulo(c.max_assentos),
     max_canais: inteiroOuNulo(c.max_canais),
-    teto_ia_usd_cents: c.teto_ia.trim() === "" ? null : centavos(c.teto_ia),
+    tokens_ia_mes: tokensDoCampo(c.tokens),
   };
 }
 
@@ -70,7 +80,7 @@ function camposDe(p: PlanoDaTela): Campos {
     trial_dias: String(p.trial_dias),
     max_assentos: p.max_assentos === null ? "" : String(p.max_assentos),
     max_canais: p.max_canais === null ? "" : String(p.max_canais),
-    teto_ia: p.teto_ia_usd_cents === null ? "" : decimal(p.teto_ia_usd_cents),
+    tokens: p.tokens_ia_mes === null ? "" : emMilhoes(p.tokens_ia_mes),
   };
 }
 
@@ -160,7 +170,7 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
-            <Label htmlFor="plano-assentos">{t("Máximo de pessoas")}</Label>
+            <Label htmlFor="plano-assentos">{t("Usuários incluídos")}</Label>
             <Input id="plano-assentos" inputMode="numeric" {...campo("max_assentos")} />
           </div>
           <div className="space-y-1">
@@ -169,8 +179,11 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
           </div>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
-          <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />
+          <Label htmlFor="plano-ia">{t("Tokens de IA por mês")}</Label>
+          <Input id="plano-ia" inputMode="decimal" aria-describedby="plano-ia-dica" {...campo("tokens")} />
+          <p id="plano-ia-dica" className="text-xs text-muted-foreground">
+            {t("Em milhões de tokens, por exemplo 3 ou 2,5. Vazio = sem limite.")}
+          </p>
         </div>
         <p className="text-xs text-muted-foreground">{t("Deixe um limite vazio para não limitar.")}</p>
         <div className="flex flex-wrap gap-2">
@@ -217,8 +230,12 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                     {brl.format(p.preco_cents / 100)} {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
                   </p>
                   <p className="text-muted-foreground">
-                    {t("Pessoas")}: {limite(p.max_assentos)} · {t("Números conectados")}: {limite(p.max_canais)} · {t("IA")}:{" "}
-                    {p.teto_ia_usd_cents === null ? t("sem limite") : usd.format(p.teto_ia_usd_cents / 100)}
+                    {t("Usuários")}: {limite(p.max_assentos)} · {t("Números conectados")}: {limite(p.max_canais)} · {t("IA")}:{" "}
+                    {p.tokens_ia_mes !== null
+                      ? `${tokensParaMilhoes(p.tokens_ia_mes)} ${t("tokens/mês")}`
+                      : p.teto_ia_usd_cents !== null
+                        ? usd.format(p.teto_ia_usd_cents / 100)
+                        : t("sem limite")}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

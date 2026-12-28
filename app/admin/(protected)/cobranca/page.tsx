@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
+import { CreditarTokens } from "@/components/admin/cobranca/CreditarTokens";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
+import { lerSaldoDeTokens, tokensParaMilhoes } from "@/lib/cobranca/tokens";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
@@ -78,6 +80,20 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
   const quando = (v: string | null) => (v ? data.format(new Date(v)) : "—");
   const agora = new Date();
 
+  // Saldo de extras por empresa. A tela é do dono e a lista é curta: uma leitura por linha.
+  // Falha de leitura não derruba a aba (é informação de apoio): vira "—".
+  const extras = new Map<string, string>(
+    await Promise.all(
+      pagantes.map(async (c): Promise<[string, string]> => {
+        try {
+          return [c.id, tokensParaMilhoes((await lerSaldoDeTokens(admin, c.id)).extras_disponiveis)];
+        } catch {
+          return [c.id, "—"];
+        }
+      }),
+    ),
+  );
+
   const clientesDaTela =
     pagantes.length === 0 ? (
       <p className="text-sm text-muted-foreground">{t("Nenhuma empresa paga ainda. Atribua um plano no painel da empresa, em Tenants.")}</p>
@@ -93,6 +109,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
               <th className="pr-4 font-medium">{t("Em atraso desde")}</th>
               <th className="pr-4 font-medium">{t("Última leitura")}</th>
               <th className="pr-4 font-medium">{t("Problema")}</th>
+              <th className="pr-4 font-medium">{t("Tokens extras")}</th>
               <th><span className="sr-only">{t("Abrir")}</span></th>
             </tr>
           </thead>
@@ -112,8 +129,10 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
                   <td className={a.estado === "em_atraso" ? "pr-4 text-error-fg" : "pr-4"}>{a.estado === "em_atraso" ? quando(a.vencida_desde) : "—"}</td>
                   <td className={atrasada ? "pr-4 text-error-fg" : "pr-4"}>{a.provedor ? quando(a.relida_em) : "—"}</td>
                   <td className="pr-4">{a.ultimo_erro ? t(ROTULO_DO_ERRO[a.ultimo_erro]) : "—"}</td>
+                  <td className="pr-4">{extras.get(c.id) ?? "—"}</td>
                   <td className="py-1">
                     <div className="flex flex-wrap items-center gap-2">
+                      <CreditarTokens tenantId={c.id} empresa={c.display_name} saldo={extras.get(c.id) ?? "—"} />
                       {a.link_de_pagamento && <CopiarLinkDePagamento link={a.link_de_pagamento} />}
                       <Link href={`/admin/tenants/${c.id}`} className="underline">{t("Abrir")}</Link>
                     </div>

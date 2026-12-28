@@ -1239,6 +1239,8 @@ export const AUDIT_ACTIONS = [
   // desligada em /admin/sistema, com quantas suspensas foram liberadas.
   "cobranca.plano_salvo",
   "cobranca.plano_arquivado",
+  // Crédito (ou estorno) manual de tokens de IA numa empresa (planos em tokens).
+  "cobranca.tokens_creditados",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
   "cobranca.isencao_definida",
