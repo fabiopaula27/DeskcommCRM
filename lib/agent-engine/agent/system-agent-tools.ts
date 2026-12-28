@@ -248,8 +248,8 @@ function descricaoDeProdutos(o: OpcoesDeProdutos): string {
     INSTRUCAO_DA_FONTE[o.fonte],
     ...(o.padrao
       ? [
-          `Item pedido que NÃO tem equivalente no catálogo: não o descarte — informe-o em itens_sem_catalogo com nome e preco_unit_cents (obrigatório, em centavos, o valor citado na fonte).`,
-          `O sistema lança todos juntos numa linha do produto "${o.padrao.nome}" e anota os nomes no negócio. Não use itens_sem_catalogo para item que existe no catálogo.`,
+          `Item pedido que NÃO tem equivalente no catálogo: não o descarte — informe-o em itens_sem_catalogo com nome e preco_unit_cents (em centavos, o valor citado na fonte; sem preço na fonte, omita — nunca invente).`,
+          `O sistema lança todos juntos numa linha do produto "${o.padrao.nome}" e anota os nomes no negócio. Não use itens_sem_catalogo para item que existe no catálogo, e não ponha "${o.padrao.nome}" em itens.`,
         ]
       : []),
     "Catálogo:",
@@ -276,7 +276,7 @@ export function ferramentasLocais(p: PortasLocais, produtos?: OpcoesDeProdutos):
               .array(
                 z.object({
                   nome: z.string().trim().min(1).max(120),
-                  preco_unit_cents: z.number().int().min(0),
+                  preco_unit_cents: z.number().int().min(0).optional(),
                   quantidade: z.number().positive().max(1_000_000).optional(),
                 }),
               )

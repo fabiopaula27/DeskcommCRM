@@ -53,7 +53,11 @@ export const RUN_COLUMNS =
 
 export const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type Referencias = { pipeline_ids?: string[]; credential_id?: string | null };
+export type Referencias = {
+  pipeline_ids?: string[];
+  credential_id?: string | null;
+  permissions?: { produtos_padrao_id?: string | null } | null;
+};
 
 /**
  * Confere que os funis e a credencial pertencem à organização. Devolve o nome
@@ -63,7 +67,7 @@ export async function referenciaInvalida(
   admin: SupabaseClient,
   organizationId: string,
   refs: Referencias,
-): Promise<"pipeline_ids" | "credential_id" | null> {
+): Promise<"pipeline_ids" | "credential_id" | "produtos_padrao_id" | null> {
   const ids = [...new Set(refs.pipeline_ids ?? [])];
   if (ids.length > 0) {
     const { data, error } = await admin
@@ -83,6 +87,18 @@ export async function referenciaInvalida(
       .maybeSingle();
     if (error) throw new Error("falha ao conferir credencial");
     if (!data) return "credential_id";
+  }
+  const padrao = refs.permissions?.produtos_padrao_id;
+  if (padrao) {
+    const { data, error } = await admin
+      .from("catalog_products")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("id", padrao)
+      .eq("ativo", true)
+      .maybeSingle();
+    if (error) throw new Error("falha ao conferir produto padrão");
+    if (!data) return "produtos_padrao_id";
   }
   return null;
 }

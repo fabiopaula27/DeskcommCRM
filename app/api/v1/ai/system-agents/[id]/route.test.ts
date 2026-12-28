@@ -64,6 +64,30 @@ describe("/api/v1/ai/system-agents/:id", () => {
     expect(r3.status).toBe(422);
   });
 
+  it("PATCH recusa produto padrão que não é desta organização ou está inativo (422)", async () => {
+    mockPapel("admin");
+    const a = makeAdmin((op: Op) => {
+      if (op.table === "catalog_products") return { data: null };
+      if (op.table !== "system_agents") return {};
+      if (op.op === "update") return { data: { ...LINHA, ...(op.payload as object) } };
+      return { data: LINHA };
+    });
+    vi.mocked(createAdminClient).mockReturnValue(a.client as never);
+    const { PATCH } = await import("./route");
+    const r = await PATCH(
+      new NextRequest(URL_, {
+        method: "PATCH",
+        body: JSON.stringify({ permissions: { produtos_padrao_id: "77777777-7777-4777-8777-777777777777" } }),
+      }),
+      ctx,
+    );
+    expect(r.status).toBe(422);
+    const consulta = a.ops.find((o) => o.table === "catalog_products");
+    expect(consulta?.filters).toContainEqual(["eq", "organization_id", ORG_ID]);
+    expect(consulta?.filters).toContainEqual(["eq", "ativo", true]);
+    expect(a.ops.some((o) => o.op === "update")).toBe(false);
+  });
+
   it("PATCH aceita produtos_padrao_id (uuid ou null), o preserva quando ausente e recusa lixo", async () => {
     const PADRAO = "11111111-1111-4111-8111-111111111111";
     mockPapel("admin");

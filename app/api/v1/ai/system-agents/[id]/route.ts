@@ -120,7 +120,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("internal_error", "Erro ao conferir funis e credencial.", 500, { requestId });
   }
   if (invalido) {
-    return fail("validation_failed", "Funil ou credencial não pertence a esta organização.", 422, {
+    return fail("validation_failed", "Funil, credencial ou produto padrão não pertence a esta organização (ou o produto está inativo).", 422, {
       requestId,
       details: { field: invalido },
     });

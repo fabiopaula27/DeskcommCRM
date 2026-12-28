@@ -46,7 +46,7 @@ import {
 } from "@/lib/agente-do-sistema/media-settings";
 import {
   LIMITE_DO_CATALOGO_NO_PROMPT,
-  colapsarSemCatalogo,
+  montarPedidos,
   notaDeSemCatalogo,
   planejarProdutos,
   type ItemExistente,
@@ -913,8 +913,8 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
         async produtos(pedidosDoCatalogo, semCatalogo) {
           // Item sem equivalente: UMA linha no produto padrão (só se ainda ativo — a consulta abaixo filtra `ativo`).
           const padraoId = agente.permissions.produtos_padrao_id;
-          const colapsado = padraoId && semCatalogo && semCatalogo.length > 0 ? colapsarSemCatalogo(padraoId, semCatalogo) : null;
-          const pedidos = colapsado ? [...pedidosDoCatalogo, colapsado.pedido] : pedidosDoCatalogo;
+          const { pedidos, nomes: nomesSemCatalogo } = montarPedidos(pedidosDoCatalogo, padraoId, semCatalogo);
+          const colapsado = nomesSemCatalogo.length > 0 && padraoId ? { padraoId, nomes: nomesSemCatalogo } : null;
           const client = await pool.connect();
           try {
             await client.query("begin");
@@ -980,7 +980,7 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
               ]);
             }
             await client.query("commit");
-            const lancado = colapsado ? plano.novos.find((n) => n.product_id === colapsado.pedido.product_id) : undefined;
+            const lancado = colapsado ? plano.novos.find((n) => n.product_id === colapsado.padraoId) : undefined;
             if (colapsado && lancado) {
               // Depois do commit: a nota é rastro, e falhar nela não desfaz o que já foi gravado.
               await registrarNota(notaDeSemCatalogo(lancado.nome, colapsado.nomes)).catch((err) =>

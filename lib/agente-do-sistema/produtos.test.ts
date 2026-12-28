@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PERMISSOES_PADRAO, normalizarPermissoes, systemAgentInputSchema } from "./config";
 import { ferramentasPermitidas } from "./regras";
-import { colapsarSemCatalogo, notaDeSemCatalogo, planejarProdutos, type ProdutoDoCatalogo } from "./produtos";
+import { colapsarSemCatalogo, montarPedidos, notaDeSemCatalogo, planejarProdutos, type ProdutoDoCatalogo } from "./produtos";
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const P2 = "22222222-2222-4222-8222-222222222222";
@@ -126,5 +126,33 @@ describe("colapsarSemCatalogo", () => {
     expect(r.novoValorCents).toBe(15000);
     const digitado = planejarProdutos({ pedidos: [c.pedido], catalogo, existentes: [], valorAtualCents: 99900 });
     expect(digitado.novoValorCents).toBeNull();
+  });
+});
+
+describe("montarPedidos (produto padrão)", () => {
+  it("com itens sem catálogo, o padrão vindo em itens é descartado e vale a linha somada", () => {
+    const r = montarPedidos(
+      [{ product_id: P1, quantidade: 1 }, { product_id: P2, quantidade: 1 }],
+      P1,
+      [{ nome: "espelho", preco_unit_cents: 15000 }],
+    );
+    expect(r.pedidos).toEqual([
+      { product_id: P2, quantidade: 1 },
+      { product_id: P1, quantidade: 1, preco_unit_cents: 15000 },
+    ]);
+    expect(r.nomes).toEqual(["espelho"]);
+  });
+  it("item sem preço fica de fora; todos sem preço → nada a lançar", () => {
+    const r = montarPedidos([], P1, [{ nome: "espelho" }, { nome: "moldura", preco_unit_cents: 2000 }]);
+    expect(r.pedidos).toEqual([{ product_id: P1, quantidade: 1, preco_unit_cents: 2000 }]);
+    expect(r.nomes).toEqual(["moldura"]);
+    const vazio = montarPedidos([{ product_id: P2, quantidade: 1 }], P1, [{ nome: "espelho" }]);
+    expect(vazio.pedidos).toEqual([{ product_id: P2, quantidade: 1 }]);
+    expect(vazio.nomes).toEqual([]);
+  });
+  it("sem padrão: pedidos como vieram", () => {
+    const r = montarPedidos([{ product_id: P1, quantidade: 1 }], null, [{ nome: "espelho", preco_unit_cents: 1 }]);
+    expect(r.pedidos).toEqual([{ product_id: P1, quantidade: 1 }]);
+    expect(r.nomes).toEqual([]);
   });
 });

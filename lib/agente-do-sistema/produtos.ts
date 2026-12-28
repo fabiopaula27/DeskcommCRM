@@ -27,7 +27,8 @@ export interface PedidoDeProduto {
 /** Item que o cliente pediu e que não tem equivalente no catálogo. */
 export interface ItemSemCatalogo {
   nome: string;
-  preco_unit_cents: number;
+  /** Sem preço na fonte → o item fica de fora (nunca inventar preço). */
+  preco_unit_cents?: number;
   quantidade?: number;
 }
 
@@ -39,14 +40,35 @@ export function colapsarSemCatalogo(
   produtoPadraoId: string,
   itens: ItemSemCatalogo[],
 ): { pedido: PedidoDeProduto; nomes: string[] } | null {
-  if (itens.length === 0) return null;
-  const soma = itens.reduce((acc, i) => acc + Math.round((i.quantidade ?? 1) * i.preco_unit_cents), 0);
+  const comPreco = itens.filter(
+    (i): i is ItemSemCatalogo & { preco_unit_cents: number } => typeof i.preco_unit_cents === "number",
+  );
+  if (comPreco.length === 0) return null;
+  const soma = comPreco.reduce((acc, i) => acc + Math.round((i.quantidade ?? 1) * i.preco_unit_cents), 0);
   const nomes: string[] = [];
-  for (const i of itens) {
+  for (const i of comPreco) {
     const nome = i.nome.trim();
     if (nome !== "" && !nomes.includes(nome)) nomes.push(nome);
   }
   return { pedido: { product_id: produtoPadraoId, quantidade: 1, preco_unit_cents: soma }, nomes };
+}
+
+/**
+ * Junta os pedidos do catálogo com a linha somada do produto padrão. Quando há
+ * linha somada, o padrão que veio em `itens` sai — senão a regra "primeira
+ * ocorrência vence" descartaria a soma e a nota mentiria.
+ */
+export function montarPedidos(
+  pedidosDoCatalogo: PedidoDeProduto[],
+  padraoId: string | null | undefined,
+  semCatalogo: ItemSemCatalogo[] | undefined,
+): { pedidos: PedidoDeProduto[]; nomes: string[] } {
+  const colapsado = padraoId && semCatalogo ? colapsarSemCatalogo(padraoId, semCatalogo) : null;
+  if (!colapsado) return { pedidos: pedidosDoCatalogo, nomes: [] };
+  return {
+    pedidos: [...pedidosDoCatalogo.filter((p) => p.product_id !== padraoId), colapsado.pedido],
+    nomes: colapsado.nomes,
+  };
 }
 
 export function notaDeSemCatalogo(nomeDoProdutoPadrao: string, nomes: string[]): string {
