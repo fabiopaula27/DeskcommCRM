@@ -119,7 +119,9 @@ export async function aoEsgotarTokens(orgId: string, agora: number = Date.now())
     // O saldo pode ter voltado (crédito do admin entre a recusa e esta leitura): sem aviso.
     if (saldo.restante === null || saldo.restante > 0) return;
     const { data: org } = await admin.from("organizations").select("locale").eq("id", orgId).maybeSingle();
-    await avisarTokens(admin, orgId, 100, saldo, normalizarIdioma((org as { locale?: string | null } | null)?.locale ?? null));
+    const avisou = await avisarTokens(admin, orgId, 100, saldo, normalizarIdioma((org as { locale?: string | null } | null)?.locale ?? null));
+    // Só memoriza quando o aviso foi aberto: falha do RPC (false) deixa a próxima recusa tentar de novo.
+    if (!avisou) return;
     const fim = saldo.fim_do_ciclo ? Date.parse(saldo.fim_do_ciclo) : Number.NaN;
     avisados.set(orgId, Number.isFinite(fim) ? Math.min(fim, agora + UMA_HORA_MS) : agora + UMA_HORA_MS);
   } catch (err) {

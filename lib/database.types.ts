@@ -16562,6 +16562,7 @@ export type Database = {
       };
       fn_saldo_de_fidelidade: { Args: { p_contact: string; p_org: string }; Returns: number };
       fn_saldo_de_tokens: { Args: { p_org: string }; Returns: Json };
+      fn_saldo_de_tokens_leitura: { Args: { p_org: string }; Returns: Json };
       fn_semear_tipos_de_agendamento: { Args: { p_organization_id: string }; Returns: number };
       fn_service_begin: {
         Args: { p_contact: string; p_observed?: Json; p_org: string; p_session?: string };

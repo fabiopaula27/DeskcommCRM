@@ -29,7 +29,7 @@ const corpoSchema = z.strictObject({
     .number()
     .int()
     .refine((n) => n !== 0, "A quantidade não pode ser zero.")
-    .refine((n) => Math.abs(n) <= Number.MAX_SAFE_INTEGER),
+    .refine((n) => Math.abs(n) <= 1e15, "No máximo 1.000.000.000.000.000 tokens por lançamento."),
   motivo: z.string().trim().min(1, "Informe o motivo.").max(500),
 });
 

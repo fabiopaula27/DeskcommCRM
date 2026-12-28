@@ -8,7 +8,7 @@ import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
 import { BarraDeTokens } from "@/components/cobranca/BarraDeTokens";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
 import { lerPainelDaAssinatura } from "@/lib/cobranca/painel";
-import { lerSaldoDeTokens, type SaldoDeTokens } from "@/lib/cobranca/tokens";
+import { lerSaldoDeTokensSoLeitura, type SaldoDeTokens } from "@/lib/cobranca/tokens";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -41,7 +41,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   let saldoDeTokens: SaldoDeTokens | null = null;
   if (painel?.assinatura && painel.plano) {
     try {
-      saldoDeTokens = await lerSaldoDeTokens(admin, activeOrg.orgId);
+      saldoDeTokens = await lerSaldoDeTokensSoLeitura(admin, activeOrg.orgId);
     } catch (e) {
       logger.warn("billing: saldo de tokens ilegível — sem barra de tokens", {
         organization_id: activeOrg.orgId,

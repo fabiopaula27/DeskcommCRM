@@ -5,7 +5,7 @@ import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDeP
 import { CreditarTokens } from "@/components/admin/cobranca/CreditarTokens";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
-import { lerSaldoDeTokens, tokensParaMilhoes } from "@/lib/cobranca/tokens";
+import { lerSaldoDeTokensSoLeitura, tokensParaMilhoes } from "@/lib/cobranca/tokens";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
@@ -86,7 +86,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
     await Promise.all(
       pagantes.map(async (c): Promise<[string, string]> => {
         try {
-          return [c.id, tokensParaMilhoes((await lerSaldoDeTokens(admin, c.id)).extras_disponiveis)];
+          return [c.id, tokensParaMilhoes((await lerSaldoDeTokensSoLeitura(admin, c.id)).extras_disponiveis)];
         } catch {
           return [c.id, "—"];
         }

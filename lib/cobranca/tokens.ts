@@ -39,6 +39,17 @@ export async function lerSaldoDeTokens(admin: SupabaseClient, orgId: string): Pr
   return esquemaSaldo.parse(data);
 }
 
+/**
+ * Mesmo saldo, SEM escrita (`fn_saldo_de_tokens_leitura`): para telas — faixa do topo,
+ * barra da Cobrança, painel do dono. Ler para mostrar não grava nem trava ciclo; quem
+ * grava é o gate (runModelCall) e a rodada diária, via `lerSaldoDeTokens`.
+ */
+export async function lerSaldoDeTokensSoLeitura(admin: SupabaseClient, orgId: string): Promise<SaldoDeTokens> {
+  const { data, error } = await admin.rpc("fn_saldo_de_tokens_leitura", { p_org: orgId });
+  if (error) throw new Error(`fn_saldo_de_tokens_leitura: ${error.message}`);
+  return esquemaSaldo.parse(data);
+}
+
 /** "3" → 3.000.000; "2,5" → 2.500.000. Vazio, inválido ou ≤ 0 → null (sem limite). */
 export function milhoesParaTokens(texto: string): number | null {
   const limpo = texto.trim().replace(",", ".");

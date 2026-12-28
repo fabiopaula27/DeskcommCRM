@@ -39,6 +39,18 @@ describe("aoEsgotarTokens", () => {
     expect(leituras()).toHaveLength(1);
   });
 
+  it("aviso não aberto (RPC devolveu false): não memoriza, a próxima recusa tenta de novo", async () => {
+    banco = bancoFalso(
+      () => ({ data: { locale: "pt-BR" } }),
+      (nome) => (nome === "fn_saldo_de_tokens" ? { data: saldo } : { data: false }),
+    );
+    h.admin = banco.cliente;
+    await aoEsgotarTokens(ORG, 1_000);
+    await aoEsgotarTokens(ORG, 2_000);
+    expect(leituras()).toHaveLength(2);
+    expect(avisos()).toHaveLength(2);
+  });
+
   it("depois de 1 hora volta a perguntar (o banco ainda deduplica)", async () => {
     await aoEsgotarTokens(ORG, 1_000);
     await aoEsgotarTokens(ORG, 1_000 + 3_600_001);

@@ -17,6 +17,8 @@ const COM_COTA = uuid(P, 3);
 const EXTRAS = uuid(P, 4);
 const CICLO_COM_EXTRAS = uuid(P, 5);
 const CICLO_SEM_EXTRAS = uuid(P, 6);
+const ANCORA_RECUA = uuid(P, 7);
+const LEITURA = uuid(P, 8);
 const PLANO_LIVRE = uuid(P, 11);
 const PLANO_MIL = uuid(P, 12);
 const ADMIN = uuid(P, 21);
@@ -29,6 +31,14 @@ function chamada(org: string, tokens: number, chaveDaInstalacao: boolean, quando
 
 function saldo(org: string) {
   return resultado(`public.fn_saldo_de_tokens('${org}')`);
+}
+
+function saldoLeitura(org: string) {
+  return resultado(`public.fn_saldo_de_tokens_leitura('${org}')`);
+}
+
+function ciclos(org: string): string {
+  return valor(`select count(*) from public.cobranca_tokens_ciclos where organization_id = '${org}';`);
 }
 
 function assinarAtiva(org: string, plano: string): void {
@@ -47,7 +57,7 @@ function cicloAnteriorAberto(org: string, cota: number): string {
 
 beforeAll(() => {
   criarUsuarios([[ADMIN, "admin-tokens@teste.local"]]);
-  for (const [i, org] of [SEM_ASSINATURA, SEM_COTA, COM_COTA, EXTRAS, CICLO_COM_EXTRAS, CICLO_SEM_EXTRAS].entries()) {
+  for (const [i, org] of [SEM_ASSINATURA, SEM_COTA, COM_COTA, EXTRAS, CICLO_COM_EXTRAS, CICLO_SEM_EXTRAS, ANCORA_RECUA, LEITURA].entries()) {
     criarOrg(org, `tokens-${i}`);
   }
   vincular(ADMIN, COM_COTA, "admin");
@@ -55,7 +65,7 @@ beforeAll(() => {
   criarPlano({ id: PLANO_MIL, nome: "Mil" });
   sql(`update public.cobranca_planos set tokens_ia_mes = 1000 where id = '${PLANO_MIL}';`);
   assinarAtiva(SEM_COTA, PLANO_LIVRE);
-  for (const org of [COM_COTA, EXTRAS, CICLO_COM_EXTRAS, CICLO_SEM_EXTRAS]) assinarAtiva(org, PLANO_MIL);
+  for (const org of [COM_COTA, EXTRAS, CICLO_COM_EXTRAS, CICLO_SEM_EXTRAS, ANCORA_RECUA, LEITURA]) assinarAtiva(org, PLANO_MIL);
 });
 
 describe("fn_saldo_de_tokens", () => {
@@ -115,12 +125,55 @@ describe("fn_saldo_de_tokens", () => {
     assinarAtiva(COM_COTA, PLANO_MIL);
     expect(Number(saldo(COM_COTA).restante)).toBe(700);
   });
+
+  it("⭐ âncora que RECUA (trial → paga com vencimento antes): nenhum token se perde nem conta duas vezes", () => {
+    // Trial: ciclo atual termina em now()+25d, logo começou em now()-~5d.
+    sql(`update public.cobranca_assinaturas set estado = 'trial', trial_ate = now() + interval '25 days'
+          where organization_id = '${ANCORA_RECUA}';`);
+    chamada(ANCORA_RECUA, 100, true, "now() - interval '1 day'");
+    expect(Number(saldo(ANCORA_RECUA).usado_no_ciclo)).toBe(100);
+    // Vira paga com vencimento em now()+10d: o ciclo novo começou em now()-~20d, ANTES do aberto.
+    // Uma chamada no trecho [início novo, início antigo) não estava em ciclo nenhum.
+    chamada(ANCORA_RECUA, 40, true, "now() - interval '15 days'");
+    sql(`update public.cobranca_assinaturas set estado = 'ativa', proximo_vencimento = now() + interval '10 days'
+          where organization_id = '${ANCORA_RECUA}';`);
+    expect(Number(saldoLeitura(ANCORA_RECUA).usado_no_ciclo)).toBe(140);
+    const s = saldo(ANCORA_RECUA);
+    expect(Number(s.usado_no_ciclo)).toBe(140);
+    expect(Number(s.restante)).toBe(860);
+    expect(Number(saldo(ANCORA_RECUA).usado_no_ciclo)).toBe(140); // idempotente
+    expect(ciclos(ANCORA_RECUA)).toBe("1"); // o aberto antigo saiu, sem ciclo de comprimento zero
+  });
+
+  it("⭐ fn_saldo_de_tokens_leitura dá o mesmo saldo e NÃO grava nem fecha ciclo", () => {
+    sql(`insert into public.cobranca_tokens_extras (organization_id, quantidade, origem, created_at)
+         values ('${LEITURA}', 2000, 'admin', now() - interval '3 months');`);
+    const inicio = cicloAnteriorAberto(LEITURA, 1000); // grava 2 ciclos (atual + anterior aberto)
+    chamada(LEITURA, 1500, true, `'${inicio}'::timestamptz - interval '1 day'`);
+    chamada(LEITURA, 200, true);
+    const antes = valor(`select string_agg(inicio_do_ciclo::text || coalesce(fechado_em::text, '-') || coalesce(debito_extras::text, '-'), ',' order by inicio_do_ciclo)
+                           from public.cobranca_tokens_ciclos where organization_id = '${LEITURA}';`);
+    const l = saldoLeitura(LEITURA);
+    expect(valor(`select string_agg(inicio_do_ciclo::text || coalesce(fechado_em::text, '-') || coalesce(debito_extras::text, '-'), ',' order by inicio_do_ciclo)
+                    from public.cobranca_tokens_ciclos where organization_id = '${LEITURA}';`)).toBe(antes);
+    expect(Number(l.extras_disponiveis)).toBe(1500);
+    expect(Number(l.usado_no_ciclo)).toBe(200);
+    const e = saldo(LEITURA);
+    expect(l).toEqual(e);
+    expect(saldoLeitura(LEITURA)).toEqual(e);
+  });
+
+  it("⭐ crédito acima de 1e15 em módulo é recusado pelo banco", () => {
+    expect(erroDe(`insert into public.cobranca_tokens_extras (organization_id, quantidade, origem) values ('${LEITURA}', 1000000000000001, 'admin');`)).toMatch(/23514/);
+    expect(erroDe(`insert into public.cobranca_tokens_extras (organization_id, quantidade, origem) values ('${LEITURA}', -1000000000000001, 'admin');`)).toMatch(/23514/);
+  });
 });
 
 describe("só o servidor alcança", () => {
   it("⭐ anon e authenticated não executam a função nem leem/escrevem as tabelas", () => {
     for (const comando of [
       `select public.fn_saldo_de_tokens('${COM_COTA}')`,
+      `select public.fn_saldo_de_tokens_leitura('${COM_COTA}')`,
       `select count(*) from public.cobranca_tokens_extras`,
       `select count(*) from public.cobranca_tokens_ciclos`,
       `insert into public.cobranca_tokens_extras (organization_id, quantidade, origem) values ('${COM_COTA}', 1, 'admin')`,

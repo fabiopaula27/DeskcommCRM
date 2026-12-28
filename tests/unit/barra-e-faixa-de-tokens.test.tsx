@@ -83,6 +83,8 @@ describe("saldoParaAFaixa", () => {
     await saldoParaAFaixa(a, "org", 1_000);
     await saldoParaAFaixa(a, "org", 30_000);
     expect(rpc).toHaveBeenCalledTimes(1);
+    // A tela lê pela função SEM escrita (não grava nem trava ciclo).
+    expect(rpc).toHaveBeenCalledWith("fn_saldo_de_tokens_leitura", { p_org: "org" });
     await saldoParaAFaixa(a, "org", 61_001);
     expect(rpc).toHaveBeenCalledTimes(2);
   });

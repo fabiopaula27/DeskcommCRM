@@ -76805,6 +76805,11 @@ create table if not exists public.cobranca_tokens_extras (
   criado_por uuid,
   created_at timestamptz not null default now()
 );
+-- Teto de sanidade por lançamento (|q| <= 1e15): a soma em bigint nunca transborda
+-- e um dígito a mais digitado pelo admin não vira saldo absurdo. Idempotente.
+alter table public.cobranca_tokens_extras drop constraint if exists cobranca_tokens_extras_quantidade_teto_check;
+alter table public.cobranca_tokens_extras add constraint cobranca_tokens_extras_quantidade_teto_check
+  check (quantidade between -1000000000000000 and 1000000000000000);
 create index if not exists idx_cobranca_tokens_extras_org
   on public.cobranca_tokens_extras (organization_id, created_at);
 comment on table public.cobranca_tokens_extras is
@@ -76855,6 +76860,7 @@ declare
   v_debitos bigint;
   v_debito_atual bigint;
   v_extras bigint;
+  v_ultimo_fim timestamptz;
 begin
   select a.estado, a.trial_ate, a.proximo_vencimento, a.created_at, p.tokens_ia_mes
     into v_ass
@@ -76893,6 +76899,18 @@ begin
      order by inicio_do_ciclo
      for update
   loop
+    -- A âncora RECUOU (ex.: trial → paga com vencimento antes do fim do trial): este
+    -- ciclo aberto começou DEPOIS do início do atual. Fechá-lo com comprimento zero
+    -- (o que se fazia antes) gravava fim = início antigo, e o ciclo atual passava a
+    -- contar só a partir dali — o trecho [início novo, início antigo) não era contado
+    -- em ciclo nenhum. Agora a linha sai (ainda não debitou nada) e o ciclo atual conta
+    -- desde o fim do último ciclo FECHADO (≤ início antigo) ou desde o seu início:
+    -- todo token de llm_calls depois do último fechamento entra exatamente uma vez.
+    if v_c.inicio_do_ciclo > v_inicio then
+      delete from public.cobranca_tokens_ciclos
+       where organization_id = p_org and inicio_do_ciclo = v_c.inicio_do_ciclo;
+      continue;
+    end if;
     select coalesce(sum(l.input_tokens::bigint + l.output_tokens + l.cache_read_tokens + l.cache_write_tokens), 0)
       into v_usado
       from public.llm_calls l
@@ -76920,10 +76938,12 @@ begin
   on conflict (organization_id, inicio_do_ciclo)
   do update set fim_do_ciclo = excluded.fim_do_ciclo, cota = excluded.cota, fechado_em = null;
 
-  -- Não conta duas vezes o trecho que um ciclo fechado já contou.
-  select greatest(v_inicio, coalesce(max(fim_do_ciclo), v_inicio)) into v_inicio_efetivo
+  -- Não conta duas vezes o trecho que um ciclo fechado já contou (nem pula o que
+  -- nenhum contou: ver o recuo de âncora no laço acima).
+  select max(fim_do_ciclo) into v_ultimo_fim
     from public.cobranca_tokens_ciclos
    where organization_id = p_org and fechado_em is not null and fim_do_ciclo <= v_fim;
+  v_inicio_efetivo := greatest(v_inicio, coalesce(v_ultimo_fim, v_inicio));
 
   select coalesce(sum(l.input_tokens::bigint + l.output_tokens + l.cache_read_tokens + l.cache_write_tokens), 0)
     into v_usado
@@ -76951,6 +76971,122 @@ end;
 $$;
 revoke execute on function public.fn_saldo_de_tokens(uuid) from public, anon, authenticated;
 grant execute on function public.fn_saldo_de_tokens(uuid) to service_role;
+
+-- Leitura SEM escrita, para as telas (faixa do topo, barra da Cobrança, coluna do painel
+-- do dono): mesmo formato e mesma conta de fn_saldo_de_tokens, mas os ciclos abertos que
+-- já viraram são fechados só em memória — nenhum upsert, nenhum lock. Quem grava o ciclo
+-- é o gate (runModelCall) e a rodada diária.
+create or replace function public.fn_saldo_de_tokens_leitura(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ass record;
+  v_cota bigint;
+  v_ancora timestamptz;
+  v_i int;
+  v_inicio timestamptz;
+  v_fim timestamptz;
+  v_fim_c timestamptz;
+  v_c record;
+  v_usado bigint;
+  v_creditos bigint;
+  v_debitos bigint;
+  v_debito_c bigint;
+  v_extras bigint;
+  v_ultimo_fim timestamptz;
+begin
+  select a.estado, a.trial_ate, a.proximo_vencimento, a.created_at, p.tokens_ia_mes
+    into v_ass
+    from public.cobranca_assinaturas a
+    join public.cobranca_planos p on p.id = a.plano_id
+   where a.organization_id = p_org;
+
+  if not found then
+    return jsonb_build_object(
+      'cota_plano', null, 'usado_no_ciclo', 0,
+      'extras_disponiveis', greatest(0, coalesce((select sum(quantidade) from public.cobranca_tokens_extras where organization_id = p_org), 0)),
+      'restante', null, 'inicio_do_ciclo', null, 'fim_do_ciclo', null);
+  end if;
+
+  v_cota := v_ass.tokens_ia_mes;
+  v_ancora := coalesce(
+    case when v_ass.estado = 'trial' then v_ass.trial_ate end,
+    v_ass.proximo_vencimento, v_ass.trial_ate, v_ass.created_at);
+
+  v_i := floor(extract(epoch from (now() - v_ancora)) / (31 * 86400))::int;
+  while v_ancora + make_interval(months => v_i) <= now() loop
+    v_i := v_i + 1;
+  end loop;
+  while v_ancora + make_interval(months => v_i - 1) > now() loop
+    v_i := v_i - 1;
+  end loop;
+  v_fim := v_ancora + make_interval(months => v_i);
+  v_inicio := v_ancora + make_interval(months => v_i - 1);
+
+  -- Como em fn_saldo_de_tokens: durante o fechamento, os débitos já gravados contam todos.
+  select coalesce(sum(debito_extras), 0) into v_debitos
+    from public.cobranca_tokens_ciclos where organization_id = p_org and fechado_em is not null;
+
+  -- Fechamento em memória dos abertos que viraram (o recuo de âncora os descarta).
+  for v_c in
+    select * from public.cobranca_tokens_ciclos
+     where organization_id = p_org and fechado_em is null and inicio_do_ciclo < v_inicio
+     order by inicio_do_ciclo
+  loop
+    v_fim_c := least(v_c.fim_do_ciclo, greatest(v_c.inicio_do_ciclo, v_inicio));
+    select coalesce(sum(l.input_tokens::bigint + l.output_tokens + l.cache_read_tokens + l.cache_write_tokens), 0)
+      into v_usado
+      from public.llm_calls l
+     where l.organization_id = p_org and l.chave_da_instalacao
+       and l.created_at >= v_c.inicio_do_ciclo and l.created_at < v_fim_c;
+    select coalesce(sum(quantidade), 0) into v_creditos
+      from public.cobranca_tokens_extras
+     where organization_id = p_org and created_at < v_c.fim_do_ciclo;
+    v_debito_c := case when v_c.cota is null then 0
+                       else least(greatest(0, v_usado - v_c.cota), greatest(0, v_creditos - v_debitos)) end;
+    v_debitos := v_debitos + v_debito_c;
+    if v_fim_c <= v_fim then
+      v_ultimo_fim := greatest(v_ultimo_fim, v_fim_c);
+    end if;
+  end loop;
+
+  -- Um ciclo FECHADO com o mesmo início do atual seria reaberto pela escrita: o débito
+  -- dele não vale e o fim dele não delimita.
+  v_debitos := v_debitos - coalesce((select debito_extras from public.cobranca_tokens_ciclos
+                                      where organization_id = p_org and inicio_do_ciclo = v_inicio
+                                        and fechado_em is not null), 0);
+  select greatest(v_ultimo_fim, max(fim_do_ciclo)) into v_ultimo_fim
+    from public.cobranca_tokens_ciclos
+   where organization_id = p_org and fechado_em is not null and fim_do_ciclo <= v_fim
+     and inicio_do_ciclo <> v_inicio;
+
+  select coalesce(sum(l.input_tokens::bigint + l.output_tokens + l.cache_read_tokens + l.cache_write_tokens), 0)
+    into v_usado
+    from public.llm_calls l
+   where l.organization_id = p_org and l.chave_da_instalacao
+     and l.created_at >= greatest(v_inicio, coalesce(v_ultimo_fim, v_inicio)) and l.created_at < v_fim;
+
+  select coalesce(sum(quantidade), 0) into v_creditos
+    from public.cobranca_tokens_extras where organization_id = p_org;
+
+  v_extras := greatest(0, v_creditos - v_debitos);
+  v_extras := v_extras - case when v_cota is null then 0 else least(greatest(0, v_usado - v_cota), v_extras) end;
+
+  return jsonb_build_object(
+    'cota_plano', v_cota,
+    'usado_no_ciclo', v_usado,
+    'extras_disponiveis', v_extras,
+    'restante', case when v_cota is null then null else greatest(0, v_cota - v_usado) + v_extras end,
+    'inicio_do_ciclo', v_inicio,
+    'fim_do_ciclo', v_fim);
+end;
+$$;
+revoke execute on function public.fn_saldo_de_tokens_leitura(uuid) from public, anon, authenticated;
+grant execute on function public.fn_saldo_de_tokens_leitura(uuid) to service_role;
 
 -- Aviso de tokens (80% e 100%): um por organização por CICLO e por limiar. A Central
 -- guarda o item como kind 'cobranca' (já no CHECK; nenhum kind novo), com ref_kind

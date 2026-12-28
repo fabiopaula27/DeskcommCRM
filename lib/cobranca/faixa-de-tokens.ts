@@ -3,7 +3,7 @@
  * aos 80% e aos 100% da cota, para admin e manager da empresa. Agente e viewer
  * não veem — não decidem compra de plano.
  *
- * O saldo vem de `fn_saldo_de_tokens`, que também grava o ciclo; como o layout
+ * O saldo vem de `fn_saldo_de_tokens_leitura` (não grava nada); como o layout
  * roda a cada navegação, a leitura fica 60 s em memória por empresa. Erro =
  * sem faixa (o que ela diz nunca trava nada) e não entra no cache.
  */
@@ -13,7 +13,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 
 import { limiarAtingido, type LimiarDeTokens } from "./avisos-de-tokens";
-import { lerSaldoDeTokens, type SaldoDeTokens } from "./tokens";
+import { lerSaldoDeTokensSoLeitura, type SaldoDeTokens } from "./tokens";
 
 export type FaixaDeTokens = { limiar: LimiarDeTokens; pct: number; administra: boolean } | null;
 
@@ -37,7 +37,7 @@ export async function saldoParaAFaixa(admin: SupabaseClient, orgId: string, agor
   const guardado = cache.get(orgId);
   if (guardado !== undefined && agora - guardado.em < TTL_DA_FAIXA_MS) return guardado.saldo;
   try {
-    const saldo = await lerSaldoDeTokens(admin, orgId);
+    const saldo = await lerSaldoDeTokensSoLeitura(admin, orgId);
     cache.set(orgId, { saldo, em: agora });
     return saldo;
   } catch (e) {

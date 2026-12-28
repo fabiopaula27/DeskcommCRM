@@ -68,6 +68,10 @@ describe("POST /admin/tenants/[id]/tokens — crédito manual", () => {
       metadata: { quantidade: 2_500_000, motivo: "Cortesia do mês" },
     }));
   });
+  it("aceita exatamente o teto de 1e15", async () => {
+    expect((await POST(pedido({ quantidade: 1e15, motivo: "Teto" }), ctx())).status).toBe(201);
+  });
+
   it("aceita quantidade negativa (estorno)", async () => {
     expect((await POST(pedido({ quantidade: -1_000_000, motivo: "Estorno" }), ctx())).status).toBe(201);
     expect(argumentos(escritas()[0]!, "insert")?.[0]).toMatchObject({ quantidade: -1_000_000 });
@@ -77,6 +81,8 @@ describe("POST /admin/tenants/[id]/tokens — crédito manual", () => {
     ["motivo em branco", { quantidade: 1_000_000, motivo: "   " }],
     ["quantidade zero", { quantidade: 0, motivo: "x" }],
     ["quantidade fracionada", { quantidade: 1.5, motivo: "x" }],
+    ["quantidade acima do teto (1e15)", { quantidade: 1e15 + 1, motivo: "x" }],
+    ["estorno abaixo do teto (-1e15)", { quantidade: -1e15 - 1, motivo: "x" }],
     ["campo extra (organization_id no corpo)", { quantidade: 1, motivo: "x", organization_id: TENANT }],
   ])("%s → 422, nada gravado", async (_n, corpo) => {
     const res = await POST(pedido(corpo), ctx());

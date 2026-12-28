@@ -101,3 +101,9 @@ inputs; audit em mutação; i18n pt-BR (+ en/es como o repo exige); fragmento em
 8. **Crédito manual do admin** (aba Clientes): quantidade em tokens (aceita negativa para estorno),
    motivo obrigatório, auditado. Sem teto.
 9. Migration 9138, sujeita à checagem de colisão (`pnpm checar:colisao-de-migration`).
+
+## Limites conhecidos
+
+- **Só conta e só barra o que passa por `runModelCall`.** Chamadas que gravam `llm_calls` por fora dele não marcam `chave_da_instalacao` e não passam pelo gate: `lib/ai/decisao/*` (o Jev e afins), `lib/agent-engine/edge/crm/send-voice.ts`, `app/api/v1/contacts/[id]/ai-summary/route.ts`, `app/api/v1/conversations/[id]/resumo/route.ts`, `app/api/v1/contacts/[id]/rascunho-por-audio/route.ts`, `app/api/v1/reports/atendimento-v2/chat/route.ts`, `app/actions/onboarding/montarQuadro.ts`, `lib/ai/runtime/agent.ts`, `workers/ai-response-worker.ts`, `workers/ai-sentiment-worker.ts` e `workers/media-derive-worker.ts` (visão passa pelo orçamento em dólar, mas a linha não marca a chave). Áudio (`lib/messaging/media/escada-de-transcricao.ts`) e embeddings ficam de fora por decisão.
+- **Estouro de até ~30 s por processo.** O gate guarda o veredito por 30 s (`TTL_DO_SALDO_MS`); nesse intervalo, um processo que ainda vê saldo pode fazer chamadas depois de a cota zerar. O excedente fica no ciclo e sai dos extras, se houver.
+- **Telas leem sem gravar.** Faixa do topo, barra da Cobrança e coluna do painel do dono usam `fn_saldo_de_tokens_leitura`; só o gate e a rodada diária gravam ciclos (`fn_saldo_de_tokens`).

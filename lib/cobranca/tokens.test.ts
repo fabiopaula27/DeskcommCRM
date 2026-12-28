@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { lerSaldoDeTokens, milhoesParaTokens, tokensParaMilhoes } from "./tokens";
+import { lerSaldoDeTokens, lerSaldoDeTokensSoLeitura, milhoesParaTokens, tokensParaMilhoes } from "./tokens";
 
 describe("milhoesParaTokens", () => {
   it("converte milhões, com vírgula ou ponto", () => {
@@ -81,5 +81,22 @@ describe("lerSaldoDeTokens", () => {
   it("erro do RPC lança", async () => {
     const { admin } = adminCom({ data: null, error: { message: "boom" } });
     await expect(lerSaldoDeTokens(admin, "o")).rejects.toThrow(/boom/);
+  });
+});
+
+describe("lerSaldoDeTokensSoLeitura", () => {
+  it("chama a função SEM escrita e mapeia o mesmo formato", async () => {
+    const { admin, rpc } = adminCom({
+      data: { cota_plano: "1000", usado_no_ciclo: "10", extras_disponiveis: 0, restante: "990", inicio_do_ciclo: null, fim_do_ciclo: null },
+      error: null,
+    });
+    const saldo = await lerSaldoDeTokensSoLeitura(admin, "org-1");
+    expect(rpc).toHaveBeenCalledWith("fn_saldo_de_tokens_leitura", { p_org: "org-1" });
+    expect(saldo.restante).toBe(990);
+  });
+
+  it("erro do RPC lança", async () => {
+    const { admin } = adminCom({ data: null, error: { message: "boom" } });
+    await expect(lerSaldoDeTokensSoLeitura(admin, "o")).rejects.toThrow(/fn_saldo_de_tokens_leitura: boom/);
   });
 });
