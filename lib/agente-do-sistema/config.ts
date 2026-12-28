@@ -98,3 +98,16 @@ export const systemAgentInputSchema = z.object({
 });
 
 export type SystemAgentInput = z.infer<typeof systemAgentInputSchema>;
+
+/**
+ * Permissões de uma rodada retroativa ("Verificar negócios anteriores"):
+ * ligadas no agente ∩ `acoes` escolhidas na tela. Permissão desligada nunca
+ * liga; `acoes` que não seja lista de strings desliga tudo. `produtos_fonte`
+ * é mantido.
+ */
+export function permissoesDaRodadaRetroativa(perms: Permissoes, acoes: unknown): Permissoes {
+  const lista = Array.isArray(acoes) ? acoes.filter((a): a is string => typeof a === "string") : [];
+  const p: Permissoes = { ...perms };
+  for (const k of CHAVES_DE_PERMISSAO) p[k] = perms[k] && lista.includes(k);
+  return p;
+}

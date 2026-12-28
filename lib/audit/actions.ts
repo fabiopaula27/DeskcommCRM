@@ -436,6 +436,8 @@ export const AUDIT_ACTIONS = [
   "ai.router_decision_reviewed",
   // Agente do sistema (migration 9127): configuração de uma IA que opera o CRM.
   "system_agent.created",
+  // Botão "verificar negócios anteriores" do agente padrão (só com efeito).
+  "system_agent.retroativo_enfileirado",
   "system_agent.updated",
   "system_agent.deleted",
   "system_agent.example_uploaded",

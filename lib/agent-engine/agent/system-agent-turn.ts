@@ -30,7 +30,7 @@ import type pg from "pg";
 import type { ModelMessage, Tool } from "ai";
 import { z } from "zod";
 
-import { normalizarPermissoes, type Permissoes } from "@/lib/agente-do-sistema/config";
+import { normalizarPermissoes, permissoesDaRodadaRetroativa, type Permissoes } from "@/lib/agente-do-sistema/config";
 import {
   BUCKET_DO_EXEMPLO,
   EXEMPLO_MAX_BYTES,
@@ -354,8 +354,15 @@ export async function executarTurnoDoAgenteDoSistema(
     });
 
   // 1. A config é RELIDA: pode ter mudado durante o debounce.
-  const agente = await portas.agente(orgId, payload.system_agent_id);
-  if (!agente || !agente.enabled) return pulo("pulado:desligado");
+  const lido = await portas.agente(orgId, payload.system_agent_id);
+  if (!lido || !lido.enabled) return pulo("pulado:desligado");
+  // Rodada retroativa ("Verificar negócios anteriores"): só as ações escolhidas
+  // na tela, e nunca uma que o agente não tem ligada. Agente de atendimento já
+  // chega aqui como inexistente (porta `agente`), então é pulado.
+  const agente: AgenteDoTurno =
+    payload.modo === "retroativo"
+      ? { ...lido, permissions: permissoesDaRodadaRetroativa(lido.permissions, payload.acoes) }
+      : lido;
 
   // 2. Limite diário, no fuso da organização.
   const fuso = await portas.fuso(orgId);

@@ -769,3 +769,45 @@ describe("turno do agente do sistema — preencher produtos", () => {
     expect(m.runs[0]!.outcome).toBe("agiu");
   });
 });
+
+describe("rodada retroativa (Verificar negócios anteriores)", () => {
+  const jobRetro = (acoes: unknown): JobRow =>
+    ({ ...job(), payload: { system_agent_id: AGENTE, conversation_id: "conv-1", message_id: "retroativo", modo: "retroativo", acoes } }) as unknown as JobRow;
+  async function nomesCom(j: JobRow, permissions: Permissoes): Promise<string[]> {
+    let nomes: string[] = [];
+    const m = montar({
+      agente: agente({ permissions }),
+      modelo: async (tools) => {
+        nomes = Object.keys(tools);
+        return { texto: "ok", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    await executarTurnoDoAgenteDoSistema(j, m.portas, AGORA);
+    return nomes;
+  }
+
+  it("mover_etapa desmarcado nunca move etapa, mesmo com a permissão ligada no agente", async () => {
+    const nomes = await nomesCom(jobRetro(["etiquetas", "nota"]), { ...PERMISSOES_PADRAO, mover_etapa: true });
+    expect(nomes).not.toContain("crm_move_lead_stage");
+    expect(nomes).toContain("crm_manage_tags");
+    expect(nomes).toContain("registrar_nota");
+  });
+
+  it("ação forjada em `acoes` não liga permissão desligada no agente", async () => {
+    const nomes = await nomesCom(jobRetro(["tarefa", "nota"]), { ...PERMISSOES_PADRAO, tarefa: false });
+    expect(nomes).not.toContain("criar_tarefa");
+    expect(nomes).toContain("registrar_nota");
+  });
+
+  it("acoes inválido (não-array) → nenhuma ação ligada", async () => {
+    const nomes = await nomesCom(jobRetro("tudo"), { ...PERMISSOES_PADRAO });
+    expect(nomes).not.toContain("crm_move_lead_stage");
+    expect(nomes).not.toContain("registrar_nota");
+  });
+
+  it("payload sem modo → permissões do agente inalteradas", async () => {
+    const nomes = await nomesCom(job(), { ...PERMISSOES_PADRAO });
+    expect(nomes).toContain("crm_move_lead_stage");
+    expect(nomes).toContain("registrar_nota");
+  });
+});

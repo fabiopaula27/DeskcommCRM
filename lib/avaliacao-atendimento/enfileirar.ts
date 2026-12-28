@@ -58,9 +58,12 @@ export async function enfileirarAvaliacoes(
 /** UUID derivado (formato v4-compatível) de agente + conversa + última mensagem + dia UTC. */
 export function chaveDoBotao(c: Candidata, agora: Date): string {
   const dia = agora.toISOString().slice(0, 10);
-  const h = createHash("sha256")
-    .update(`avaliacao-anteriores:${c.system_agent_id}:${c.conversation_id}:${c.last_message_at ?? ""}:${dia}`)
-    .digest("hex");
+  return uuidDeChave(`avaliacao-anteriores:${c.system_agent_id}:${c.conversation_id}:${c.last_message_at ?? ""}:${dia}`);
+}
+
+/** UUID determinístico (formato v4-compatível) a partir de um texto — `source_event_id` dos botões. */
+export function uuidDeChave(texto: string): string {
+  const h = createHash("sha256").update(texto).digest("hex");
   const v = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${v}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
