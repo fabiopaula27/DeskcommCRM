@@ -38,6 +38,7 @@ import {
 } from "@/lib/avaliacao-atendimento/config";
 import { ConfigDeAvaliacaoCampos, configDeAvaliacaoValida } from "./_components/ConfigDeAvaliacao";
 import { AvaliarAnteriores } from "./_components/AvaliarAnteriores";
+import { VerificarAnteriores } from "./_components/VerificarAnteriores";
 import {
   CHAVES_DE_PERMISSAO,
   type FonteDeProdutos,
@@ -643,6 +644,18 @@ export function SystemAgentForm({
                 </div>
               );
             })}
+            {agent.id && agent.kind === "padrao" ? (
+              <div className="mt-2">
+                <VerificarAnteriores
+                  agentId={agent.id}
+                  canEdit={canEdit}
+                  opcoes={CHAVES_DE_PERMISSAO.filter((c) => permissions[c]).map((c) => ({
+                    chave: c,
+                    rotulo: rotuloDaPermissao(c, t),
+                  }))}
+                />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       )}
