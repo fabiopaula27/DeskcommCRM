@@ -19,6 +19,8 @@ export type ResumoDaPlataforma = {
   receita_cents: number;
   enviados: number;
   pendentes: number;
+  /** Envios que o sistema não tentou por um motivo do lead (status `skipped`). */
+  pulados: number;
   recusados: number;
   /** Envios do recorte extra: "outra origem" na Meta, "sem clique" no Google. */
   extras: number;
@@ -55,6 +57,18 @@ const ROTULOS_FIXOS: Record<string, string> = {
   PurchaseSemCliqueGoogle: "Venda sem clique (telefone)",
 };
 
+/** Motivos de pulo do lead, em palavras de quem opera. Código desconhecido: `undefined`. */
+const ROTULOS_DE_MOTIVO: Record<string, string> = {
+  sem_atribuicao: "Sem identificador do anúncio",
+  sem_contato: "Sem contato",
+  plataforma_desconhecida: "Plataforma desconhecida",
+  anterior_a_configuracao: "Antes da regra ser ligada",
+};
+
+export function rotuloDoMotivo(codigo: string): string | undefined {
+  return Object.hasOwn(ROTULOS_DE_MOTIVO, codigo) ? ROTULOS_DE_MOTIVO[codigo] : undefined;
+}
+
 const PREFIXO_ETAPA = "MetaEtapa:";
 
 /** Rótulo legível de um evento enviado; nunca lança. */
@@ -74,7 +88,7 @@ function ehPlataforma(v: string | null): v is Plataforma {
 }
 
 function vazio(): ResumoDaPlataforma {
-  return { leads: 0, cliques: 0, vendas: 0, receita_cents: 0, enviados: 0, pendentes: 0, recusados: 0, extras: 0, motivos: [] };
+  return { leads: 0, cliques: 0, vendas: 0, receita_cents: 0, enviados: 0, pendentes: 0, pulados: 0, recusados: 0, extras: 0, motivos: [] };
 }
 
 /** Dias do período no fuso, "YYYY-MM-DD", do primeiro ao último. */
@@ -133,6 +147,7 @@ export function resumirRastreador(
       porTipo[e.platform].set(e.event_name, (porTipo[e.platform].get(e.event_name) ?? 0) + 1);
     }
     else if (e.status === "error") p.recusados++;
+    else if (e.status === "skipped") p.pulados++;
     else p.pendentes++;
     if (e.event_name === EVENTO_EXTRA[e.platform]) p.extras++;
     if (e.status !== "sent" && e.reason) motivos[e.platform].set(e.reason, (motivos[e.platform].get(e.reason) ?? 0) + 1);

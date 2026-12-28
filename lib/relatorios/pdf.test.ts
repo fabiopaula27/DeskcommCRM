@@ -48,7 +48,7 @@ describe("PDF do relatório", () => {
     expect(buf.length).toBeGreaterThan(1000);
   }, 30_000);
 
-  const plat = { leads: 0, cliques: 0, vendas: 0, receita_cents: 0, enviados: 0, pendentes: 0, recusados: 0, extras: 0, motivos: [] };
+  const plat = { leads: 0, cliques: 0, vendas: 0, receita_cents: 0, enviados: 0, pendentes: 0, pulados: 0, recusados: 0, extras: 0, motivos: [] };
   const rastreador = (tipos: DadosDoRastreador["tipos"]): DadosDoRastreador => ({
     disponivel: true, leads: 10, com_rastreio: 6, sem_rastreio: 4, vendas: 2, taxa: 0.2,
     plataformas: { meta_ads: plat, google_ads: plat }, tipos, por_dia: [],

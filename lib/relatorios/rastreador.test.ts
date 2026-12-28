@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diasDoPeriodo, resumirRastreador, rotuloDoEvento } from "./rastreador";
+import { diasDoPeriodo, resumirRastreador, rotuloDoEvento, rotuloDoMotivo } from "./rastreador";
 
 const TZ = "America/Sao_Paulo";
 const DIAS = ["2026-12-01", "2026-12-02"];
@@ -43,7 +43,7 @@ describe("resumirRastreador", () => {
     expect(r).toMatchObject({ leads: 3, com_rastreio: 2, sem_rastreio: 1, vendas: 3 });
     expect(r.taxa).toBeCloseTo(1);
     expect(r.plataformas.google_ads).toMatchObject({
-      leads: 1, cliques: 2, vendas: 1, receita_cents: 1000, enviados: 0, pendentes: 1, recusados: 1, extras: 1,
+      leads: 1, cliques: 2, vendas: 1, receita_cents: 1000, enviados: 0, pendentes: 0, pulados: 1, recusados: 1, extras: 1,
     });
     expect(r.plataformas.meta_ads).toMatchObject({ leads: 1, vendas: 1, receita_cents: 0, enviados: 2, extras: 1 });
     expect(r.plataformas.google_ads.motivos).toEqual([
@@ -117,5 +117,37 @@ describe("tipos de conversão enviados", () => {
   it("sem envios: listas vazias", () => {
     const r = resumirRastreador({ contatos: [], vendas: [], envios: [], cliques: [] }, DIAS, TZ);
     expect(r.tipos).toEqual({ meta_ads: [], google_ads: [] });
+  });
+});
+
+describe("pulados", () => {
+  it("skipped não é pendente: vira pulados, com o motivo e o rótulo em português", () => {
+    const r = resumirRastreador(
+      {
+        contatos: [], vendas: [], cliques: [],
+        envios: [
+          { platform: "meta_ads", status: "skipped", reason: "sem_atribuicao", event_name: "MetaEtapa:1" },
+          { platform: "meta_ads", status: "skipped", reason: "sem_atribuicao", event_name: "MetaEtapa:2" },
+          { platform: "meta_ads", status: "skipped", reason: "anterior_a_configuracao", event_name: "MetaEtapa:1" },
+          { platform: "meta_ads", status: "pending", reason: null, event_name: "Purchase" },
+        ],
+      },
+      DIAS,
+      TZ,
+    );
+    expect(r.plataformas.meta_ads).toMatchObject({ pulados: 3, pendentes: 1, recusados: 0, enviados: 0 });
+    expect(r.plataformas.meta_ads.motivos).toEqual([
+      { motivo: "sem_atribuicao", total: 2 },
+      { motivo: "anterior_a_configuracao", total: 1 },
+    ]);
+    expect(r.plataformas.google_ads.pulados).toBe(0);
+  });
+
+  it("rotuloDoMotivo traduz os códigos do lead e devolve o código desconhecido", () => {
+    expect(rotuloDoMotivo("sem_atribuicao")).toBe("Sem identificador do anúncio");
+    expect(rotuloDoMotivo("sem_contato")).toBe("Sem contato");
+    expect(rotuloDoMotivo("plataforma_desconhecida")).toBe("Plataforma desconhecida");
+    expect(rotuloDoMotivo("anterior_a_configuracao")).toBe("Antes da regra ser ligada");
+    expect(rotuloDoMotivo("qualquer_coisa")).toBeUndefined();
   });
 });

@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 
 import { useT } from "@/hooks/i18n/useT";
 import { useRelatorio, type Indisponivel } from "@/hooks/relatorios/useRelatorio";
-import type { DadosDoRastreador, Plataforma, ResumoDaPlataforma, TipoDeConversao } from "@/lib/relatorios/rastreador";
+import { rotuloDoMotivo, type DadosDoRastreador, type Plataforma, type ResumoDaPlataforma, type TipoDeConversao } from "@/lib/relatorios/rastreador";
 
 import { AvisoDaAba, Bloco, Carregando, Numero, Vazio } from "./blocos/Blocos";
 import { formatarMoeda, formatarNumero, formatarPct, rotuloDoDia } from "./blocos/formato";
@@ -19,7 +19,6 @@ const COR: Record<Plataforma | "sem", string> = {
 /** O motivo do livro-razão, em palavras de quem opera. */
 const MOTIVO: Record<string, string> = {
   sem_valor: "Negócio ganho sem valor",
-  sem_atribuicao: "Sem o clique do anúncio",
   sem_telefone: "Contato sem telefone",
   telefone_desligado: "Envio de telefone desligado",
   sem_conexao: "Plataforma não conectada",
@@ -68,9 +67,10 @@ function ColunaDaPlataforma({
       <LinhaDoResumo rotulo={t(rotuloDosCliques)} valor={formatarNumero(p.cliques)} />
       <LinhaDoResumo rotulo={t("Vendas")} valor={formatarNumero(p.vendas)} />
       <LinhaDoResumo rotulo={t("Receita")} valor={formatarMoeda(p.receita_cents, moeda)} />
-      <div className="mt-4 grid grid-cols-3 gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Numero rotulo={t("Enviados")} valor={formatarNumero(p.enviados)} tom="sucesso" />
         <Numero rotulo={t("Pendentes")} valor={formatarNumero(p.pendentes)} tom="alerta" />
+        <Numero rotulo={t("Pulados")} valor={formatarNumero(p.pulados)} />
         <Numero rotulo={t("Recusados")} valor={formatarNumero(p.recusados)} />
       </div>
       <p className="mt-2 text-xs text-text-muted">
@@ -105,7 +105,7 @@ function ColunaDaPlataforma({
         <ul className="text-xs">
           {p.motivos.map((m) => (
             <li key={m.motivo} className="flex justify-between py-0.5">
-              <span className="text-text-muted">{t(MOTIVO[m.motivo] ?? m.motivo)}</span>
+              <span className="text-text-muted">{t(rotuloDoMotivo(m.motivo) ?? MOTIVO[m.motivo] ?? m.motivo)}</span>
               <span className="tabular-nums text-text">{formatarNumero(m.total)}</span>
             </li>
           ))}

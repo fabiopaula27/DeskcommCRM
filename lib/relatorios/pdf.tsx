@@ -142,6 +142,7 @@ function Rastreador({ r }: { r: DadosDoRastreador }) {
         <Numero rotulo="Com rastreio" valor={n(r.com_rastreio)} />
         <Numero rotulo="Vendas" valor={n(r.vendas)} />
         <Numero rotulo="Conversão" valor={pct(r.vendas, r.leads)} />
+        <Numero rotulo="Envios pulados" valor={n(r.plataformas.meta_ads.pulados + r.plataformas.google_ads.pulados)} />
       </View>
       <View style={s.colunas}>
         <ColunaDeTipos titulo="Meta" cor={COR.meta} tipos={r.tipos.meta_ads} />
