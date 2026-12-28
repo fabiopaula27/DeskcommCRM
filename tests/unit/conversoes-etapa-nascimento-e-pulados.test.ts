@@ -248,6 +248,28 @@ describe("o pulado por motivo do lead fica no livro-razão", () => {
       platform: "meta_ads",
       event_name: CHAVE,
     });
+    // Sem o retrato: uma entrada futura com clique manda com o momento NOVO.
+    const linha = tabelas.ad_conversion_dispatches as Record<string, unknown>;
+    expect(linha.event_occurred_at ?? null).toBeNull();
+    expect(linha.meta_event_name ?? null).toBeNull();
+  });
+
+  it("pulado sem atribuição e, dias depois, entra de novo com clique: manda com o momento novo", async () => {
+    base(semClique);
+    await conversaoDeEtapaMetaHandler.handle(
+      mudouDeEtapa({ created_at: "2026-12-01T10:00:00Z" }),
+    );
+    tabelas.contacts = doCliqueParaWhatsApp;
+    const spy = aceito();
+    const depois = new Date().toISOString();
+
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa({ created_at: depois }));
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      status: "sent",
+      event_occurred_at: depois,
+    });
   });
 
   it("o pulado que depois ganha clique e muda de etapa vira sent, linha única", async () => {
@@ -273,7 +295,8 @@ describe("o pulado por motivo do lead fica no livro-razão", () => {
       mudouDeEtapa({ event_type: "ad_conversion.retry_requested", payload: { event_name: CHAVE } }),
     );
 
-    expect(r.detail).toBe("sem_atribuicao");
+    // O pulado não guarda o retrato: o reenvio não tem o que mandar.
+    expect(r.detail).toBe("sem_etapa_registrada");
     expect(spy).not.toHaveBeenCalled();
     expect(tabelas.ad_conversion_dispatches).toMatchObject({ status: "skipped" });
   });
@@ -309,9 +332,21 @@ describe("o pulado por motivo do lead fica no livro-razão", () => {
   });
 });
 
+const provaDeNascimento = {
+  meta_capi_lead_birth_v1: {
+    platform: "meta_ads",
+    source_type: "ad",
+    ctwa_clid: "ctwa-abc",
+    message_id: "55555555-5555-4555-8555-555555555555",
+    conversation_id: "66666666-6666-4666-8666-666666666666",
+    captured_at: "2026-12-01T00:00:00Z",
+  },
+};
+
 describe("LeadSubmitted na etapa de nascimento não duplica o envio de lead novo", () => {
   it("com o envio de lead novo ligado, o nascimento não manda LeadSubmitted pela etapa", async () => {
     base(daPaginaComUtmMeta);
+    (tabelas.crm_leads as Record<string, unknown>).source_metadata = provaDeNascimento;
     tabelas.meta_ads_conversion_rules = regra({ meta_event: "LeadSubmitted" });
     tabelas.organizations = { meta_lead_birth_enabled_at: "2026-01-01T00:00:00Z" };
     const spy = aceito();
@@ -340,6 +375,17 @@ describe("LeadSubmitted na etapa de nascimento não duplica o envio de lead novo
     const spy = aceito();
 
     await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    expect(enviados(spy)[0]?.event_name).toBe("LeadSubmitted");
+  });
+
+  it("lead sem prova de nascimento pela conversa (formulário/API) segue pela etapa", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({ meta_event: "LeadSubmitted" });
+    tabelas.organizations = { meta_lead_birth_enabled_at: "2026-01-01T00:00:00Z" };
+    const spy = aceito();
+
+    await conversaoDeEtapaMetaHandler.handle(nasceu());
 
     expect(enviados(spy)[0]?.event_name).toBe("LeadSubmitted");
   });

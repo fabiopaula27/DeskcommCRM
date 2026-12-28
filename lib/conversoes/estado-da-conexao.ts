@@ -15,6 +15,7 @@
  * que minhas vendas não aparecem no gerenciador?". As duas moram na mesma tela
  * porque são a mesma pergunta do ponto de vista de quem paga a mídia.
  */
+import { MOTIVOS_DE_PULO_DO_LEAD } from "@/lib/conversoes/registro-de-envio";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { PlataformaDeAnuncio } from "@/lib/plataformas-de-anuncio/types";
@@ -91,6 +92,9 @@ export async function lerPendencias(
     )
     .eq("organization_id", organizationId)
     .neq("status", "sent")
+    // Pulado por motivo do LEAD (sem clique, sem contato…) não é pendência: o
+    // lead orgânico nunca vai sair, e a lista encheria dele.
+    .or(`status.neq.skipped,reason.not.in.(${MOTIVOS_DE_PULO_DO_LEAD.join(",")})`)
     .order("attempted_at", { ascending: false })
     .limit(limite);
 

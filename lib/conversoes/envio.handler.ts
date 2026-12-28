@@ -162,13 +162,9 @@ export async function processarConversao(
         eventoId: `${lead.id}:${EVENTO}`,
         valorCentavos: null,
         moeda: null,
-        ocorridoEm: registro?.event_occurred_at ?? qualificacao.ocorridoEm,
-        ...(qualificacao.googleActionId || registro?.google_action_id
-          ? { googleActionId: registro?.google_action_id ?? qualificacao.googleActionId }
-          : {}),
-        ...(qualificacao.eventoMeta || registro?.meta_event_name
-          ? { metaEventName: registro?.meta_event_name ?? qualificacao.eventoMeta }
-          : {}),
+        // Sem o retrato (momento/evento), como o anterior_a_configuracao: a
+        // próxima entrada já com clique manda com o momento NOVO, e o reenvio
+        // desta linha não acha o que mandar.
       });
     return ok("skipped", leitura.motivo);
   }
