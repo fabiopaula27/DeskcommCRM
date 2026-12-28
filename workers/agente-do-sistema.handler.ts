@@ -30,6 +30,17 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { normalizarMediaSettings, tipoDaMidia, tiposQueAcordamComEquipe } from "@/lib/agente-do-sistema/media-settings";
 
+/**
+ * Job pendente do mesmo agente+contato bloqueia enfileirar outro turno — exceto a
+ * rodada retroativa ("Verificar negócios anteriores"): ela roda com permissões
+ * reduzidas e sem a mídia da mensagem nova, então não pode engolir o turno ao vivo.
+ */
+export const SQL_JOB_PENDENTE = `select 1 from job_queue
+  where organization_id = $1 and kind = 'system_agent_turn' and status = 'pending'
+    and contact_id = $2 and payload->>'system_agent_id' = $3
+    and coalesce(payload->>'modo', '') <> 'retroativo'
+  limit 1`;
+
 export const AGENTE_DO_SISTEMA_HANDLER_KEY = "agente-do-sistema.v1";
 export const DEBOUNCE_MS = 60_000;
 
@@ -214,13 +225,7 @@ export async function criarPortasDoAgenteDoSistema(admin: SupabaseClient): Promi
     },
     async temJobPendente(orgId, agentId, contactId) {
       // Só `pending` bloqueia: um job `running` já leu o contexto, então a mensagem nova pede turno novo.
-      const { rows } = await getRequestPool().query(
-        `select 1 from job_queue
-          where organization_id = $1 and kind = 'system_agent_turn' and status = 'pending'
-            and contact_id = $2 and payload->>'system_agent_id' = $3
-          limit 1`,
-        [orgId, contactId, agentId],
-      );
+      const { rows } = await getRequestPool().query(SQL_JOB_PENDENTE, [orgId, contactId, agentId]);
       return rows.length > 0;
     },
     async enfileira(orgId, job) {

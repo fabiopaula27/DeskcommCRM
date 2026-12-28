@@ -15,5 +15,8 @@ ligadas; começam marcadas produtos, etiquetas, campos e nota, e as demais
 (mover de etapa, trocar responsável, criar tarefa, aviso na Central, ganho ou
 perdido) começam desmarcadas. Uma ação desmarcada nunca acontece nessa rodada,
 mesmo que o agente a tenha. A prévia mostra quantas conversas entram e quantas
-cabem hoje no limite diário; o resto segue nos dias seguintes. Aparecer aqui não
+cabem hoje no limite diário; para o resto, clique de novo em outro dia. Aparecer aqui não
 dá permissão nova a ninguém: o servidor confere de novo as permissões salvas.
+Nessa rodada o agente lê o texto das conversas e o conteúdo já extraído dos
+documentos; a mensagem nova de um cliente continua sendo tratada pela rodada
+normal, com todas as permissões do agente.

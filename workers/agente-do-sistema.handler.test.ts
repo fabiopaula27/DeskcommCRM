@@ -350,3 +350,11 @@ describe("agente do sistema — um evento por mensagem de saída", () => {
     expect(chamadas).not.toContain("agentesLigados");
   });
 });
+
+describe("job pendente que bloqueia turno novo", () => {
+  it("rodada retroativa na fila NÃO bloqueia o turno da mensagem nova", async () => {
+    const { SQL_JOB_PENDENTE } = await import("./agente-do-sistema.handler");
+    expect(SQL_JOB_PENDENTE).toMatch(/coalesce\(payload->>'modo', ''\) <> 'retroativo'/);
+    expect(SQL_JOB_PENDENTE).toMatch(/organization_id = \$1/);
+  });
+});
