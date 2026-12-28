@@ -62,7 +62,6 @@ export function HistoricoDeEnvios({
   filtros,
   regras,
   opcoesDeEvento = [],
-  reenviaveis = null,
   idioma,
 }: {
   linhas: LinhaDoHistorico[];
@@ -72,8 +71,6 @@ export function HistoricoDeEnvios({
   regras: Pick<RegraDeConversaoGoogle, "eventName" | "label">[];
   /** Só os eventos que já tiveram envio aceito, com o nome do Rastreador. */
   opcoesDeEvento?: OpcaoDeEvento[];
-  /** A prévia do lote sobre os filtros atuais; null quando não deu para ler. */
-  reenviaveis?: { elegiveis: number; itens: unknown[] } | null;
   idioma: Idioma;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
@@ -182,7 +179,7 @@ export function HistoricoDeEnvios({
         <p className="text-sm text-muted-foreground" data-testid="historico-total">
           {total} {t(total === 1 ? "envio" : "envios")}
         </p>
-        {reenviaveis && reenviaveis.elegiveis > 0 && (
+        {total > 0 && (
           <ReenviarEmLote
             filtros={{
               periodo: filtros.periodo,
@@ -191,8 +188,6 @@ export function HistoricoDeEnvios({
               plataforma: filtros.plataforma,
               busca: filtros.busca,
             }}
-            aReenviar={reenviaveis.itens.length}
-            elegiveis={reenviaveis.elegiveis}
             idioma={idioma}
           />
         )}

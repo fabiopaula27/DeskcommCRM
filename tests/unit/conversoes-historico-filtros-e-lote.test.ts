@@ -67,21 +67,53 @@ describe("filtro Evento: só o que já foi enviado, com nome legível", () => {
   it("evento que nunca saiu não vira opção (era o que deixava a lista vazia)", () => {
     expect(opcoesDeEventoEnviado([], ctx)).toEqual([]);
   });
-  it("a leitura pede só envios `sent` da organização da sessão", async () => {
-    const { admin, chamadas } = adminGravador({
-      ad_conversion_dispatches: { data: [{ event_name: "Purchase", platform: "google_ads" }], error: null },
-    });
+  it("conta por evento candidato (fixos + regras), sem varrer linhas: o PostgREST corta em 1000", async () => {
+    const enviados = new Map([
+      ["Purchase|google_ads", 1500],
+      [`MetaEtapa:${ETAPA}|meta_ads`, 3],
+    ]);
+    const chamadas: Array<{ tabela: string; metodo: string; args: unknown[] }> = [];
+    const admin = {
+      from(tabela: string) {
+        const eqs: Record<string, unknown> = {};
+        let cabeca = false;
+        const q: Record<string, unknown> = {};
+        q.select = (...args: unknown[]) => {
+          chamadas.push({ tabela, metodo: "select", args });
+          cabeca = (args[1] as { head?: boolean } | undefined)?.head === true;
+          return q;
+        };
+        q.eq = (c: string, v: unknown) => {
+          chamadas.push({ tabela, metodo: "eq", args: [c, v] });
+          eqs[c] = v;
+          return q;
+        };
+        q.then = (ok: (v: unknown) => unknown) => {
+          let r: unknown;
+          if (tabela === "ad_conversion_dispatches") {
+            expect(cabeca).toBe(true);
+            r = { data: null, error: null, count: enviados.get(`${eqs.event_name}|${eqs.platform}`) ?? 0 };
+          } else if (tabela === "meta_ads_conversion_rules")
+            r = { data: [{ event_name: `MetaEtapa:${ETAPA}` }], error: null };
+          else if (tabela === "google_ads_conversion_rules")
+            r = { data: [{ event_name: `Etapa:${ETAPA}`, label: "Lead" }], error: null };
+          else if (tabela === "crm_stages") r = { data: [{ id: ETAPA, name: "Novo contato" }], error: null };
+          else r = { data: [], error: null };
+          return Promise.resolve(r).then(ok);
+        };
+        return q;
+      },
+    };
     const opcoes = await lerOpcoesDeEvento(admin as never, "org");
-    expect(opcoes).toEqual([{ valor: "Purchase", rotulo: "Compra (Google)" }]);
-    const disp = chamadas.filter((c) => c.tabela === "ad_conversion_dispatches");
-    expect(chamadasDe(disp, "eq")).toEqual(
-      expect.arrayContaining([
-        ["organization_id", "org"],
-        ["status", "sent"],
-      ]),
-    );
-    for (const c of chamadas.filter((c) => c.tabela !== "ad_conversion_dispatches" && c.metodo === "eq"))
-      expect(c.args).toEqual(["organization_id", "org"]);
+    expect(opcoes).toEqual([
+      { valor: "Purchase", rotulo: "Compra (Google)" },
+      { valor: `MetaEtapa:${ETAPA}`, rotulo: "Etapa: Novo contato (Meta)" },
+    ]);
+    const disp = chamadas.filter((c) => c.tabela === "ad_conversion_dispatches" && c.metodo === "eq");
+    expect(disp).toContainEqual({ tabela: "ad_conversion_dispatches", metodo: "eq", args: ["status", "sent"] });
+    for (const c of chamadas.filter((c) => c.metodo === "eq" && c.args[0] === "organization_id"))
+      expect(c.args[1]).toBe("org");
+    expect(chamadas.some((c) => c.tabela !== "x" && c.metodo === "eq" && c.args[0] === "organization_id" && c.args[1] !== "org")).toBe(false);
   });
   it("a URL aceita todo evento que o livro-razão grava", () => {
     for (const e of ["PurchaseOutraOrigem", "PurchaseSemCliqueGoogle", "Lead", `MetaEtapa:${ETAPA}`])
@@ -174,6 +206,63 @@ describe("reenvio em lote: quem é elegível", () => {
     expect(eq).toContainEqual(["crm_leads.organization_id", "org"]);
     expect(eq).toContainEqual(["platform", "google_ads"]);
     expect(chamadasDe(chamadas, "gte")).toContainEqual(["attempted_at", "2026-12-21T12:00:00.000Z"]);
+  });
+  it("pagina além das 1000 linhas: elegível na 1500ª linha é alcançado", async () => {
+    const linhas = Array.from({ length: 2500 }, (_, i) => ({
+      lead_id: `l${i}`,
+      event_name: "Purchase",
+      status: i >= 1400 && i < 1600 ? "error" : "sent",
+      reason: null,
+      event_occurred_at: "2026-12-01T00:00:00Z",
+    }));
+    const faixas: unknown[][] = [];
+    const admin = {
+      from() {
+        const q: Record<string, unknown> = {};
+        let faixa = [0, 999];
+        for (const m of ["select", "eq", "gte", "in", "not", "ilike", "or", "order"]) q[m] = () => q;
+        q.range = (de: number, ate: number) => {
+          faixas.push([de, ate]);
+          faixa = [de, ate];
+          return q;
+        };
+        q.then = (ok: (v: unknown) => unknown) =>
+          Promise.resolve({ data: linhas.slice(faixa[0], Math.min(faixa[1]! + 1, faixa[0]! + 1000)), error: null }).then(ok);
+        return q;
+      },
+    };
+    const r = await listarReenviaveis(admin as never, "org", lerFiltros({}), AGORA);
+    expect(r.elegiveis).toBe(200);
+    expect(r.noMinimo).toBe(false);
+    expect(r.itens[0]).toEqual({ leadId: "l1400", evento: "Purchase" });
+    expect(faixas.length).toBeGreaterThan(1);
+  });
+  it("varredura no teto: a contagem é \"pelo menos N\"", async () => {
+    const linhas = Array.from({ length: 6000 }, (_, i) => ({
+      lead_id: `l${i}`,
+      event_name: "Purchase",
+      status: "error",
+      reason: null,
+      event_occurred_at: null,
+    }));
+    const admin = {
+      from() {
+        const q: Record<string, unknown> = {};
+        let faixa = [0, 999];
+        for (const m of ["select", "eq", "gte", "in", "not", "ilike", "or", "order"]) q[m] = () => q;
+        q.range = (de: number, ate: number) => {
+          faixa = [de, ate];
+          return q;
+        };
+        q.then = (ok: (v: unknown) => unknown) =>
+          Promise.resolve({ data: linhas.slice(faixa[0], Math.min(faixa[1]! + 1, faixa[0]! + 1000)), error: null }).then(ok);
+        return q;
+      },
+    };
+    const r = await listarReenviaveis(admin as never, "org", lerFiltros({}), AGORA);
+    expect(r.noMinimo).toBe(true);
+    expect(r.elegiveis).toBe(5000);
+    expect(r.itens).toHaveLength(LIMITE_DO_LOTE);
   });
   it("falha de leitura lança", async () => {
     const { admin } = adminGravador({ ad_conversion_dispatches: { data: null, error: { message: "x" } } });

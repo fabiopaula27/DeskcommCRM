@@ -69,7 +69,6 @@ import {
   lerFiltros,
   lerHistorico,
   lerOpcoesDeEvento,
-  listarReenviaveis,
   rotuloDoEvento,
 } from "@/lib/conversoes/historico";
 import { lerVerificacao, type Verificacao } from "@/lib/conversoes/verificacao";
@@ -234,11 +233,6 @@ export default async function ConversoesPage({
   // aqui não derruba o histórico: o filtro fica só com "Todos os eventos".
   const opcoesDeEvento =
     aba === "historico" ? await lerOpcoesDeEvento(admin, activeOrg.orgId, t).catch(() => []) : [];
-  // A prévia do "Reenviar não enviados": quantos da lista filtrada sairiam.
-  const reenviaveis =
-    aba === "historico"
-      ? await listarReenviaveis(admin, activeOrg.orgId, filtrosDoHistorico).catch(() => null)
-      : null;
   const historicoCliques =
     aba === "historico"
       ? await lerHistoricoDeCliques(admin, activeOrg.orgId).catch(() => null)
@@ -353,7 +347,6 @@ export default async function ConversoesPage({
               filtros={filtrosDoHistorico}
               regras={rotulosDeEtapa}
               opcoesDeEvento={opcoesDeEvento}
-              reenviaveis={reenviaveis}
               idioma={idioma}
             />
             {historicoCliques ? (

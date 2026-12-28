@@ -73,6 +73,63 @@ describe("repartição do Verificar envio", () => {
   });
 });
 
+/** Fake que respeita `.range` e o teto de 1000 linhas do PostgREST. */
+function adminPaginado(respostas: Record<string, unknown[]>) {
+  const chamadas: Array<{ tabela: string; metodo: string; args: unknown[] }> = [];
+  return {
+    chamadas,
+    admin: {
+      from(tabela: string) {
+        const q: Record<string, unknown> = {};
+        let faixa: [number, number] = [0, 999];
+        for (const m of ["select", "eq", "gte", "lte", "in", "limit", "order"])
+          q[m] = (...args: unknown[]) => {
+            chamadas.push({ tabela, metodo: m, args });
+            return q;
+          };
+        q.range = (de: number, ate: number) => {
+          chamadas.push({ tabela, metodo: "range", args: [de, ate] });
+          faixa = [de, ate];
+          return q;
+        };
+        q.then = (ok: (v: unknown) => unknown) =>
+          Promise.resolve({
+            data: (respostas[tabela] ?? []).slice(faixa[0], Math.min(faixa[1] + 1, faixa[0] + 1000)),
+            error: null,
+          }).then(ok);
+        return q;
+      },
+    },
+  };
+}
+
+describe("Verificar envio passa das 1000 linhas", () => {
+  it("1500 contatos rastreados: total e soma batem com o Rastreador", async () => {
+    const muitos: ContatoRastreado[] = Array.from({ length: 1500 }, (_, i) => ({
+      id: `m${i}`,
+      name: null,
+      created_at: "2026-12-02T10:00:00Z",
+      ad_platform: "meta_ads",
+    }));
+    const muitosLeads = muitos.map((c, i) => ({ id: `ml${i}`, contact_id: c.id, title: null }));
+    const muitosEnvios = muitosLeads.map((l) => ({ lead_id: l.id, platform: "meta_ads", status: "sent", reason: null }));
+    const { admin, chamadas } = adminPaginado({
+      contacts: muitos,
+      crm_leads: muitosLeads,
+      ad_conversion_dispatches: muitosEnvios,
+    });
+    const v = await lerVerificacao(admin as never, "org", {
+      from: new Date("2026-12-01T03:00:00Z"),
+      to: new Date("2026-12-29T03:00:00Z"),
+    });
+    expect(v.meta_ads.rastreados).toBe(1500);
+    expect(v.meta_ads.baldes.find((b) => b.balde === "enviados")?.total).toBe(1500);
+    // Ordem determinística nas páginas de contatos (a mesma do Rastreador).
+    expect(chamadas).toContainEqual({ tabela: "contacts", metodo: "order", args: ["created_at", { ascending: true }] });
+    expect(chamadas).toContainEqual({ tabela: "contacts", metodo: "order", args: ["id", { ascending: true }] });
+  });
+});
+
 describe("leitura do Verificar envio", () => {
   it("usa a mesma consulta de contatos do Rastreador e filtra a organização em tudo", async () => {
     const chamadas: Array<{ tabela: string; metodo: string; args: unknown[] }> = [];
@@ -84,7 +141,7 @@ describe("leitura do Verificar envio", () => {
     const admin = {
       from(tabela: string) {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "gte", "lte", "in", "limit"])
+        for (const m of ["select", "eq", "gte", "lte", "in", "limit", "order", "range"])
           q[m] = (...args: unknown[]) => {
             chamadas.push({ tabela, metodo: m, args });
             return q;

@@ -17,6 +17,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MOTIVOS_DE_PULO_DO_LEAD } from "./registro-de-envio";
 import { MOTIVOS_AGUARDANDO } from "./historico";
 import { PLATAFORMAS, type Plataforma } from "@/lib/relatorios/rastreador";
+import { lerContatosDoPeriodo } from "@/lib/relatorios/contatos-do-periodo";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 
 export const BALDES = [
   "enviados",
@@ -137,41 +139,47 @@ export async function lerVerificacao(
   organizationId: string,
   periodo: { from: Date; to: Date },
 ): Promise<Verificacao> {
-  // A MESMA consulta do Rastreador (rastreador-carga.ts), com id e nome a mais.
-  const contatos = await admin
-    .from("contacts")
-    .select("id, name, created_at, ad_platform:source_metadata->>ad_platform")
-    .eq("organization_id", organizationId)
-    .gte("created_at", periodo.from.toISOString())
-    .lte("created_at", periodo.to.toISOString())
-    .limit(TETO);
-  if (contatos.error) throw new Error("Não foi possível ler os leads rastreados.");
-  const rastreados = ((contatos.data ?? []) as unknown as ContatoRastreado[]).filter(
-    (c) => c.ad_platform === "meta_ads" || c.ad_platform === "google_ads",
-  );
+  // A MESMA consulta do Rastreador (contatos-do-periodo.ts), paginada.
+  let todos: ContatoRastreado[];
+  try {
+    todos = await lerContatosDoPeriodo(admin, organizationId, periodo);
+  } catch {
+    throw new Error("Não foi possível ler os leads rastreados.");
+  }
+  const rastreados = todos.filter((c) => c.ad_platform === "meta_ads" || c.ad_platform === "google_ads");
 
   const leads: LeadDoContato[] = [];
   for (const ids of emLotes(rastreados.map((c) => c.id))) {
-    const r = await admin
-      .from("crm_leads")
-      .select("id, contact_id, title")
-      .eq("organization_id", organizationId)
-      .in("contact_id", ids)
-      .limit(TETO);
-    if (r.error) throw new Error("Não foi possível ler os negócios dos leads rastreados.");
-    leads.push(...((r.data ?? []) as LeadDoContato[]));
+    const r = await lerEmPaginas<LeadDoContato>(
+      (de, ate) =>
+        admin
+          .from("crm_leads")
+          .select("id, contact_id, title")
+          .eq("organization_id", organizationId)
+          .in("contact_id", ids)
+          .order("id", { ascending: true })
+          .range(de, ate),
+      TETO,
+    ).catch(() => null);
+    if (!r) throw new Error("Não foi possível ler os negócios dos leads rastreados.");
+    leads.push(...r.linhas);
   }
 
   const envios: EnvioDoLead[] = [];
   for (const ids of emLotes(leads.map((l) => l.id))) {
-    const r = await admin
-      .from("ad_conversion_dispatches")
-      .select("lead_id, platform, status, reason")
-      .eq("organization_id", organizationId)
-      .in("lead_id", ids)
-      .limit(TETO);
-    if (r.error) throw new Error("Não foi possível ler os envios dos leads rastreados.");
-    envios.push(...((r.data ?? []) as EnvioDoLead[]));
+    const r = await lerEmPaginas<EnvioDoLead>(
+      (de, ate) =>
+        admin
+          .from("ad_conversion_dispatches")
+          .select("lead_id, platform, status, reason")
+          .eq("organization_id", organizationId)
+          .in("lead_id", ids)
+          .order("id", { ascending: true })
+          .range(de, ate),
+      TETO,
+    ).catch(() => null);
+    if (!r) throw new Error("Não foi possível ler os envios dos leads rastreados.");
+    envios.push(...r.linhas);
   }
 
   return repartirVerificacao({ contatos: rastreados, leads, envios });

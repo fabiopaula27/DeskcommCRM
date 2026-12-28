@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { carregarRotulosDoRastreador } from "@/lib/relatorios/rastreador-rotulos";
 import type { ContextoDeRotulos } from "@/lib/relatorios/rastreador";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 
 import { listarRegrasGoogle, type RegraDeConversaoGoogle } from "./regras-google";
 
@@ -293,26 +294,56 @@ export function opcoesDeEventoEnviado(
     .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR"));
 }
 
-/** Lê do livro-razão (só a organização da sessão) os eventos já enviados. */
+/** Os eventos fixos que o livro-razão grava, e em que plataformas. */
+const EVENTOS_FIXOS: [string, ("meta_ads" | "google_ads")[]][] = [
+  ["Purchase", ["meta_ads", "google_ads"]],
+  ["PurchaseOutraOrigem", ["meta_ads"]],
+  ["PurchaseSemCliqueGoogle", ["google_ads"]],
+  ["LeadSubmitted", ["meta_ads", "google_ads"]],
+  ["QualifiedLead", ["meta_ads", "google_ads"]],
+  ["Lead", ["meta_ads", "google_ads"]],
+];
+
+/**
+ * Lê (só da organização da sessão) os eventos já enviados. Não varre o
+ * livro-razão — o PostgREST corta em 1000 linhas e os eventos raros sumiriam —:
+ * monta os candidatos (fixos + todo evento que as regras da Meta e do Google
+ * podem gerar) e conta, em paralelo, os `sent` de cada um.
+ */
 export async function lerOpcoesDeEvento(
   admin: SupabaseClient,
   organizationId: string,
   t?: (texto: string) => string,
 ): Promise<OpcaoDeEvento[]> {
-  const [enviados, ctx] = await Promise.all([
-    admin
-      .from("ad_conversion_dispatches")
-      .select("event_name, platform")
-      .eq("organization_id", organizationId)
-      .eq("status", "sent")
-      .limit(50_000),
+  const [regrasMeta, regrasGoogle, ctx] = await Promise.all([
+    admin.from("meta_ads_conversion_rules").select("event_name").eq("organization_id", organizationId),
+    admin.from("google_ads_conversion_rules").select("event_name").eq("organization_id", organizationId),
     carregarRotulosDoRastreador(admin, organizationId).catch(
       (): ContextoDeRotulos => ({ etapas: new Map(), regrasGoogle: new Map() }),
     ),
   ]);
-  if (enviados.error) throw new Error("Não foi possível ler os eventos enviados.");
+  if (regrasMeta.error || regrasGoogle.error) throw new Error("Não foi possível ler as regras de conversão.");
+  const candidatos: [string, string][] = [
+    ...EVENTOS_FIXOS.flatMap(([e, ps]) => ps.map((p): [string, string] => [e, p])),
+    ...((regrasMeta.data ?? []) as { event_name: string }[]).map((r): [string, string] => [r.event_name, "meta_ads"]),
+    ...((regrasGoogle.data ?? []) as { event_name: string }[]).map((r): [string, string] => [r.event_name, "google_ads"]),
+  ];
+  const unicos = [...new Map(candidatos.map((c) => [c.join("|"), c])).values()];
+  const contagens = await Promise.all(
+    unicos.map(async ([evento, plataforma]) => {
+      const r = await admin
+        .from("ad_conversion_dispatches")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", organizationId)
+        .eq("event_name", evento)
+        .eq("platform", plataforma)
+        .eq("status", "sent");
+      if (r.error) throw new Error("Não foi possível contar os eventos enviados.");
+      return { event_name: evento, platform: plataforma, total: r.count ?? 0 };
+    }),
+  );
   return opcoesDeEventoEnviado(
-    (enviados.data ?? []) as { event_name: string; platform: string }[],
+    contagens.filter((c) => c.total > 0),
     ctx,
     t,
   );
@@ -360,21 +391,31 @@ export async function listarReenviaveis(
   organizationId: string,
   filtros: Omit<FiltrosDoHistorico, "pagina">,
   agora: Date = new Date(),
-): Promise<{ itens: ItemDoLote[]; elegiveis: number }> {
-  const { data, error } = await aplicarFiltros(
-    admin
-      .from("ad_conversion_dispatches")
-      .select("lead_id, event_name, status, reason, event_occurred_at, crm_leads!inner(title)"),
-    organizationId,
-    filtros,
-    agora,
-  )
-    .in("status", ["error", "skipped"])
-    .order("attempted_at", { ascending: false })
-    .limit(VARREDURA_DO_LOTE);
-  if (error) throw new Error("Não foi possível ler os envios a reenviar.");
+): Promise<{ itens: ItemDoLote[]; elegiveis: number; noMinimo: boolean }> {
+  // Em páginas de 1000 (o teto do PostgREST), em ordem fixa, até a varredura.
+  let lido: { linhas: unknown[]; cortado: boolean };
+  try {
+    lido = await lerEmPaginas(
+      (de, ate) =>
+        aplicarFiltros(
+          admin
+            .from("ad_conversion_dispatches")
+            .select("lead_id, event_name, status, reason, event_occurred_at, crm_leads!inner(title)"),
+          organizationId,
+          filtros,
+          agora,
+        )
+          .in("status", ["error", "skipped"])
+          .order("attempted_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(de, ate),
+      VARREDURA_DO_LOTE,
+    );
+  } catch {
+    throw new Error("Não foi possível ler os envios a reenviar.");
+  }
   const elegiveis = (
-    (data ?? []) as {
+    lido.linhas as {
       lead_id: string;
       event_name: string;
       status: string;
@@ -385,6 +426,8 @@ export async function listarReenviaveis(
   return {
     itens: elegiveis.slice(0, LIMITE_DO_LOTE).map((l) => ({ leadId: l.lead_id, evento: l.event_name })),
     elegiveis: elegiveis.length,
+    // A varredura parou no teto: há pelo menos `elegiveis`, talvez mais.
+    noMinimo: lido.cortado,
   };
 }
 

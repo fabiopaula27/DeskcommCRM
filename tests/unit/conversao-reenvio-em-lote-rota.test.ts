@@ -35,6 +35,7 @@ beforeEach(() => {
       { leadId: "l2", evento: "MetaEtapa:11111111-1111-4111-8111-111111111111" },
     ],
     elegiveis: 2,
+    noMinimo: false,
   });
   rpc.mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({ data: false, error: null });
 });
@@ -51,7 +52,7 @@ describe("reenvio em lote", () => {
   it("usa a org da sessão, exige admin como a rota por linha, chama a mesma RPC e audita cada agendado", async () => {
     const r = await pedir({ filtros: { plataforma: "meta_ads", organization_id: "atacante" }, confirmar: true });
     expect(r.status).toBe(200);
-    expect((await r.json()).data).toMatchObject({ agendados: 1, a_reenviar: 2 });
+    expect((await r.json()).data).toMatchObject({ agendados: 1, recusados: 1, falhas: 0, a_reenviar: 2 });
     expect(requireRole).toHaveBeenCalledWith("admin", expect.anything());
     expect(vi.mocked(listarReenviaveis).mock.calls[0]![1]).toBe("org-da-sessao");
     expect(vi.mocked(listarReenviaveis).mock.calls[0]![2]).toMatchObject({ plataforma: "meta_ads" });
@@ -80,11 +81,26 @@ describe("reenvio em lote", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("limite de taxa responde 429 com Retry-After", async () => {
-    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 11, limit: 10 } as never);
+  it("auditoria não segura a resposta (fire-and-forget)", async () => {
+    vi.mocked(audit).mockReturnValue(new Promise(() => {}));
     const r = await pedir({ filtros: {}, confirmar: true });
+    expect(r.status).toBe(200);
+    expect(audit).toHaveBeenCalledOnce();
+  });
+
+  it("prévia no teto da varredura diz \"pelo menos\"", async () => {
+    vi.mocked(listarReenviaveis).mockResolvedValue({ itens: [], elegiveis: 5000, noMinimo: true });
+    expect((await (await pedir({ filtros: {} })).json()).data).toMatchObject({ elegiveis: 5000, no_minimo: true });
+  });
+
+  it("limite de taxa responde 429 com Retry-After = segundos que faltam na janela", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(3600 * 1000 * 100 + 600 * 1000)); // 10 min dentro da janela de 1h
+    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 11, limit: 10, window_sec: 3600 } as never);
+    const r = await pedir({ filtros: {}, confirmar: true });
+    vi.useRealTimers();
     expect(r.status).toBe(429);
-    expect(r.headers.get("Retry-After")).toBeTruthy();
+    expect(r.headers.get("Retry-After")).toBe("3000");
     expect(rpc).not.toHaveBeenCalled();
   });
 

@@ -16,6 +16,7 @@ import {
   type VendaDoPeriodo,
 } from "./rastreador";
 import { carregarRotulosDoRastreador } from "./rastreador-rotulos";
+import { lerContatosDoPeriodo } from "./contatos-do-periodo";
 
 const TETO = 50_000;
 
@@ -29,13 +30,11 @@ export async function carregarDadosDoRastreador(
   const [rotulos, contatos, vendas, envios, cliquesGoogle, cliquesMeta] = await Promise.all([
     // Rótulo que não carrega degrada para o padrão; não derruba o relatório.
     carregarRotulosDoRastreador(supabase, args.orgId).catch(() => undefined),
-    supabase
-      .from("contacts")
-      .select("created_at, ad_platform:source_metadata->>ad_platform")
-      .eq("organization_id", args.orgId)
-      .gte("created_at", de)
-      .lte("created_at", ate)
-      .limit(TETO),
+    // Paginada: o PostgREST corta em 1000 linhas, e o `.limit` não muda isso.
+    lerContatosDoPeriodo(supabase, args.orgId, { from: args.from, to: args.to }).then(
+      (data) => ({ data, error: null }),
+      (error: unknown) => ({ data: null, error }),
+    ),
     supabase
       .from("crm_leads")
       .select("value_cents, contato:contacts(ad_platform:source_metadata->>ad_platform)")

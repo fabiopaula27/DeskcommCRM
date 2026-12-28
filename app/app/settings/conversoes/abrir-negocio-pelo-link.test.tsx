@@ -15,12 +15,15 @@
  */
 import { readFileSync } from "node:fs";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import type { LinhaDoHistorico } from "@/lib/conversoes/historico";
 import { HistoricoDeEnvios } from "./_historico";
 import { LinkDoNegocio, caminhoDoNegocio } from "./_linkDoNegocio";
+
+// O botão "Reenviar não enviados" (cliente) usa o router do App Router.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 afterEach(cleanup);
 
