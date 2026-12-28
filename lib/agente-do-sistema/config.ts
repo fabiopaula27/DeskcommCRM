@@ -13,9 +13,16 @@ export const CHAVES_DE_PERMISSAO = [
   "tarefa",
   "central",
   "ganho_perda",
+  "produtos",
 ] as const;
 
-export type Permissoes = Record<(typeof CHAVES_DE_PERMISSAO)[number], boolean>;
+/** De onde o agente tira os produtos do negócio. */
+export const FONTES_DE_PRODUTOS = ["conversa", "midia", "ambos"] as const;
+export type FonteDeProdutos = (typeof FONTES_DE_PRODUTOS)[number];
+
+export type Permissoes = Record<(typeof CHAVES_DE_PERMISSAO)[number], boolean> & {
+  produtos_fonte: FonteDeProdutos;
+};
 
 export const PERMISSOES_PADRAO: Permissoes = {
   mover_etapa: true,
@@ -26,7 +33,26 @@ export const PERMISSOES_PADRAO: Permissoes = {
   tarefa: false,
   central: false,
   ganho_perda: false,
+  produtos: false,
+  produtos_fonte: "conversa",
 };
+
+/** Lê o jsonb do banco: chave ausente ou com lixo cai no padrão, nunca lança. */
+export function normalizarPermissoes(bruto: unknown): Permissoes {
+  const p: Permissoes = { ...PERMISSOES_PADRAO };
+  if (bruto && typeof bruto === "object") {
+    const o = bruto as Record<string, unknown>;
+    for (const k of CHAVES_DE_PERMISSAO) {
+      const v = o[k];
+      if (typeof v === "boolean") p[k] = v;
+    }
+    const f = o["produtos_fonte"];
+    if (typeof f === "string" && (FONTES_DE_PRODUTOS as readonly string[]).includes(f)) {
+      p.produtos_fonte = f as FonteDeProdutos;
+    }
+  }
+  return p;
+}
 
 export const LIMITE_DIARIO_PADRAO = 500;
 
@@ -40,6 +66,8 @@ const permissoesSchema = z
     tarefa: z.boolean(),
     central: z.boolean(),
     ganho_perda: z.boolean(),
+    produtos: z.boolean(),
+    produtos_fonte: z.enum(FONTES_DE_PRODUTOS),
   })
   .partial()
   .strict()

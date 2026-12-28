@@ -1,4 +1,4 @@
-import type { Permissoes } from "./config";
+import { CHAVES_DE_PERMISSAO, type Permissoes } from "./config";
 
 export { inicioDoDia } from "@/lib/notifications/push-de-venda";
 
@@ -16,7 +16,7 @@ const PADRAO_PROIBIDO = /send|enviar|delete|archive|apagar/;
 
 const LEITURAS = ["crm_get_lead", "crm_list_stages", "crm_list_tags"];
 
-const POR_PERMISSAO: Record<keyof Permissoes, string[]> = {
+const POR_PERMISSAO: Record<(typeof CHAVES_DE_PERMISSAO)[number], string[]> = {
   mover_etapa: ["crm_move_lead_stage"],
   etiquetas: ["crm_manage_tags"],
   campos: ["crm_update_lead", "crm_propose_lead_fields_from_document"],
@@ -25,6 +25,7 @@ const POR_PERMISSAO: Record<keyof Permissoes, string[]> = {
   tarefa: ["criar_tarefa"],
   central: ["abrir_aviso_central"],
   ganho_perda: [],
+  produtos: ["preencher_produtos"],
 };
 
 function proibida(nome: string): boolean {
@@ -33,7 +34,7 @@ function proibida(nome: string): boolean {
 
 export function ferramentasPermitidas(p: Permissoes): string[] {
   const nomes = [...LEITURAS];
-  for (const chave of Object.keys(POR_PERMISSAO) as (keyof Permissoes)[]) {
+  for (const chave of CHAVES_DE_PERMISSAO) {
     if (p[chave]) nomes.push(...POR_PERMISSAO[chave]);
   }
   return nomes.filter((n) => !proibida(n));

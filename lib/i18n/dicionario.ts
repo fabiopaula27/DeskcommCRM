@@ -20236,6 +20236,7 @@ export const DICIONARIO: Traducoes = {
   "Criar tarefa": { es: "Crear tarea" },
   "Abrir aviso na Central": { es: "Abrir aviso en la Central" },
   "Marcar como ganho ou perdido": { es: "Marcar como ganado o perdido" },
+  "Preencher produtos e serviços": { es: "Completar productos y servicios" },
   "Foto": { es: "Foto" },
   "De quem ler": { es: "De quién leer" },
   "Só da equipe": { es: "Solo del equipo" },

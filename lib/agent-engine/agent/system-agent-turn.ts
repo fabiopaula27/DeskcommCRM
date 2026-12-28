@@ -30,7 +30,7 @@ import type pg from "pg";
 import type { ModelMessage, Tool } from "ai";
 import { z } from "zod";
 
-import { PERMISSOES_PADRAO, type Permissoes } from "@/lib/agente-do-sistema/config";
+import { normalizarPermissoes, type Permissoes } from "@/lib/agente-do-sistema/config";
 import {
   BUCKET_DO_EXEMPLO,
   EXEMPLO_MAX_BYTES,
@@ -44,6 +44,12 @@ import {
   type MediaSettings,
   type TipoDeMidia,
 } from "@/lib/agente-do-sistema/media-settings";
+import {
+  LIMITE_DO_CATALOGO_NO_PROMPT,
+  planejarProdutos,
+  type ItemExistente,
+  type ProdutoDoCatalogo,
+} from "@/lib/agente-do-sistema/produtos";
 import { DESFECHOS_QUE_CONTAM_NO_LIMITE, dentroDoLimite, inicioDoDia, JANELA_MUDANCA_HUMANA_MS, type AtividadeRecente } from "@/lib/agente-do-sistema/regras";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
@@ -169,6 +175,11 @@ export interface PortasDoTurno {
     ids: { jobId: string; contactId: string; conversationId: string },
     toolIds: string[],
   ): Promise<{ tools: Record<string, Tool>; cleanup: () => Promise<void> } | null>;
+  /**
+   * Produtos ATIVOS do catálogo da organização (no máx. 200). Opcional: sem a
+   * porta, a ferramenta de produtos não é montada.
+   */
+  catalogo?(orgId: string): Promise<ProdutoDoCatalogo[]>;
   locais(ctx: { orgId: string; agente: AgenteDoTurno; lead: LeadDoTurno; contactId: string; conversationId: string; jobId: string }): PortasLocais;
   modelo(entrada: {
     orgId: string;
@@ -401,8 +412,11 @@ export async function executarTurnoDoAgenteDoSistema(
       idsDoCatalogo(agente.permissions),
     );
     cleanup = mcp?.cleanup ?? null;
+    const catalogo = agente.permissions.produtos && portas.catalogo ? await portas.catalogo(orgId) : null;
+    const leuMidia = midias.length > 0;
     const locais = ferramentasLocais(
       portas.locais({ orgId, agente, lead, contactId, conversationId: payload.conversation_id, jobId: job.id }),
+      catalogo ? { catalogo, fonte: agente.permissions.produtos_fonte, leuMidia } : undefined,
     );
     const tools = montarConjunto(mcp?.tools ?? {}, locais, {
       agente: { pipeline_ids: agente.pipeline_ids, permissions: agente.permissions },
@@ -413,6 +427,7 @@ export async function executarTurnoDoAgenteDoSistema(
       atividades,
       agora,
       acoes,
+      leuMidia,
     });
 
     // 6. Modelo.
@@ -531,17 +546,6 @@ export async function registrarExecucao(pool: Pick<pg.Pool, "query">, run: Execu
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function uuidOuNull(v: string | null): string | null {
   return v !== null && UUID.test(v) ? v : null;
-}
-
-function normalizarPermissoes(bruto: unknown): Permissoes {
-  const p = { ...PERMISSOES_PADRAO };
-  if (bruto && typeof bruto === "object") {
-    for (const k of Object.keys(p) as (keyof Permissoes)[]) {
-      const v = (bruto as Record<string, unknown>)[k];
-      if (typeof v === "boolean") p[k] = v;
-    }
-  }
-  return p;
 }
 
 function atorDaAtividade(kind: string | null): AtividadeRecente["ator"] {
@@ -756,8 +760,109 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
       );
       return r ? { tools: r.tools, cleanup: r.cleanup } : null;
     },
+    async catalogo(orgId) {
+      try {
+        const { rows } = await pool.query<{ id: string; nome: string; preco_cents: string | number; tipo_de_preco: string | null }>(
+          `select id, nome, preco_cents, tipo_de_preco from catalog_products
+            where organization_id = $1 and ativo = true
+            order by nome limit $2`,
+          [orgId, LIMITE_DO_CATALOGO_NO_PROMPT],
+        );
+        return rows.map((r) => ({
+          id: r.id,
+          nome: r.nome,
+          preco_cents: Number(r.preco_cents),
+          tipo_de_preco: r.tipo_de_preco === "orcamento" ? ("orcamento" as const) : ("fixo" as const),
+        }));
+      } catch (err) {
+        // Banco sem catálogo/tipo de preço: sem ferramenta, o turno segue.
+        log.warn("system_agent.catalogo_indisponivel", { err: String(err) });
+        return [];
+      }
+    },
     locais({ orgId, agente, lead, contactId, conversationId }) {
       return {
+        async produtos(pedidos) {
+          const client = await pool.connect();
+          try {
+            await client.query("begin");
+            // Trava o negócio: duas rodadas simultâneas não duplicam item.
+            const { rows: leads } = await client.query<{ value_cents: string | number | null }>(
+              "select value_cents from crm_leads where organization_id = $1 and id = $2 for update",
+              [orgId, lead.id],
+            );
+            if (leads.length === 0) {
+              await client.query("rollback");
+              return { ok: false, adicionados: 0, ja_no_negocio: 0, ignorados: [], valor_atualizado: false, erro: "negocio_nao_encontrado" };
+            }
+            const ids = [...new Set(pedidos.map((p) => p.product_id))];
+            const { rows: produtos } = await client.query<{ id: string; nome: string; preco_cents: string | number; tipo_de_preco: string | null }>(
+              `select id, nome, preco_cents, tipo_de_preco from catalog_products
+                where organization_id = $1 and ativo = true and id = any($2::uuid[])`,
+              [orgId, ids],
+            );
+            const { rows: existentes } = await client.query<{
+              product_id: string | null;
+              quantidade: string | number;
+              preco_unit_cents: string | number | null;
+              desconto_cents: string | number;
+              vendido: boolean;
+            }>(
+              `select product_id, quantidade, preco_unit_cents, desconto_cents, vendido
+                 from crm_lead_products where organization_id = $1 and lead_id = $2`,
+              [orgId, lead.id],
+            );
+            const valor = leads[0]!.value_cents;
+            const plano = planejarProdutos({
+              pedidos,
+              catalogo: produtos.map((p) => ({
+                id: p.id,
+                nome: p.nome,
+                preco_cents: Number(p.preco_cents),
+                tipo_de_preco: p.tipo_de_preco === "orcamento" ? ("orcamento" as const) : ("fixo" as const),
+              })),
+              existentes: existentes.map(
+                (e): ItemExistente => ({
+                  product_id: e.product_id,
+                  quantidade: Number(e.quantidade),
+                  preco_unit_cents: e.preco_unit_cents === null ? null : Number(e.preco_unit_cents),
+                  desconto_cents: Number(e.desconto_cents),
+                  vendido: e.vendido,
+                }),
+              ),
+              valorAtualCents: valor === null ? null : Number(valor),
+            });
+            for (const n of plano.novos) {
+              await client.query(
+                `insert into crm_lead_products
+                   (organization_id, lead_id, product_id, nome, tipo_de_preco, quantidade, preco_unit_cents)
+                 values ($1,$2,$3,$4,$5,$6,$7)`,
+                [orgId, lead.id, n.product_id, n.nome, n.tipo_de_preco, n.quantidade, n.preco_unit_cents],
+              );
+            }
+            if (plano.novoValorCents !== null) {
+              await client.query("update crm_leads set value_cents = $3 where organization_id = $1 and id = $2", [
+                orgId,
+                lead.id,
+                plano.novoValorCents,
+              ]);
+            }
+            await client.query("commit");
+            return {
+              ok: true,
+              adicionados: plano.novos.length,
+              ja_no_negocio: plano.jaNoNegocio.length,
+              ignorados: plano.ignorados,
+              valor_atualizado: plano.novoValorCents !== null,
+            };
+          } catch (err) {
+            await client.query("rollback").catch(() => {});
+            log.warn("system_agent.produtos_falhou", { err: String(err) });
+            return { ok: false, adicionados: 0, ja_no_negocio: 0, ignorados: [], valor_atualizado: false, erro: "falha_ao_gravar" };
+          } finally {
+            client.release();
+          }
+        },
         async nota(texto) {
           const row = buildLeadActivityRow({
             organizationId: orgId,

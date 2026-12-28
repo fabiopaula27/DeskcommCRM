@@ -726,3 +726,46 @@ describe("revisão final v2 — derivado vetado e mídia velha", () => {
   });
 });
 
+
+describe("turno do agente do sistema — preencher produtos", () => {
+  const PROD = "00000000-0000-4000-8000-0000000000e1";
+  function comProdutos(fonte: "conversa" | "midia" | "ambos", chamadas: unknown[], recebido: unknown[]) {
+    const permissions: Permissoes = { ...PERMISSOES_PADRAO, produtos: true, produtos_fonte: fonte };
+    const m = montar({
+      agente: agente({ permissions }),
+      modelo: async (tools) => {
+        recebido.push(await chamar(tools, "preencher_produtos", { itens: [{ product_id: PROD }] }));
+        return { texto: "Produtos.", inputTokens: 1, outputTokens: 1, costCents: 0 };
+      },
+    });
+    m.portas.catalogo = async () => [{ id: PROD, nome: "Armário", preco_cents: 30000, tipo_de_preco: "fixo" }];
+    m.portas.locais = () => ({
+      nota: async () => {},
+      tarefa: async () => ({ ok: true }),
+      aviso: async () => {},
+      produtos: async (itens) => {
+        chamadas.push(itens);
+        return { ok: true, adicionados: 1, ja_no_negocio: 0, ignorados: [], valor_atualizado: true };
+      },
+    });
+    return m;
+  }
+
+  it("fonte midia numa rodada sem mídia lida → recusa, sem escrita", async () => {
+    const chamadas: unknown[] = [];
+    const recebido: unknown[] = [];
+    const m = comProdutos("midia", chamadas, recebido);
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(chamadas).toEqual([]);
+    expect(recebido[0]).toMatchObject({ ok: false, motivo: "fonte_sem_midia" });
+  });
+
+  it("fonte conversa → escreve pela porta", async () => {
+    const chamadas: unknown[] = [];
+    const recebido: unknown[] = [];
+    const m = comProdutos("conversa", chamadas, recebido);
+    await executarTurnoDoAgenteDoSistema(job(), m.portas, AGORA);
+    expect(chamadas).toHaveLength(1);
+    expect(m.runs[0]!.outcome).toBe("agiu");
+  });
+});

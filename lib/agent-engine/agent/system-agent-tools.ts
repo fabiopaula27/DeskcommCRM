@@ -14,7 +14,8 @@
 import { tool, type Tool } from "ai";
 import { z } from "zod";
 
-import type { Permissoes } from "@/lib/agente-do-sistema/config";
+import type { FonteDeProdutos, Permissoes } from "@/lib/agente-do-sistema/config";
+import { LIMITE_DO_CATALOGO_NO_PROMPT, type PedidoDeProduto } from "@/lib/agente-do-sistema/produtos";
 import {
   ferramentasPermitidas,
   mudancaHumanaRecente,
@@ -22,7 +23,7 @@ import {
   type AtividadeRecente,
 } from "@/lib/agente-do-sistema/regras";
 
-export const FERRAMENTAS_LOCAIS = ["registrar_nota", "criar_tarefa", "abrir_aviso_central"] as const;
+export const FERRAMENTAS_LOCAIS = ["registrar_nota", "criar_tarefa", "abrir_aviso_central", "preencher_produtos"] as const;
 const LEITURAS = new Set(["crm_get_lead", "crm_list_stages", "crm_list_tags"]);
 
 export interface AcaoDoTurno {
@@ -38,7 +39,8 @@ export type MotivoDaRecusa =
   | "outro_funil"
   | "ganho_perda_sem_permissao"
   | "outro_alvo"
-  | "campo_nao_permitido";
+  | "campo_nao_permitido"
+  | "fonte_sem_midia";
 
 export interface EtapaDoEscopo {
   id: string;
@@ -57,12 +59,33 @@ export interface ContextoDasGuardas {
   agora: Date;
   /** Coletor do turno — cada chamada de escrita deixa uma linha aqui. */
   acoes: AcaoDoTurno[];
+  /** A rodada leu documento/foto? Só a fonte `midia` de produtos consulta. */
+  leuMidia?: boolean;
 }
 
 export interface PortasLocais {
   nota(texto: string): Promise<void>;
   tarefa(p: { titulo: string; vence_em_dias: number; prioridade: "low" | "medium" | "high" | "urgent" }): Promise<{ ok: boolean; erro?: string }>;
   aviso(p: { titulo: string; corpo: string | null }): Promise<void>;
+  /** Ausente = a porta não existe neste ambiente, e a ferramenta não é montada. */
+  produtos?(itens: PedidoDeProduto[]): Promise<ResultadoDeProdutos>;
+}
+
+export interface ResultadoDeProdutos {
+  ok: boolean;
+  adicionados: number;
+  ja_no_negocio: number;
+  /** `product_id` fora do catálogo ativo da organização — nada foi criado para eles. */
+  ignorados: string[];
+  valor_atualizado: boolean;
+  erro?: string;
+}
+
+/** O que a ferramenta de produtos mostra ao modelo — nome, id e tipo de preço. */
+export interface OpcoesDeProdutos {
+  catalogo: { id: string; nome: string; tipo_de_preco: "fixo" | "orcamento" }[];
+  fonte: FonteDeProdutos;
+  leuMidia: boolean;
 }
 
 export const ENSINO = {
@@ -80,11 +103,13 @@ export const ENSINO = {
     "Recusado: etiquetas não se mudam por crm_update_lead. Use crm_manage_tags. Nada foi alterado.",
   so_custom_fields:
     "Recusado: em crm_update_lead você só pode preencher custom_fields (lead_id + custom_fields). Nada foi alterado.",
+  fonte_sem_midia:
+    "Recusado: você só pode preencher produtos a partir de documento ou foto, e nesta rodada nenhum foi lido. Nada foi alterado.",
   etiqueta_humana:
     "Recusado: uma pessoa mudou as etiquetas deste negócio há menos de 10 minutos. Não mexa nas etiquetas agora.",
 } as const;
 
-type Recusa = { ok: false; erro_de_ensino: string };
+type Recusa = { ok: false; erro_de_ensino: string; motivo: MotivoDaRecusa };
 
 function falhouResultado(r: unknown): boolean {
   if (r === null || typeof r !== "object") return false;
@@ -120,6 +145,10 @@ function resumir(nome: string, input: Record<string, unknown>, etapas: EtapaDoEs
       return { alvo: null, resumo: "tarefa criada" };
     case "abrir_aviso_central":
       return { alvo: null, resumo: "aviso aberto na Central" };
+    case "preencher_produtos": {
+      const n = Array.isArray(input["itens"]) ? (input["itens"] as unknown[]).length : 0;
+      return { alvo: null, resumo: `produtos: ${n} item(ns)` };
+    }
     case "crm_assign_conversation":
       return { alvo: str(input["conversation_id"]), resumo: "responsável alterado" };
     default:
@@ -165,6 +194,9 @@ function guarda(nome: string, input: Record<string, unknown>, ctx: ContextoDasGu
       return { erro: ENSINO.etapa_humana, motivo: "mudanca_humana_recente" };
     }
   }
+  if (nome === "preencher_produtos" && ctx.agente.permissions.produtos_fonte === "midia" && !ctx.leuMidia) {
+    return { erro: ENSINO.fonte_sem_midia, motivo: "fonte_sem_midia" };
+  }
   if (nome === "crm_manage_tags" && mudancaHumanaRecente(ctx.atividades, "etiqueta", ctx.agora)) {
     return { erro: ENSINO.etiqueta_humana, motivo: "mudanca_humana_recente" };
   }
@@ -182,7 +214,7 @@ function envolver(nome: string, original: Tool, ctx: ContextoDasGuardas): Tool {
       const recusa = guarda(nome, args, ctx);
       if (recusa) {
         ctx.acoes.push({ ferramenta: nome, alvo, resumo, status: "recusada", motivo: recusa.motivo });
-        const r: Recusa = { ok: false, erro_de_ensino: recusa.erro };
+        const r: Recusa = { ok: false, erro_de_ensino: recusa.erro, motivo: recusa.motivo };
         return r;
       }
       try {
@@ -197,8 +229,49 @@ function envolver(nome: string, original: Tool, ctx: ContextoDasGuardas): Tool {
   } as Tool;
 }
 
-export function ferramentasLocais(p: PortasLocais): Record<string, Tool> {
+const INSTRUCAO_DA_FONTE: Record<FonteDeProdutos, string> = {
+  conversa: "Use só o que foi dito no texto da conversa.",
+  midia: "Use só o que estiver em documento ou foto lido nesta rodada; ignore o texto da conversa.",
+  ambos: "Use o texto da conversa e os documentos ou fotos lidos nesta rodada.",
+};
+
+function descricaoDeProdutos(o: OpcoesDeProdutos): string {
+  const linhas = o.catalogo
+    .slice(0, LIMITE_DO_CATALOGO_NO_PROMPT)
+    .map((p) => `- ${p.id} · ${p.nome}${p.tipo_de_preco === "orcamento" ? " (sob orçamento)" : ""}`);
+  return [
+    "Vincula ao negócio produtos e serviços do catálogo que o cliente quer. Só acrescenta: nunca remove,",
+    "e produto que já está no negócio não é repetido. Use apenas os ids da lista abaixo; nunca invente.",
+    "Informe preco_unit_cents só quando a fonte citar um valor fechado explícito; senão deixe vazio.",
+    INSTRUCAO_DA_FONTE[o.fonte],
+    "Catálogo:",
+    ...(linhas.length > 0 ? linhas : ["(vazio — não há o que vincular)"]),
+  ].join("\n");
+}
+
+export function ferramentasLocais(p: PortasLocais, produtos?: OpcoesDeProdutos): Record<string, Tool> {
+  const extras: Record<string, Tool> = {};
+  const porta = p.produtos?.bind(p);
+  if (porta && produtos) {
+    extras["preencher_produtos"] = tool({
+      description: descricaoDeProdutos(produtos),
+      inputSchema: z.object({
+        itens: z
+          .array(
+            z.object({
+              product_id: z.string().uuid(),
+              quantidade: z.number().positive().max(1_000_000).optional(),
+              preco_unit_cents: z.number().int().min(0).optional(),
+            }),
+          )
+          .min(1)
+          .max(20),
+      }),
+      execute: async ({ itens }) => porta(itens),
+    });
+  }
   return {
+    ...extras,
     registrar_nota: tool({
       description: "Registra uma nota na linha do tempo do negócio. Não fala com o cliente.",
       inputSchema: z.object({ texto: z.string().trim().min(1).max(2000) }),
