@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { lerAbasDoAtendimento, nomeDoArquivoDoAtendimento } from "./abas-do-pdf";
 import { filtrosGravaveis } from "./filtros-gravaveis";
 import { gerarPdfDoAtendimento, type DadosDoPdfAtendimento } from "./pdf";
+import { ordenarAtendentes, rotuloDoAtendente, ultimasSugestoes } from "./pdf";
 
 const OPCOES = { empresa: "Clínica Ação", logo: null, geradoEm: new Date("2026-12-28T15:00:00Z"), tz: "America/Sao_Paulo" };
 
@@ -94,5 +95,26 @@ describe("gerarPdfDoAtendimento", () => {
     );
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
     expect(pdf.length).toBeGreaterThan(1500);
+  });
+});
+
+describe("degradação das sugestões e linha do celular", () => {
+  it("erro ao ler sugestões (não é tabela ausente) → null, sem derrubar o PDF", async () => {
+    const q: Record<string, unknown> = {};
+    for (const k of ["select", "eq", "order"]) q[k] = () => q;
+    q.limit = async () => ({ data: null, error: { code: "57014", message: "timeout" } });
+    const ctx = { admin: { from: () => q }, orgId: "o1", tz: "America/Sao_Paulo", requestId: "r",
+      filtros: { from: "2026-12-22T03:00:00.000Z", to: "2026-12-29T03:00:00.000Z" } } as never;
+    await expect(ultimasSugestoes(ctx)).resolves.toBeNull();
+  });
+
+  it("linha sem user_id é o celular: rótulo e por último", () => {
+    const linhas = [
+      { user_id: null, nome: null } as never,
+      { user_id: "u1", nome: "Ana", concluidos: 1 } as never,
+    ];
+    const ord = ordenarAtendentes(linhas);
+    expect(rotuloDoAtendente(ord[1]!)).toBe("Celular (sem atendente)");
+    expect(rotuloDoAtendente(ord[0]!)).toBe("Ana");
   });
 });

@@ -9,6 +9,7 @@ import { Document, Image, Page, Polygon, Svg, Text, View, renderToBuffer } from 
 import React from "react";
 
 import { tabelaInexistente } from "@/lib/avaliacao-atendimento/consulta";
+import { logger } from "@/lib/logger";
 import { Aviso, COR, Tabela, Titulo, duracao, logoValida, n, partesNoFuso, s, textoDoPeriodo } from "@/lib/relatorios/pdf";
 import { Linha, Rosca, Seta } from "@/lib/relatorios/pdf-graficos";
 import { diaNoFuso } from "@/lib/relatorios/periodo";
@@ -193,13 +194,15 @@ function VisaoGeral({ d }: { d: DadosDoPdfAtendimento }) {
   );
 }
 
-const rotuloDoAtendente = (l: LinhaAtendentePdf) => (l.origem === "celular" ? "Celular (sem atendente)" : (l.nome ?? "Pessoa sem nome"));
+const ehCelular = (l: LinhaAtendentePdf) => l.origem === "celular" || l.user_id === null;
+
+export const rotuloDoAtendente = (l: LinhaAtendentePdf) => (ehCelular(l) ? "Celular (sem atendente)" : (l.nome ?? "Pessoa sem nome"));
 
 /** Equipe primeiro (mais concluídos antes); a linha do celular sempre por último. */
-function ordenarAtendentes(linhas: LinhaAtendentePdf[]): LinhaAtendentePdf[] {
+export function ordenarAtendentes(linhas: LinhaAtendentePdf[]): LinhaAtendentePdf[] {
   return [...linhas].sort((x, y) => {
-    const cx = x.origem === "celular";
-    const cy = y.origem === "celular";
+    const cx = ehCelular(x);
+    const cy = ehCelular(y);
     if (cx !== cy) return cx ? 1 : -1;
     return y.concluidos - x.concluidos;
   });
@@ -341,7 +344,7 @@ function textoDosFiltros(ctx: ContextoV2): string {
   return partes.length ? partes.join(" · ") : "Todos os canais e atendentes";
 }
 
-async function ultimasSugestoes(ctx: ContextoV2): Promise<ItemSugestao[] | null> {
+export async function ultimasSugestoes(ctx: ContextoV2): Promise<ItemSugestao[] | null> {
   const { data, error } = await ctx.admin
     .from("service_report_suggestions")
     .select("itens")
@@ -352,8 +355,11 @@ async function ultimasSugestoes(ctx: ContextoV2): Promise<ItemSugestao[] | null>
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) {
-    if (tabelaInexistente(error)) return null;
-    throw new Error(`sugestoes: ${error.code ?? "erro"}`);
+    // Sugestões são opcionais: falha de leitura não derruba o PDF inteiro.
+    if (!tabelaInexistente(error)) {
+      logger.warn("relatorio_atendimento.pdf_sugestoes_falhou", { organization_id: ctx.orgId, code: error.code });
+    }
+    return null;
   }
   const itens = (data as { itens: unknown }[] | null)?.[0]?.itens;
   if (!Array.isArray(itens)) return null;
