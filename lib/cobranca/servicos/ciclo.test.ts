@@ -22,13 +22,17 @@ function responder(c: Cadeia): Resposta {
       if (p.metodo === "eq") return l[col] === v;
       if (p.metodo === "in") return (v as unknown[]).includes(l[col]);
       if (p.metodo === "is") return l[col] === v;
+      if (p.metodo === "neq") return l[col] !== v;
       if (p.metodo === "lt") return String(l[col]) < String(v);
+      if (p.metodo === "gt") return String(l[col]) > String(v);
+      // Só o filtro que o ciclo usa: pendente, ou pago com o efeito por aplicar.
+      if (p.metodo === "or") return l.situacao === "pendente" || (l.situacao === "pago" && l.efeito_aplicado_em === null);
       return true;
     });
   const op = operacao(c);
   if (op === "insert") {
     const nova = { id: `id-${++seq}`, ...(c.passos.find((p) => p.metodo === "insert")!.args[0] as Linha) };
-    if (c.tabela === "cobranca_servicos_pagamentos" && linhas.some((l) => l.contratacao_id === nova.contratacao_id && l.vencimento === nova.vencimento)) {
+    if (c.tabela === "cobranca_servicos_pagamentos" && linhas.some((l) => l.contratacao_id === nova.contratacao_id && l.vencimento === nova.vencimento && l.situacao !== "encerrado")) {
       return { error: { code: "23505", message: "dup" } };
     }
     linhas.push(nova);
@@ -41,7 +45,14 @@ function responder(c: Cadeia): Resposta {
     return { data: tocadas.map((l) => ({ ...l })) };
   }
   let r = linhas.filter(passa).map((l) => ({ ...l }));
-  if (c.passos.some((p) => p.metodo === "order")) r = r.sort((a, b) => String(b.vencimento).localeCompare(String(a.vencimento)));
+  const ordem = c.passos.find((p) => p.metodo === "order");
+  if (ordem) {
+    const [col, o] = ordem.args as [string, { ascending?: boolean } | undefined];
+    const sentido = o?.ascending === false ? -1 : 1;
+    r = r.sort((a, b) => sentido * String(a[col]).localeCompare(String(b[col])));
+  }
+  const limite = c.passos.find((p) => p.metodo === "limit");
+  if (limite) r = r.slice(0, limite.args[0] as number);
   return { data: r };
 }
 
@@ -49,8 +60,9 @@ const iniciar = vi.fn<AdaptadorDeCobranca["iniciarPagamentoAvulso"]>();
 let estadoNoProvedor: EstadoDoPagamentoAvulso;
 /** O reconciliar real aplica efeito; aqui só o que o ciclo precisa ver: pago reativa e avança o mês. */
 const reconciliar = vi.fn(async (_admin: unknown, id: string): Promise<EstadoDoPagamentoAvulso> => {
-  if (estadoNoProvedor !== "pago") return estadoNoProvedor;
   const p = tabelas.cobranca_servicos_pagamentos!.find((l) => l.id === id)!;
+  if (estadoNoProvedor === "encerrado") p.situacao = "encerrado";
+  if (estadoNoProvedor !== "pago") return estadoNoProvedor;
   p.situacao = "pago";
   const c = tabelas.cobranca_servicos_contratacoes!.find((l) => l.id === p.contratacao_id)!;
   c.situacao = "ativa";
@@ -69,9 +81,10 @@ const pagoAnterior = (o: Linha = {}): Linha => ({
   valor_cents: 4990, vencimento: "2026-01-10", situacao: "pago", efeito_aplicado_em: "x", ...o,
 });
 
-const rodar = (dia: string) => {
+const rodar = (dia: string, tamanhoDaPagina?: number) => {
   const banco = bancoFalso(responder);
   return rodarCicloDeServicos(banco.cliente as never, {
+    tamanhoDaPagina,
     agora: () => new Date(`${dia}T15:00:00Z`),
     adaptadorDe: () => ({ iniciarPagamentoAvulso: iniciar }) as unknown as AdaptadorDeCobranca,
     reconciliar: reconciliar as never,
@@ -147,5 +160,31 @@ describe("rodarCicloDeServicos", () => {
     const r = await rodar("2026-02-07");
     expect(r.falhas).toBe(1);
     expect(r.cobrancasGeradas).toBe(1);
+  });
+
+  it("cobrança do ciclo encerrada (sessão expirada) dá lugar a outra no MESMO vencimento, com chave nova", async () => {
+    await rodar("2026-02-08");
+    estadoNoProvedor = "encerrado";
+    const r = await rodar("2026-02-09");
+    expect(r.cobrancasGeradas).toBe(1);
+    expect(iniciar).toHaveBeenCalledTimes(2);
+    expect(iniciar.mock.calls[1]![0]).toMatchObject({ vencimento: "2026-02-10", chaveIdempotencia: "servico:c-1:2026-02-10:1" });
+    const doCiclo = tabelas.cobranca_servicos_pagamentos!.filter((p) => p.vencimento === "2026-02-10");
+    expect(doCiclo.map((p) => p.situacao)).toEqual(["encerrado", "pendente"]);
+  });
+
+  it("mensalidade sem pagamento do vencimento suspende passada a tolerância, mesmo com a cobrança encerrada", async () => {
+    await rodar("2026-02-08");
+    estadoNoProvedor = "encerrado";
+    iniciar.mockRejectedValue(new Error("provedor fora"));
+    expect((await rodar("2026-02-18")).suspensas).toBe(1);
+    expect(tabelas.cobranca_servicos_contratacoes![0]!.situacao).toBe("suspensa");
+  });
+
+  it("pagina além do tamanho da página: todas as contratações são cobradas", async () => {
+    tabelas.cobranca_servicos_contratacoes = [contratacao(), contratacao({ id: "c-2" }), contratacao({ id: "c-3" })];
+    tabelas.cobranca_servicos_pagamentos!.push(pagoAnterior({ id: "p-x", contratacao_id: "c-2" }), pagoAnterior({ id: "p-y", contratacao_id: "c-3" }));
+    const r = await rodar("2026-02-07", 1);
+    expect(r.cobrancasGeradas).toBe(3);
   });
 });
