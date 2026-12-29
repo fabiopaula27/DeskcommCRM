@@ -893,8 +893,8 @@ export const DICIONARIO: Traducoes = {
   "negócio(s) fora do prazo da plataforma (Meta 7 dias, Google 90) não serão enviados.": {
     es: "negocio(s) fuera del plazo de la plataforma (Meta 7 días, Google 90) no se enviarán.",
   },
-  "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.": {
-    es: "Los tokens de IA de su plan se agotaron. Contrate más en Configuración › Servicios.",
+  "Os tokens de IA do seu plano acabaram. Contrate mais em Serviços › Contratar serviços.": {
+    es: "Los tokens de IA de su plan se agotaron. Contrate más en Servicios › Contratar servicios.",
   },
   "Compra de outra origem": { es: "Compra de otro origen" },
   "Compra sem clique (telefone)": { es: "Compra sin clic (teléfono)" },

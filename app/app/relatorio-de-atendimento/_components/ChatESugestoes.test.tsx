@@ -63,7 +63,7 @@ describe("PainelDoChat", () => {
     render(<PainelDoChat {...ctx} />);
     fireEvent.click(screen.getByRole("button", { name: "Onde estamos perdendo tempo?" }));
     expect(
-      await screen.findByText("Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços."),
+      await screen.findByText("Os tokens de IA do seu plano acabaram. Contrate mais em Serviços › Contratar serviços."),
     ).toBeTruthy();
   });
 

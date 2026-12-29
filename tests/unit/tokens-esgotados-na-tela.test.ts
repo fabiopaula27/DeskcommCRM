@@ -6,7 +6,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 describe("tokens esgotados na tela", () => {
   it("o código tokens_esgotados vira a mensagem clara, traduzida", () => {
     expect(mensagemDeErroDaIa("tokens_esgotados", "outra", (x) => x)).toBe(
-      "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.",
+      "Os tokens de IA do seu plano acabaram. Contrate mais em Serviços › Contratar serviços.",
     );
     expect(traduzir(MENSAGEM_TOKENS_ESGOTADOS_TELA, "es")).toContain("Servicios");
   });

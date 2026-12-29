@@ -6,7 +6,7 @@
 export const CODIGO_TOKENS_ESGOTADOS = "tokens_esgotados";
 
 export const MENSAGEM_TOKENS_ESGOTADOS_TELA =
-  "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.";
+  "Os tokens de IA do seu plano acabaram. Contrate mais em Serviços › Contratar serviços.";
 
 /** A mensagem a mostrar para um erro de IA: a clara quando é cota, a da API no resto. */
 export function mensagemDeErroDaIa(
