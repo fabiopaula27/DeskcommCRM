@@ -164,6 +164,16 @@ describe("reenvio em lote", () => {
       expect((await r.json()).data).toMatchObject({ nunca_enviados: 2, nunca_enviados_a_enviar: 1 });
     });
 
+    it("prévia conta à parte os nascimentos fora do prazo da plataforma", async () => {
+      vi.mocked(listarNascimentosNaoEnviados).mockImplementation(async (_a, _o, _p, _f, opcoes) => {
+        opcoes?.aoFicarForaDoPrazo?.(nasc("velho"));
+        opcoes?.aoFicarForaDoPrazo?.(nasc("velho", "google_ads"));
+        return [nasc("n1")];
+      });
+      const r = await pedir({ filtros: {} });
+      expect((await r.json()).data).toMatchObject({ nunca_enviados: 1, fora_do_prazo: 1 });
+    });
+
     it("filtro de situação que exclui o não enviado não procura nascimentos", async () => {
       await pedir({ filtros: { situacao: "entregue" } });
       expect(listarNascimentosNaoEnviados).not.toHaveBeenCalled();

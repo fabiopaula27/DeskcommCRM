@@ -182,6 +182,14 @@ describe("reenvio em lote: quem é elegível", () => {
     expect(ehReenviavel({ ...base, status: "error", event_name: "PurchaseOutraOrigem" })).toBe(false);
     expect(ehReenviavel({ ...base, status: "error", event_name: `MetaEtapa:${ETAPA}` })).toBe(true);
   });
+  it("fora do prazo da plataforma não é reenviável (Meta 7 dias, Google 90)", () => {
+    const agora = new Date("2026-12-29T12:00:00Z");
+    const velho = { ...base, status: "error", event_occurred_at: "2026-12-20T12:00:00Z" };
+    expect(ehReenviavel({ ...velho, platform: "meta_ads" }, agora)).toBe(false);
+    expect(ehReenviavel({ ...velho, platform: "google_ads" }, agora)).toBe(true);
+    expect(ehReenviavel({ ...velho, platform: "google_ads", event_occurred_at: "2026-09-01T00:00:00Z" }, agora)).toBe(false);
+    expect(ehReenviavel({ ...velho, platform: "meta_ads", event_occurred_at: "2026-12-25T12:00:00Z" }, agora)).toBe(true);
+  });
   it("seleciona dentro dos filtros, só elegíveis, e corta no limite", async () => {
     const linhas = Array.from({ length: LIMITE_DO_LOTE + 50 }, (_, i) => ({
       lead_id: `l${i}`,

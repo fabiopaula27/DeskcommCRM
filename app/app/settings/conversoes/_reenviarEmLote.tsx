@@ -27,6 +27,7 @@ interface Resultado {
   nunca_enviados?: number;
   nunca_enviados_a_enviar?: number;
   nunca_enviados_agendados?: number;
+  fora_do_prazo?: number;
 }
 
 async function pedir(filtros: Record<string, string>, confirmar: boolean): Promise<Response> {
@@ -90,6 +91,7 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
 
   const nascimentos = previa.nunca_enviados_a_enviar ?? 0;
   const total = previa.a_reenviar + nascimentos;
+  const foraDoPrazo = previa.fora_do_prazo ?? 0;
   return (
     <div
       role="alertdialog"
@@ -98,7 +100,15 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
     >
       <span data-testid="reenvio-em-lote-previa">
         {total === 0 ? (
-          t("Nada a reenviar com estes filtros.")
+          <>
+            {t("Nada a reenviar com estes filtros.")}
+            {foraDoPrazo > 0 && (
+              <>
+                {" "}
+                {foraDoPrazo} {t("negócio(s) fora do prazo da plataforma (Meta 7 dias, Google 90) não serão enviados.")}
+              </>
+            )}
+          </>
         ) : (
           <>
             {previa.a_reenviar > 0 && (
@@ -118,6 +128,12 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
               <>
                 {" "}
                 {nascimentos} {t("negócio(s) nascido(s) em etapa com regra nunca foram enviados e irão agora.")}
+              </>
+            )}
+            {foraDoPrazo > 0 && (
+              <>
+                {" "}
+                {foraDoPrazo} {t("negócio(s) fora do prazo da plataforma (Meta 7 dias, Google 90) não serão enviados.")}
               </>
             )}
           </>

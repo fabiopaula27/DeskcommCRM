@@ -890,6 +890,12 @@ export const DICIONARIO: Traducoes = {
     es: "negocio(s) creado(s) en etapa con regla nunca se enviaron y se enviarán ahora.",
   },
   "nascimento(s) agendado(s).": { es: "creación(es) programada(s)." },
+  "negócio(s) fora do prazo da plataforma (Meta 7 dias, Google 90) não serão enviados.": {
+    es: "negocio(s) fuera del plazo de la plataforma (Meta 7 días, Google 90) no se enviarán.",
+  },
+  "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.": {
+    es: "Los tokens de IA de su plan se agotaron. Contrate más en Configuración › Servicios.",
+  },
   "Compra de outra origem": { es: "Compra de otro origen" },
   "Compra sem clique (telefone)": { es: "Compra sin clic (teléfono)" },
   "Contatos que chegaram no período, com ou sem rastreio de anúncio.": { es: "Contactos que llegaron en el período, con o sin seguimiento de anuncio." },

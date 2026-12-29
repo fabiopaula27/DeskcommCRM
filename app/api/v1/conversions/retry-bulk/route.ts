@@ -97,6 +97,7 @@ export async function POST(req: Request) {
   // Nascimentos que nunca saíram: só quando o filtro não exclui "não enviado"
   // e não há busca por texto (a busca é sobre linhas do livro-razão).
   let nascimentos: NascimentoNaoEnviado[] = [];
+  const foraDoPrazo = new Set<string>();
   if ((filtros.situacao === "todas" || filtros.situacao === "nao_enviado") && !filtros.busca) {
     try {
       const de = inicioDoPeriodo(filtros.periodo);
@@ -106,6 +107,7 @@ export async function POST(req: Request) {
           orgId,
           { from: de ? new Date(de) : new Date(0), to: new Date() },
           { plataforma: filtros.plataforma, evento: filtros.evento },
+          { aoFicarForaDoPrazo: (n) => foraDoPrazo.add(n.leadId) },
         ),
       );
     } catch {
@@ -117,6 +119,9 @@ export async function POST(req: Request) {
   const resumoNascimentos = {
     nunca_enviados: nascimentos.length,
     nunca_enviados_a_enviar: nascimentosDoClique.length,
+    // Negócios cujo nascimento já passou do prazo da plataforma (Meta 7 dias,
+    // Google 90): não são enviados — virariam falha permanente.
+    fora_do_prazo: [...foraDoPrazo].filter((id) => !nascimentos.some((n) => n.leadId === id)).length,
   };
   if (!corpo.data.confirmar)
     return ok(

@@ -24,6 +24,7 @@ import { lerContatosDoPeriodo } from "@/lib/relatorios/contatos-do-periodo";
 import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 
 import { listarRegrasGoogle } from "./regras-google";
+import { dentroDoPrazoDaPlataforma } from "./prazo-da-plataforma";
 import { listarRegrasMeta } from "./regras-meta";
 
 export const EVENTO_DE_NASCIMENTO_PENDENTE = "ad_conversion.birth_backfill_requested";
@@ -50,7 +51,9 @@ export async function listarNascimentosNaoEnviados(
   orgId: string,
   periodo: { from: Date; to: Date },
   filtros: { plataforma?: "" | "meta_ads" | "google_ads"; evento?: string } = {},
+  opcoes: { agora?: Date; aoFicarForaDoPrazo?: (n: NascimentoNaoEnviado) => void } = {},
 ): Promise<NascimentoNaoEnviado[]> {
+  const agora = opcoes.agora ?? new Date();
   const [meta, google] = await Promise.all([
     filtros.plataforma === "google_ads" ? [] : listarRegrasMeta(admin, orgId),
     filtros.plataforma === "meta_ads" ? [] : listarRegrasGoogle(admin, orgId),
@@ -130,7 +133,13 @@ export async function listarNascimentosNaoEnviados(
     for (const r of porEtapa.get(n.stageId) ?? []) {
       if (jaTem.has(`${leadId}|${r.eventName}`)) continue;
       if (Date.parse(n.ocorridoEm) < Date.parse(r.configuredAt)) continue;
-      out.push({ leadId, stageId: n.stageId, ocorridoEm: n.ocorridoEm, plataforma: r.plataforma, evento: r.eventName });
+      const item = { leadId, stageId: n.stageId, ocorridoEm: n.ocorridoEm, plataforma: r.plataforma, evento: r.eventName };
+      // Fora do prazo da plataforma nunca é emitido: viraria falha permanente.
+      if (!dentroDoPrazoDaPlataforma(r.plataforma, n.ocorridoEm, agora)) {
+        opcoes.aoFicarForaDoPrazo?.(item);
+        continue;
+      }
+      out.push(item);
     }
   }
   return out.sort((a, b) => a.ocorridoEm.localeCompare(b.ocorridoEm) || a.leadId.localeCompare(b.leadId));

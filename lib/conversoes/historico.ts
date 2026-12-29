@@ -7,6 +7,7 @@
  * chegou. As duas leituras moram aqui, sobre o mesmo livro-razão
  * (`ad_conversion_dispatches`), sempre filtradas pela organização da sessão.
  */
+import { dentroDoPrazoDaPlataforma } from "./prazo-da-plataforma";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { carregarRotulosDoRastreador } from "@/lib/relatorios/rastreador-rotulos";
@@ -365,13 +366,19 @@ const EVENTO_REENVIAVEL = /^(Purchase|QualifiedLead|LeadSubmitted|(Meta)?Etapa:[
  * reprocessamento pedido) não entra; `sent` nunca. É o filtro da RPC por linha,
  * no lado de cá — a RPC confere de novo e recusa o que não couber.
  */
-export function ehReenviavel(l: {
-  status: string;
-  reason: string | null;
-  event_name: string;
-  event_occurred_at: string | null;
-}): boolean {
+export function ehReenviavel(
+  l: {
+    status: string;
+    reason: string | null;
+    event_name: string;
+    event_occurred_at: string | null;
+    platform?: string | null;
+  },
+  agora: Date = new Date(),
+): boolean {
   if (!EVENTO_REENVIAVEL.test(l.event_name)) return false;
+  // Velho demais para a plataforma: o reenvio falharia de novo, para sempre.
+  if (!dentroDoPrazoDaPlataforma(l.platform, l.event_occurred_at, agora)) return false;
   if (l.status === "error") return true;
   if (l.status !== "skipped" || !l.event_occurred_at) return false;
   return !(l.reason && (MOTIVOS_AGUARDANDO as readonly string[]).includes(l.reason));
@@ -400,7 +407,7 @@ export async function listarReenviaveis(
         aplicarFiltros(
           admin
             .from("ad_conversion_dispatches")
-            .select("lead_id, event_name, status, reason, event_occurred_at, crm_leads!inner(title)"),
+            .select("lead_id, event_name, status, reason, event_occurred_at, platform, crm_leads!inner(title)"),
           organizationId,
           filtros,
           agora,
@@ -421,8 +428,9 @@ export async function listarReenviaveis(
       status: string;
       reason: string | null;
       event_occurred_at: string | null;
+      platform?: string | null;
     }[]
-  ).filter(ehReenviavel);
+  ).filter((l) => ehReenviavel(l, agora));
   return {
     itens: elegiveis.slice(0, LIMITE_DO_LOTE).map((l) => ({ leadId: l.lead_id, evento: l.event_name })),
     elegiveis: elegiveis.length,
