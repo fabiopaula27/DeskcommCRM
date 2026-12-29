@@ -894,6 +894,17 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  // ── Sistema Receita (fork SOLUTCRM): painel de créditos e API de CNPJ ──
+  "appcnpj.gestordaweb.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "painel do Sistema Receita onde o operador compra créditos e gera a chave da API (`app/app/prospecting-receita/_config-dialog.tsx`). O produto não chama este host; é um link que a pessoa abre.",
+  },
+  "apireceita.gestordaweb.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "URL base da API do Sistema Receita, só PRÉ-PREENCHIDA no formulário da integração (`app/app/prospecting-receita/_config-dialog.tsx`). O operador pode trocar; o request vai para a URL gravada pela organização.",
+  },
   "chatgpt.com": {
     categoria: "CONSOLE",
     motivo:

@@ -6,7 +6,7 @@ import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
 import { ProspectingClient } from "../prospecting/_client";
 import { NovaBuscaReceita } from "./_form";
-import { ConfigReceitaDialog, type ConfigReceita } from "./_config-dialog";
+import { ConfigReceitaDialog, URL_DO_PAINEL_RECEITA, type ConfigReceita } from "./_config-dialog";
 
 /**
  * Prospecção CNPJ Receita: a criação (formulário de 4 abas) é desta página; a
@@ -37,9 +37,16 @@ export function ProspeccaoReceitaClient() {
           )}
         </p>
       </div>
-      <Button variant="outline" onClick={() => setDialogo(true)}>
-        {t("Configurar integração")}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" asChild>
+          <a href={URL_DO_PAINEL_RECEITA} target="_blank" rel="noopener noreferrer">
+            {t("Comprar créditos e gerar chave")}
+          </a>
+        </Button>
+        <Button variant="outline" onClick={() => setDialogo(true)}>
+          {t("Configurar integração")}
+        </Button>
+      </div>
     </header>
   );
 

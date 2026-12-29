@@ -15,6 +15,11 @@ import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
 import { mensagemDoErro } from "./_erro";
 
+/** Endereço da API do Sistema Receita: vem pré-preenchido na integração. */
+export const URL_PADRAO_DA_API_RECEITA = "https://apireceita.gestordaweb.com.br";
+/** Onde o usuário compra créditos e gera a chave da API. */
+export const URL_DO_PAINEL_RECEITA = "https://appcnpj.gestordaweb.com.br/";
+
 export type ConfigReceita = {
   configurado: boolean;
   base_url: string | null;
@@ -68,7 +73,7 @@ function FormularioDaIntegracao({
   onFechar: () => void;
 }) {
   const t = useT();
-  const [baseUrl, setBaseUrl] = useState(config?.base_url ?? "");
+  const [baseUrl, setBaseUrl] = useState(config?.base_url ?? URL_PADRAO_DA_API_RECEITA);
   const [chave, setChave] = useState("");
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -118,6 +123,19 @@ function FormularioDaIntegracao({
           onChange={(e) => setBaseUrl(e.target.value)}
           required
         />
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("A URL da API é")} <span className="font-mono">{URL_PADRAO_DA_API_RECEITA}</span>.{" "}
+          {t("A chave você gera em")}{" "}
+          <a
+            href={URL_DO_PAINEL_RECEITA}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            {t("Comprar créditos e gerar chave")}
+          </a>
+          .
+        </p>
       </div>
       <div>
         <Label htmlFor="receita-chave">{t("Chave da API")}</Label>
