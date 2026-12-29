@@ -29,6 +29,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mcpAgentDraftRecords } from "@/lib/ai/agents/create-draft";
+import { lerIaPadrao, MENSAGEM_IA_PADRAO_AUSENTE } from "@/lib/ai/ia-padrao";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { agentCreateSchema } from "@/lib/ai/guardrails-schema";
 import { corpoLegadoComoCorpoDeCriacao } from "@/lib/ai/agents/legado-para-versao";
@@ -269,7 +270,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Validate scope before the first write; a rejected form leaves no orphan.
   const escopo = await validarEscopoDaVersao(admin, organizationId, input.version);
   if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
-  const records = mcpAgentDraftRecords({ orgId: organizationId, userId: authUserId ?? "" }, input);
+  // "Padrão da organização" (9139): grava o retrato do par em vigor; sem ele, recusa.
+  const iaPadrao = input.version.usa_ia_padrao ? await lerIaPadrao(admin) : undefined;
+  if (iaPadrao === null) return fail("validation_failed", MENSAGEM_IA_PADRAO_AUSENTE, 422, { requestId });
+  const records = mcpAgentDraftRecords({ orgId: organizationId, userId: authUserId ?? "" }, input, {}, iaPadrao);
   const { data: agentRow, error: agentError } = await admin
     .from("ai_agents")
     .insert({ ...records.agent, created_by: authUserId })

@@ -1,14 +1,29 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
+import { lerIaPadraoPeloPool, type IaPadrao } from "@/lib/ai/ia-padrao";
+
 import { agentMcpCreateSchema, type VersionInput } from "./validation";
+
+/**
+ * "Padrão da organização" (9139): o retrato da linha vira o par EM VIGOR e a
+ * credencial da org sai. `undefined` = quem chama não resolveu o par (nada
+ * muda); `null` = não configurado, e a versão pede o padrão → recusa.
+ */
+function comIaPadrao(v: VersionInput, par: IaPadrao | null | undefined): VersionInput {
+  if (!v.usa_ia_padrao || par === undefined) return v;
+  if (par === null) throw new Error("ia_padrao_nao_configurada");
+  return { ...v, provider: par.provider as VersionInput["provider"], model: par.model, credential_id: null };
+}
 
 /** One record recipe for the REST/Supabase adapter and transactional setup. */
 export function mcpAgentDraftRecords(
   context: { orgId: string; userId: string },
   raw: unknown,
   ids: { agentId?: string; versionId?: string } = {},
+  iaPadrao?: IaPadrao | null,
 ) {
-  const input = agentMcpCreateSchema.parse(raw);
+  const parsed = agentMcpCreateSchema.parse(raw);
+  const input = { ...parsed, version: comIaPadrao(parsed.version, iaPadrao) };
   const agentId = ids.agentId ?? randomUUID();
   const versionId = ids.versionId ?? randomUUID();
   return {
@@ -49,7 +64,9 @@ export async function createMcpAgentDraft(
     config?: Record<string, unknown>;
   } = {},
 ) {
-  const input = agentMcpCreateSchema.parse(raw);
+  const parsed = agentMcpCreateSchema.parse(raw);
+  const iaPadrao = parsed.version.usa_ia_padrao ? await lerIaPadraoPeloPool(db) : undefined;
+  const input = { ...parsed, version: comIaPadrao(parsed.version, iaPadrao) };
   const v = input.version;
   const records = mcpAgentDraftRecords(context, input, options);
   const pipelines = await db.query(
