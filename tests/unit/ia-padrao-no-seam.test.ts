@@ -45,7 +45,7 @@ beforeEach(() => {
   } as never);
 });
 
-function poolFalso(e: { padrao: boolean; restante: number | null }) {
+function poolFalso(e: { padrao: boolean; restante: number | null; binding?: boolean; habilitados?: string[] }) {
   const sqls: Array<{ sql: string; params: unknown[] }> = [];
   const query = vi.fn(async (sql: string, params: unknown[] = []) => {
     sqls.push({ sql, params });
@@ -59,6 +59,13 @@ function poolFalso(e: { padrao: boolean; restante: number | null }) {
           : [],
       };
     }
+    if (sql.includes("ai_purpose_bindings")) {
+      return {
+        rows: e.binding
+          ? [{ purpose: "agent_turn", provider: "openai", credential_id: "cred-1", model_id: "gpt-do-painel", base_url: null, is_enabled: true }]
+          : [],
+      };
+    }
     if (sql.includes("fn_cobranca_ligada")) return { rows: [{ ligada: true }] };
     if (sql.includes("fn_limite_do_plano")) return { rows: [{ teto: null, gasto: null }] };
     if (sql.includes("fn_saldo_de_tokens")) {
@@ -66,7 +73,7 @@ function poolFalso(e: { padrao: boolean; restante: number | null }) {
     }
     if (sql.includes("settings->'llm'") || sql.includes("left join ai_budgets")) {
       return {
-        rows: [{ llm: { provider: "openai", default_model: "gpt-da-org", params: {}, enabled_models: [] }, teto: null, modo: "off", efetivo_em: null, limiar_pct: 80 }],
+        rows: [{ llm: { provider: "openai", default_model: "gpt-da-org", params: {}, enabled_models: e.habilitados ?? [] }, teto: null, modo: "off", efetivo_em: null, limiar_pct: 80 }],
       };
     }
     // A organização TEM chave própria: o padrão não pode usá-la.
@@ -91,9 +98,9 @@ const registry = {
   },
 } as never;
 
-async function chamar(e: { padrao: boolean; restante?: number | null }) {
+async function chamar(e: { padrao: boolean; restante?: number | null; binding?: boolean; habilitados?: string[] }) {
   chavesUsadas.length = 0;
-  const p = poolFalso({ padrao: e.padrao, restante: e.restante ?? null });
+  const p = poolFalso({ ...e, restante: e.restante ?? null });
   let lancou: unknown = null;
   try {
     await runModelCall(
@@ -141,5 +148,13 @@ describe("IA padrão no runModelCall", () => {
     const aviso = r.sqls.find((x) => x.sql.includes("insert into agent_inbox_items"));
     expect(aviso?.params).toContain(TITULO_IA_PADRAO_AUSENTE);
     expect(insertsDeLlmCalls(r.sqls)[0]?.params).toContain("ia_padrao_nao_configurada");
+  });
+
+  it("ignora o binding do painel de provedores e o enabled_models da org", async () => {
+    const r = await chamar({ padrao: true, binding: true, habilitados: ["gpt-da-org"] });
+    expect(r.lancou).toBeNull();
+    expect(chavesUsadas).toEqual(["sk-ant-instalacao"]);
+    const chamada = vi.mocked(generateText).mock.calls[0]![0] as { model: { modelId: string } };
+    expect(chamada.model.modelId).toBe("claude-do-plano");
   });
 });

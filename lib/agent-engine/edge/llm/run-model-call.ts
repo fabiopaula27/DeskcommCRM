@@ -741,6 +741,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // lidos AGORA (trocar o padrão vale no próximo turno), com a chave da
   // instalação — então o gate de tokens do plano se aplica. Sem padrão: recusa
   // antes de qualquer provedor, nunca um modelo de reserva.
+  // Com a IA padrão, provedor/modelo/chave são os da INSTALAÇÃO e ponto: nem o
+  // binding do painel de provedores nem o enabled_models da org os trocam.
+  let usandoIaPadrao = false;
   if (input.llmOverride?.iaPadrao === true) {
     const iaPadrao = await lerIaPadraoPeloPool(db);
     if (iaPadrao === null) {
@@ -764,6 +767,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       });
       throw erro;
     }
+    usandoIaPadrao = true;
     input = {
       ...input,
       model: iaPadrao.model,
@@ -777,7 +781,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // só um rótulo de custo e virar decisão. Sem binding configurado, `decisao`
   // reproduz exatamente o comportamento anterior — a origem volta como
   // 'variavel_de_ambiente' ou 'padrao_da_organizacao'.
-  const decisao = await decidirParaOSeam(db, {
+  const decidida = await decidirParaOSeam(db, {
     organizationId: input.tenantId,
     purpose,
     modeloDoCallSite: input.model,
@@ -792,6 +796,16 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     padraoDaOrganizacao: { provider: padrao.provider, defaultModel: padrao.defaultModel },
     modelosHabilitados: padrao.enabledModels,
   }, deps.log ? { log: deps.log } : {});
+  const decisao: typeof decidida = usandoIaPadrao
+    ? {
+        provider: padrao.provider,
+        modelId: input.model ?? null,
+        credentialId: null,
+        baseUrl: null,
+        origem: 'agente_publicado',
+        avisos: [],
+      }
+    : decidida;
 
   // Só re-resolve a credencial quando a decisão aponta para OUTRA que não a já
   // carregada — decifrar duas vezes a mesma chave é custo puro no caminho
@@ -849,7 +863,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
     throw new ParProvedorModeloInvalidoError(config.provider, model, par.motivo, purpose);
   }
-  if (config.enabledModels.length > 0 && !config.enabledModels.includes(model)) {
+  if (!usandoIaPadrao && config.enabledModels.length > 0 && !config.enabledModels.includes(model)) {
     throw new LlmModelNotEnabledError(model);
   }
   const factory = registry[config.provider];
