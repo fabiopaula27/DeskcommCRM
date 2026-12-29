@@ -4,6 +4,8 @@
  * do reenvio por linha, as linhas da lista FILTRADA que tentaram sair e não
  * saíram. A prévia ("X eventos serão reenviados") só é lida quando a pessoa
  * abre a confirmação — a tela do Histórico não paga essa consulta a cada visita.
+ * O mesmo clique envia o negócio que NASCEU numa etapa com regra e nunca teve
+ * linha (`nunca_enviados`, `lib/conversoes/nascimentos-nao-enviados.ts`).
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -22,6 +24,9 @@ interface Resultado {
   agendados: number;
   recusados?: number;
   falhas?: number;
+  nunca_enviados?: number;
+  nunca_enviados_a_enviar?: number;
+  nunca_enviados_agendados?: number;
 }
 
 async function pedir(filtros: Record<string, string>, confirmar: boolean): Promise<Response> {
@@ -62,8 +67,10 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
         if (!resposta.ok) throw new Error();
         const r = ((await resposta.json()) as { data: Resultado }).data;
         const recusados = (r.recusados ?? 0) + (r.falhas ?? 0);
+        const nascimentos = r.nunca_enviados_agendados ?? 0;
         toast.success(
-          `${r.agendados} ${t("reenvio(s) agendado(s).")}` +
+          `${r.agendados - nascimentos} ${t("reenvio(s) agendado(s).")}` +
+            (nascimentos > 0 ? ` ${nascimentos} ${t("nascimento(s) agendado(s).")}` : "") +
             (recusados > 0 ? ` ${recusados} ${t("recusado(s) pelo banco (já enviados ou em processamento).")}` : "") +
             ` ${t("Acompanhe o resultado nesta tela.")}`,
         );
@@ -81,6 +88,8 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
       </Button>
     );
 
+  const nascimentos = previa.nunca_enviados_a_enviar ?? 0;
+  const total = previa.a_reenviar + nascimentos;
   return (
     <div
       role="alertdialog"
@@ -88,11 +97,16 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
       className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"
     >
       <span data-testid="reenvio-em-lote-previa">
-        {previa.a_reenviar === 0 ? (
+        {total === 0 ? (
           t("Nada a reenviar com estes filtros.")
         ) : (
           <>
-            {previa.a_reenviar} {t(previa.a_reenviar === 1 ? "evento será reenviado." : "eventos serão reenviados.")}
+            {previa.a_reenviar > 0 && (
+              <>
+                {previa.a_reenviar}{" "}
+                {t(previa.a_reenviar === 1 ? "evento será reenviado." : "eventos serão reenviados.")}
+              </>
+            )}
             {(previa.elegiveis > previa.a_reenviar || previa.no_minimo) && (
               <>
                 {" "}
@@ -100,16 +114,22 @@ export function ReenviarEmLote({ filtros, idioma }: { filtros: Record<string, st
                 {t("O resto fica para o próximo clique.")}
               </>
             )}
+            {nascimentos > 0 && (
+              <>
+                {" "}
+                {nascimentos} {t("negócio(s) nascido(s) em etapa com regra nunca foram enviados e irão agora.")}
+              </>
+            )}
           </>
         )}
       </span>
-      {previa.a_reenviar > 0 && (
+      {total > 0 && (
         <Button size="sm" disabled={pendente} onClick={confirmar}>
           {t(pendente ? "Agendando..." : "Confirmar")}
         </Button>
       )}
       <Button size="sm" variant="ghost" disabled={pendente} onClick={() => setAberto(false)}>
-        {t(previa.a_reenviar > 0 ? "Cancelar" : "Fechar")}
+        {t(total > 0 ? "Cancelar" : "Fechar")}
       </Button>
     </div>
   );

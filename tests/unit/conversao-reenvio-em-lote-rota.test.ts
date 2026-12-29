@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import type * as historico from "@/lib/conversoes/historico";
 import { listarReenviaveis } from "@/lib/conversoes/historico";
+import { listarNascimentosNaoEnviados } from "@/lib/conversoes/nascimentos-nao-enviados";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -14,6 +15,10 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
+vi.mock("@/lib/conversoes/nascimentos-nao-enviados", async (original) => ({
+  ...(await original<typeof import("@/lib/conversoes/nascimentos-nao-enviados")>()),
+  listarNascimentosNaoEnviados: vi.fn(async () => []),
+}));
 vi.mock("@/lib/conversoes/historico", async (original) => ({
   ...(await original<typeof historico>()),
   listarReenviaveis: vi.fn(),
@@ -26,6 +31,7 @@ const pedir = (corpo: unknown) =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireSupportWrite).mockResolvedValue(null);
+  vi.mocked(listarNascimentosNaoEnviados).mockResolvedValue([]);
   vi.mocked(requireRole).mockResolvedValue({ ok: true, org: { orgId: "org-da-sessao" }, user: { id: "admin" } } as never);
   vi.mocked(createAdminClient).mockReturnValue({ rpc } as never);
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, count: 1, limit: 10 } as never);
@@ -107,5 +113,60 @@ describe("reenvio em lote", () => {
   it("corpo inválido é 400 antes do banco", async () => {
     expect((await pedir({ filtros: { situacao: 3 }, confirmar: "sim" })).status).toBe(400);
     expect(listarReenviaveis).not.toHaveBeenCalled();
+  });
+
+  describe("nascimentos que nunca saíram", () => {
+    const etapa = "22222222-2222-4222-8222-222222222222";
+    const nasc = (leadId: string, plataforma: "meta_ads" | "google_ads" = "meta_ads") => ({
+      leadId,
+      stageId: etapa,
+      ocorridoEm: "2026-12-24T12:00:00.000Z",
+      plataforma,
+      evento: `MetaEtapa:${etapa}`,
+    });
+
+    it("prévia conta os nascimentos (um por negócio) sem emitir nada", async () => {
+      vi.mocked(listarNascimentosNaoEnviados).mockResolvedValue([nasc("n1"), nasc("n1", "google_ads"), nasc("n2")]);
+      const r = await pedir({ filtros: { periodo: "7d" } });
+      expect((await r.json()).data).toMatchObject({ nunca_enviados: 2, nunca_enviados_a_enviar: 2, agendados: 0 });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(vi.mocked(listarNascimentosNaoEnviados).mock.calls[0]![1]).toBe("org-da-sessao");
+    });
+
+    it("confirmar emite o pedido de nascimento com etapa e momento originais e audita", async () => {
+      vi.mocked(listarReenviaveis).mockResolvedValue({ itens: [], elegiveis: 0, noMinimo: false });
+      vi.mocked(listarNascimentosNaoEnviados).mockResolvedValue([nasc("n1")]);
+      rpc.mockReset().mockResolvedValue({ data: "ev", error: null });
+      const r = await pedir({ filtros: {}, confirmar: true });
+      expect((await r.json()).data).toMatchObject({ nunca_enviados_agendados: 1, agendados: 1 });
+      expect(rpc).toHaveBeenCalledWith(
+        "emit_event",
+        expect.objectContaining({
+          p_organization_id: "org-da-sessao",
+          p_event_type: "ad_conversion.birth_backfill_requested",
+          p_entity_id: "n1",
+          p_payload: { stage_id: etapa, occurred_at: "2026-12-24T12:00:00.000Z" },
+        }),
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "ad_conversion.birth_backfill_requested", resourceId: "n1" }),
+      );
+    });
+
+    it("cabe no mesmo teto do lote, depois das linhas comuns", async () => {
+      vi.mocked(listarReenviaveis).mockResolvedValue({
+        itens: Array.from({ length: 199 }, (_, i) => ({ leadId: `l${i}`, evento: "Purchase" })),
+        elegiveis: 199,
+        noMinimo: false,
+      });
+      vi.mocked(listarNascimentosNaoEnviados).mockResolvedValue([nasc("n1"), nasc("n2")]);
+      const r = await pedir({ filtros: {} });
+      expect((await r.json()).data).toMatchObject({ nunca_enviados: 2, nunca_enviados_a_enviar: 1 });
+    });
+
+    it("filtro de situação que exclui o não enviado não procura nascimentos", async () => {
+      await pedir({ filtros: { situacao: "entregue" } });
+      expect(listarNascimentosNaoEnviados).not.toHaveBeenCalled();
+    });
   });
 });

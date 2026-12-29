@@ -26,7 +26,7 @@ import { ativacaoLeadMeta } from "@/lib/conversoes/ativacao-lead-meta";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarConversao } from "./envio.handler";
-import { etapaDoEvento, EVENTOS_DE_ENTRADA_NA_ETAPA } from "./etapa-do-evento";
+import { comoNascimento, etapaDoEvento, EVENTOS_DE_ENTRADA_NA_ETAPA } from "./etapa-do-evento";
 import { lerRegistro, registraPulado } from "./registro-de-envio";
 import { ehEventoDeEtapaMeta, lerRegraMetaDaEtapa } from "./regras-meta";
 
@@ -47,7 +47,8 @@ async function enviar(
   return { ...resultado, consumer_key: KEY };
 }
 
-async function handle(row: EventRow): Promise<HandlerResult> {
+async function handle(original: EventRow): Promise<HandlerResult> {
+  const row = comoNascimento(original);
   if (!row.entity_id) return ignorar("sem_entidade");
   const admin = createAdminClient();
   try {
@@ -148,6 +149,10 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 export const conversaoDeEtapaMetaHandler: EventHandler = {
   key: KEY,
   naOrgParada: "pula",
-  events: [...EVENTOS_DE_ENTRADA_NA_ETAPA, "ad_conversion.retry_requested"],
+  events: [
+    ...EVENTOS_DE_ENTRADA_NA_ETAPA,
+    "ad_conversion.retry_requested",
+    "ad_conversion.birth_backfill_requested",
+  ],
   handle,
 };

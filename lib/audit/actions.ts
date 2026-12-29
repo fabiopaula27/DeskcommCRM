@@ -612,6 +612,9 @@ export const AUDIT_ACTIONS = [
   // dizendo se o token foi trocado. O token, nem em metadata.
   "ad_platform_connection.updated",
   "ad_conversion.retry_requested",
+  // Envio do nascimento em etapa com regra que nunca saiu (antes do conserto
+  // ef53d4e9), pedido pelo "Reenviar não enviados".
+  "ad_conversion.birth_backfill_requested",
   // O que cada etapa do funil informa ao Google Ads (0436) e a ação de
   // conversão criada NA CONTA do cliente pela tela. A segunda escreve na conta
   // de mídia, então precisa de dono na trilha como a conexão acima.
