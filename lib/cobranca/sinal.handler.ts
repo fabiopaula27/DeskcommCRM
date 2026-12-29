@@ -12,6 +12,9 @@
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { logger } from "@/lib/logger";
+
+import { reconciliarPagamentosDaOrg } from "./servicos/reconciliar";
 import { sincronizar } from "./sincronizar";
 
 const CONSUMER_KEY = "cobranca.sinal";
@@ -36,6 +39,16 @@ async function handle(row: EventRow): Promise<HandlerResult> {
   const desde = relida === null ? null : Date.parse(relida);
   if (desde !== null && Date.now() - desde < JANELA_DO_COALESCER_MS) {
     return { consumer_key: CONSUMER_KEY, status: "retry", retry_at: new Date(desde + JANELA_DO_COALESCER_MS).toISOString(), detail: "coalescer" };
+  }
+  // O mesmo sinal acorda os pagamentos de serviço pendentes (menu Serviços,
+  // 9141). Falha aqui não derruba a releitura do plano: a rodada diária cura.
+  try {
+    await reconciliarPagamentosDaOrg(admin, row.organization_id);
+  } catch (e) {
+    logger.warn("cobranca.servicos_nao_reconciliados", {
+      organization_id: row.organization_id,
+      erro: e instanceof Error ? e.name : "desconhecido",
+    });
   }
   const r = await sincronizar(admin, row.organization_id);
   // Só o transitório vale retry. Chave quebrada ou leitura inválida não se curam

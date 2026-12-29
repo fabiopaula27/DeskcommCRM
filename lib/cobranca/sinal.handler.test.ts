@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { bancoFalso, type BancoFalso } from "@/tests/helpers/banco-falso-da-cobranca";
 
-const h = vi.hoisted(() => ({ sincronizar: vi.fn(), linha: null as { relida_em: string | null } | null, banco: undefined as unknown as BancoFalso }));
+const h = vi.hoisted(() => ({ sincronizar: vi.fn(), reconciliar: vi.fn(), linha: null as { relida_em: string | null } | null, banco: undefined as unknown as BancoFalso }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco.cliente }));
 vi.mock("./sincronizar", () => ({ sincronizar: h.sincronizar }));
+vi.mock("./servicos/reconciliar", () => ({ reconciliarPagamentosDaOrg: h.reconciliar }));
 
 import { cobrancaSinalHandler, JANELA_DO_COALESCER_MS } from "./sinal.handler";
 
@@ -19,6 +20,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.banco = bancoFalso(() => ({ data: h.linha }));
   h.sincronizar.mockResolvedValue({ tipo: "aplicada", estado: "ativa", mudou: true, acao: "reativar" });
+  h.reconciliar.mockResolvedValue(0);
 });
 
 describe("cobrancaSinalHandler", () => {
@@ -61,4 +63,13 @@ describe("cobrancaSinalHandler", () => {
       expect(await cobrancaSinalHandler.handle(linha())).toMatchObject({ status: "skipped", detail: `leitura_nao_transitoria:${erro}` });
     },
   );
+
+  it("o sinal também reconcilia os pagamentos de serviço; a falha ali não derruba a releitura do plano", async () => {
+    h.linha = { relida_em: null };
+    h.reconciliar.mockRejectedValueOnce(new Error("boom"));
+    const r = await cobrancaSinalHandler.handle(linha());
+    expect(h.reconciliar).toHaveBeenCalledWith(expect.anything(), ORG);
+    expect(h.sincronizar).toHaveBeenCalledOnce();
+    expect(r.status).toBe("ok");
+  });
 });
