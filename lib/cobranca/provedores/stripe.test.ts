@@ -881,3 +881,36 @@ describe("trocarPlano, cancelarNoFim, prepararWebhook e portal", () => {
     expect(conta.portais).toHaveLength(1);
   });
 });
+
+describe("pagamento avulso (menu Serviços)", () => {
+  const ORG = "11111111-1111-4111-8111-111111111111";
+  const SESSAO = { corpo: { id: "cs_avulso_1", url: "https://checkout.stripe.com/c/pay/cs_avulso_1", expires_at: 1790086400 } };
+  const PEDIDO = {
+    clienteRef: "cus_QfixtureCliente", orgId: ORG, descricao: "Pacote de tokens", valorCents: 10000, parcelas: 3,
+    vencimento: "2026-12-29", chaveIdempotencia: "servico:abc", urlDeVolta: "https://crm.example.com/app/settings/servicos",
+    metadados: { contratacao_id: "c-1", organization_id: ORG, tipo: "servico" },
+  };
+
+  it("⭐ iniciarPagamentoAvulso cria sessão payment com metadata e ignora parcelas", async () => {
+    const { adaptador, chamadas } = montar({ "POST /checkout/sessions": SESSAO });
+    expect(await adaptador.iniciarPagamentoAvulso(PEDIDO)).toEqual({
+      pagamentoRef: "cs_avulso_1", url: "https://checkout.stripe.com/c/pay/cs_avulso_1",
+    });
+    const chamada = chamadas.find((c) => c.rota === "POST /checkout/sessions");
+    const corpo = Object.fromEntries(chamada?.corpo ?? []);
+    expect(corpo).toMatchObject({
+      mode: "payment", customer: PEDIDO.clienteRef, client_reference_id: ORG,
+      "metadata[contratacao_id]": "c-1", "metadata[tipo]": "servico",
+      "line_items[0][price_data][unit_amount]": "10000",
+      "line_items[0][price_data][product_data][name]": "Pacote de tokens",
+      "line_items[0][quantity]": "1",
+    });
+    expect(Object.keys(corpo).some((k) => k.includes("installment"))).toBe(false);
+    expect(chamada?.headers.get("idempotency-key")).toBe("avulso:servico:abc");
+  });
+
+  it("lerPagamentoAvulso lê a sessão como o proporcional", async () => {
+    const { adaptador } = montar({ "GET /checkout/sessions/cs_avulso_1": { corpo: { status: "complete", payment_status: "paid" } } });
+    await expect(adaptador.lerPagamentoAvulso("cs_avulso_1")).resolves.toBe("pago");
+  });
+});

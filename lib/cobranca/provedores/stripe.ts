@@ -28,6 +28,7 @@ import { logger } from "@/lib/logger";
 import {
   ErroDoProvedor,
   type AdaptadorDeCobranca,
+  type PedidoDePagamentoAvulso,
   type Modo,
   type PlanoParaProvedor,
   type SinalDoWebhook,
@@ -494,6 +495,37 @@ export function criarAdaptadorStripe(dep: DependenciasDaStripe): AdaptadorDeCobr
   }
 
   /**
+   * Cobrança avulsa do menu Serviços: Checkout `mode: payment` com o produto
+   * inline (sem catálogo de produtos na Stripe). `parcelas` e `vencimento` não
+   * se aplicam aqui — a Stripe cobra à vista e a sessão expira no padrão dela.
+   */
+  async function iniciarPagamentoAvulso(p: PedidoDePagamentoAvulso) {
+    const orgId = UUID.parse(p.orgId);
+    const sucesso = new URL(p.urlDeVolta);
+    sucesso.searchParams.set("voltou", "1");
+    const sessao = ler(
+      sessaoDeCheckout,
+      await chamar("POST", "/checkout/sessions", {
+        mode: "payment",
+        customer: p.clienteRef,
+        client_reference_id: orgId,
+        line_items: [{
+          price_data: { currency: "brl", unit_amount: p.valorCents, product_data: { name: p.descricao } },
+          quantity: 1,
+        }],
+        metadata: { ...p.metadados },
+        success_url: sucesso.toString(),
+        cancel_url: p.urlDeVolta,
+        locale: "pt-BR",
+      },
+      `avulso:${p.chaveIdempotencia}`),
+    );
+    const url = linkSeguro(sessao.url);
+    if (url === null) throw new ErroDoProvedor(200, "resposta_invalida", false);
+    return { pagamentoRef: sessao.id, url };
+  }
+
+  /**
    * Boleto (e todo método que confirma depois) deixa a sessão `complete` com
    * `payment_status: unpaid` até compensar: isso é PENDENTE, não encerrado —
    * lido como encerrado, a troca era esquecida e o boleto pago depois nunca
@@ -701,6 +733,8 @@ export function criarAdaptadorStripe(dep: DependenciasDaStripe): AdaptadorDeCobr
     iniciarAssinatura,
     iniciarAjusteProporcional,
     lerPagamentoProporcional,
+    iniciarPagamentoAvulso,
+    lerPagamentoAvulso: lerPagamentoProporcional,
     expirarSessao,
     lerSituacao,
     trocarPlano,

@@ -990,7 +990,66 @@ describe("cancelarNoFim e urlDeGerenciar", () => {
     expect(a.id).toBe("asaas");
     expect(Object.keys(a).sort()).toEqual(
       ["id", "testarChave", "prepararWebhook", "removerWebhooks", "clienteExiste", "verificarWebhook", "garantirCliente",
-        "iniciarAssinatura", "iniciarAjusteProporcional", "lerPagamentoProporcional", "expirarSessao", "lerSituacao", "trocarPlano", "cancelarNoFim", "urlDeGerenciar"].sort(),
+        "iniciarAssinatura", "iniciarAjusteProporcional", "lerPagamentoProporcional", "iniciarPagamentoAvulso", "lerPagamentoAvulso", "expirarSessao", "lerSituacao", "trocarPlano", "cancelarNoFim", "urlDeGerenciar"].sort(),
     );
+  });
+});
+
+describe("pagamento avulso (menu Serviços)", () => {
+  const PEDIDO = {
+    clienteRef: CLIENTE, orgId: ORG, descricao: "Pacote de tokens", valorCents: 10000, parcelas: 1,
+    vencimento: "2027-01-05", chaveIdempotencia: "servico:abc", urlDeVolta: "https://crm.example.com/volta",
+    metadados: { contratacao_id: "c-1" },
+  };
+  /** `GET /payments` filtrando também por externalReference, como o Asaas. */
+  const porReferencia = (todas: Linha[]) => (url: URL): Resposta =>
+    lista(...todas.filter((c) => url.searchParams.get("externalReference") === null
+      || c.externalReference === url.searchParams.get("externalReference")));
+
+  it("⭐ à vista usa UNDEFINED e dueDate do vencimento", async () => {
+    const { adaptador, chamadas } = montar({
+      "GET /payments": porReferencia([]),
+      "POST /payments": { corpo: cobranca({ id: "pay_av", subscription: null }) },
+    });
+    expect(await adaptador.iniciarPagamentoAvulso(PEDIDO)).toEqual({ pagamentoRef: "pay_av", url: "https://sandbox.asaas.com/i/pay_av" });
+    expect(chamadas.find((c) => c.rota === "POST /payments")?.corpo).toEqual({
+      customer: CLIENTE, billingType: "UNDEFINED", value: 100, dueDate: "2027-01-05",
+      description: "Pacote de tokens", externalReference: "servico:abc",
+    });
+  });
+
+  it("⭐ 3 parcelas usa CREDIT_CARD com installmentCount 3 e totalValue exato", async () => {
+    const { adaptador, chamadas } = montar({
+      "GET /payments": porReferencia([]),
+      "POST /payments": { corpo: cobranca({ id: "pay_p1", subscription: null }) },
+    });
+    await adaptador.iniciarPagamentoAvulso({ ...PEDIDO, parcelas: 3 });
+    expect(chamadas.find((c) => c.rota === "POST /payments")?.corpo).toEqual({
+      customer: CLIENTE, billingType: "CREDIT_CARD", installmentCount: 3, totalValue: 100, dueDate: "2027-01-05",
+      description: "Pacote de tokens", externalReference: "servico:abc",
+    });
+  });
+
+  it("⭐ reusa cobrança existente com o mesmo externalReference — 2ª chamada não faz POST", async () => {
+    const { adaptador, chamadas } = montar({
+      "GET /payments": porReferencia([cobranca({ id: "pay_ja", subscription: null, externalReference: "servico:abc" })]),
+    });
+    expect(await adaptador.iniciarPagamentoAvulso(PEDIDO)).toEqual({ pagamentoRef: "pay_ja", url: "https://sandbox.asaas.com/i/pay_ja" });
+    expect(chamadas.some((c) => c.rota === "POST /payments")).toBe(false);
+  });
+
+  it("parcelado: reusa a 1ª parcela (menor vencimento), inclusive já paga", async () => {
+    const { adaptador } = montar({
+      "GET /payments": porReferencia([
+        cobranca({ id: "pay_p2", subscription: null, externalReference: "servico:abc", dueDate: "2027-02-05" }),
+        cobranca({ id: "pay_p1", subscription: null, externalReference: "servico:abc", dueDate: "2027-01-05", status: "CONFIRMED" }),
+      ]),
+    });
+    expect((await adaptador.iniciarPagamentoAvulso({ ...PEDIDO, parcelas: 2 })).pagamentoRef).toBe("pay_p1");
+  });
+
+  it("lerPagamentoAvulso: RECEIVED → pago", async () => {
+    const { adaptador } = montar({ "GET /payments/pay_av": { corpo: cobranca({ id: "pay_av", status: "RECEIVED" }) } });
+    await expect(adaptador.lerPagamentoAvulso("pay_av")).resolves.toBe("pago");
   });
 });

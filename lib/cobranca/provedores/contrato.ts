@@ -123,6 +123,21 @@ export interface WebhookPreparado {
   desfazer(): Promise<void>;
 }
 
+export type EstadoDoPagamentoAvulso = "pendente" | "pago" | "encerrado";
+
+export interface PedidoDePagamentoAvulso {
+  readonly clienteRef: string;
+  readonly orgId: string;
+  readonly descricao: string;
+  readonly valorCents: number;
+  readonly parcelas: number;
+  /** Data civil `AAAA-MM-DD` (America/Sao_Paulo). A Stripe não usa. */
+  readonly vencimento: string;
+  readonly chaveIdempotencia: string;
+  readonly urlDeVolta: string;
+  readonly metadados: Readonly<Record<string, string>>;
+}
+
 export interface AdaptadorDeCobranca {
   readonly id: ProvedorDeCobranca;
   testarChave(opcoes?: { modoExigido?: Modo }): Promise<ResultadoDoTesteDaChave>;
@@ -151,7 +166,15 @@ export interface AdaptadorDeCobranca {
     chaveIdempotencia: string;
   }): Promise<{ url: string; expiraEm: Date | null; assinaturaRef: string | null; sessaoId: string | null }>;
   iniciarAjusteProporcional(p: { clienteRef: string; orgId: string; plano: PlanoParaProvedor; valorCents: number; chaveIdempotencia: string; urlDeVolta: string }): Promise<{ pagamentoRef: string; url: string }>;
-  lerPagamentoProporcional(pagamentoRef: string): Promise<"pendente" | "pago" | "encerrado">;
+  lerPagamentoProporcional(pagamentoRef: string): Promise<EstadoDoPagamentoAvulso>;
+  /**
+   * Cobrança avulsa (menu Serviços). Idempotente por `chaveIdempotencia`: a mesma
+   * chave devolve a mesma cobrança. `parcelas > 1` só tem efeito no Asaas
+   * (cartão); a Stripe cobra sempre à vista. Parcelado: a ref é a da 1ª parcela,
+   * e "pago" = 1ª parcela confirmada.
+   */
+  iniciarPagamentoAvulso(p: PedidoDePagamentoAvulso): Promise<{ pagamentoRef: string; url: string }>;
+  lerPagamentoAvulso(pagamentoRef: string): Promise<EstadoDoPagamentoAvulso>;
   lerSituacao(p: { clienteRef: string }): Promise<Situacao>;
   /** Atualiza o preço recorrente sem mudar a data de renovação. Pode recusar com ErroDoProvedor não transitório. */
   trocarPlano(p: { assinaturaRef: string; plano: PlanoParaProvedor }): Promise<void>;

@@ -28,7 +28,15 @@ import { documentoDoPagador } from "@/lib/cobranca/documento";
 import { FUSO_PADRAO } from "@/lib/cobranca/fuso";
 import { logger } from "@/lib/logger";
 
-import { ErroDoProvedor, type AdaptadorDeCobranca, type Modo, type SinalDoWebhook, type Situacao, type WebhookPreparado } from "./contrato";
+import {
+  ErroDoProvedor,
+  type AdaptadorDeCobranca,
+  type Modo,
+  type PedidoDePagamentoAvulso,
+  type SinalDoWebhook,
+  type Situacao,
+  type WebhookPreparado,
+} from "./contrato";
 
 /** A base de cada ambiente. Qual vale sai do prefixo da chave. */
 export const ASAAS_API_BASE = {
@@ -516,18 +524,61 @@ export function criarAdaptadorAsaas(dep: DependenciasDoAsaas): AdaptadorDeCobran
   }
 
   async function iniciarAjusteProporcional(p: Parameters<AdaptadorDeCobranca["iniciarAjusteProporcional"]>[0]) {
-    const externalReference = `upgrade:${uuidDaOrg(p.orgId)}:${p.chaveIdempotencia}`;
-    const consulta = new URLSearchParams({ customer: p.clienteRef, externalReference, limit: "10" });
+    return cobrancaAvulsa({
+      clienteRef: p.clienteRef,
+      externalReference: `upgrade:${uuidDaOrg(p.orgId)}:${p.chaveIdempotencia}`,
+      valorCents: p.valorCents,
+      parcelas: 1,
+      vencimento: dataCivilEmSaoPaulo(agora()),
+      descricao: `Ajuste proporcional — ${p.plano.nome}`,
+      // O ajuste só reaproveita a cobrança ainda aberta (comportamento de sempre).
+      reaproveita: (c) => c.status === "PENDING" || c.status === "OVERDUE",
+    });
+  }
+
+  /**
+   * Cobrança avulsa do menu Serviços. À vista: UNDEFINED (Pix, boleto ou cartão
+   * na fatura). Parcelado: só cartão, `installmentCount` + `totalValue` (o Asaas
+   * divide e a última parcela absorve o resto). Idempotente pela
+   * `externalReference` = chave: qualquer cobrança viva ou paga com ela é
+   * reaproveitada — repetir depois do pagamento não cobra de novo. Parcelado
+   * devolve a 1ª parcela (menor vencimento): é ela que diz "pago".
+   */
+  async function iniciarPagamentoAvulso(p: PedidoDePagamentoAvulso) {
+    uuidDaOrg(p.orgId);
+    return cobrancaAvulsa({
+      clienteRef: p.clienteRef,
+      externalReference: p.chaveIdempotencia,
+      valorCents: p.valorCents,
+      parcelas: p.parcelas,
+      vencimento: p.vencimento,
+      descricao: p.descricao,
+      reaproveita: (c) => c.status === "PENDING" || c.status === "OVERDUE" || c.status === "AWAITING_RISK_ANALYSIS" || PAGO.has(c.status),
+    });
+  }
+
+  async function cobrancaAvulsa(p: {
+    clienteRef: string;
+    externalReference: string;
+    valorCents: number;
+    parcelas: number;
+    vencimento: string;
+    descricao: string;
+    reaproveita: (c: CobrancaDoAsaas) => boolean;
+  }): Promise<{ pagamentoRef: string; url: string }> {
+    const consulta = new URLSearchParams({ customer: p.clienteRef, externalReference: p.externalReference, limit: "100" });
     const existentes = ler(listaDoAsaas(cobrancaDoAsaas), await chamar("GET", `/payments?${consulta}`)).data;
-    let pagamento = existentes.find((c) => c.status === "PENDING" || c.status === "OVERDUE");
+    let pagamento = [...existentes].sort(porVencimento).find(p.reaproveita);
     if (!pagamento) {
+      const parcelado = p.parcelas > 1;
       pagamento = ler(cobrancaDoAsaas, await chamar("POST", "/payments", {
         customer: p.clienteRef,
-        billingType: "UNDEFINED",
-        value: p.valorCents / 100,
-        dueDate: dataCivilEmSaoPaulo(agora()),
-        description: `Ajuste proporcional — ${p.plano.nome}`,
-        externalReference,
+        ...(parcelado
+          ? { billingType: "CREDIT_CARD", installmentCount: p.parcelas, totalValue: p.valorCents / 100 }
+          : { billingType: "UNDEFINED", value: p.valorCents / 100 }),
+        dueDate: p.vencimento,
+        description: p.descricao,
+        externalReference: p.externalReference,
       }));
     }
     const url = linkSeguro(pagamento.invoiceUrl);
@@ -680,6 +731,8 @@ export function criarAdaptadorAsaas(dep: DependenciasDoAsaas): AdaptadorDeCobran
     iniciarAssinatura,
     iniciarAjusteProporcional,
     lerPagamentoProporcional,
+    iniciarPagamentoAvulso,
+    lerPagamentoAvulso: lerPagamentoProporcional,
     expirarSessao,
     lerSituacao,
     trocarPlano,
