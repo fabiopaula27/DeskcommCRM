@@ -77123,6 +77123,18 @@ grant execute on function public.fn_cobranca_avisar_tokens(uuid, int, timestampt
 notify pgrst, 'reload schema';
 -- ---- fim planos em tokens (migration 9138) ----
 
+-- ---- IA padrão da organização (migration 9139) ----
+alter table public.ai_agent_versions add column if not exists usa_ia_padrao boolean not null default false;
+comment on column public.ai_agent_versions.usa_ia_padrao is
+  'Versão no "Padrão da organização": provedor e modelo saem da IA padrão da INSTALAÇÃO (platform_config IA_PADRAO_PROVEDOR/IA_PADRAO_MODELO), resolvida a cada turno, com a chave da instalação (conta tokens do plano). provider/model da linha são só o retrato da hora em que foi salva (migration 9139).';
+
+alter table public.system_agents add column if not exists usa_ia_padrao boolean not null default false;
+comment on column public.system_agents.usa_ia_padrao is
+  'Agente do sistema no "Padrão da organização": provedor e modelo saem da IA padrão da instalação, com a chave da instalação (migration 9139).';
+
+notify pgrst, 'reload schema';
+-- ---- fim IA padrão da organização (migration 9139) ----
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

@@ -997,6 +997,7 @@ export type Database = {
           trigger_config: NonNullable<Json>;
           version_number: number;
           video_frames_enabled: boolean;
+          usa_ia_padrao: boolean;
         };
         ComputedFields: never;
         Insert: {
@@ -1039,6 +1040,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number: number;
           video_frames_enabled?: boolean;
+          usa_ia_padrao?: boolean;
         };
         Update: {
           agent_id?: string;
@@ -1080,6 +1082,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number?: number;
           video_frames_enabled?: boolean;
+          usa_ia_padrao?: boolean;
         };
         Relationships: [
           {
@@ -13798,6 +13801,7 @@ export type Database = {
           pipeline_ids: string[];
           read_media: boolean;
           updated_at: string;
+          usa_ia_padrao: boolean;
         };
         ComputedFields: never;
         Insert: {
@@ -13818,6 +13822,7 @@ export type Database = {
           pipeline_ids?: string[];
           read_media?: boolean;
           updated_at?: string;
+          usa_ia_padrao?: boolean;
         };
         Update: {
           created_at?: string;
@@ -13837,6 +13842,7 @@ export type Database = {
           pipeline_ids?: string[];
           read_media?: boolean;
           updated_at?: string;
+          usa_ia_padrao?: boolean;
         };
         Relationships: [];
       };
