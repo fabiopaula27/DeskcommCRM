@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { listClassifierModels } from "@/lib/ai/classifier-models";
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { listSelectableChannels } from "@/lib/channels/selectable";
 import { createClient } from "@/lib/supabase/server";
 import type { RouterDetailState } from "@/hooks/ai/useRouters";
@@ -78,6 +80,7 @@ export default async function RouterEditorPage({ params }: { params: Promise<{ i
         agents={agents}
         channelSessions={channelSessions}
         classifierModels={classifierModels}
+        iaPadrao={await lerIaPadrao(createAdminClient())}
       />
     </div>
   );

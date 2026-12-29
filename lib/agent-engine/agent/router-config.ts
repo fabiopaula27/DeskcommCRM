@@ -55,6 +55,12 @@ export interface LoadedRouter {
    * `null` = usa o provedor da organização (o comportamento de antes).
    */
   classifierProvider: string | null;
+  /**
+   * Classificador no "Padrão da organização" (`config.classifier_ia_padrao`):
+   * provedor e modelo da INSTALAÇÃO, lidos a cada chamada, com a chave da
+   * instalação — igual ao agente com `usa_ia_padrao`. Vence modelo/provedor.
+   */
+  classifierIaPadrao?: boolean;
   sticky: boolean;
   minConfidence: number;
   contextMessageCount?: number;
@@ -109,6 +115,7 @@ export async function loadActiveRouter(
   const cfg = (router.config ?? {}) as {
     classifier_model?: unknown;
     classifier_provider?: unknown;
+    classifier_ia_padrao?: unknown;
     sticky?: unknown;
     min_confidence?: unknown;
     context_message_count?: unknown;
@@ -137,6 +144,7 @@ export async function loadActiveRouter(
     name: router.name,
     classifierModel,
     classifierProvider,
+    ...(cfg.classifier_ia_padrao === true ? { classifierIaPadrao: true } : {}),
     sticky,
     minConfidence,
     contextMessageCount,

@@ -137,7 +137,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // A mesma regra do turno (decisão B, doc 89): sem a IA de sempre, o Jev não
   // decide sozinho nem na prévia — vale a comparação, e a R2.
   const independente = modo === "sob_demanda" && estadoDoJev === "decidindo" &&
-    await temIaDeSempre(pool, llmCfg, organizationId, loaded.classifierProvider);
+    await temIaDeSempre(pool, llmCfg, organizationId, loaded.classifierProvider, loaded.classifierIaPadrao === true);
   const classificar = () => classifyIntent(
     pool, llmCfg,
     { tenantId: organizationId, leadId: null, jobId: null, router: loaded, signal: parsed.data.message },

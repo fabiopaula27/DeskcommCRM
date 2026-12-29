@@ -143,13 +143,21 @@ export async function classifyIntent(
         purpose: 'intent_router',
         // Sem modelo próprio ("Automático"), não passa nenhum: o seam resolve
         // pelo painel de provedores ou pelo padrão da organização.
-        ...(input.router.classifierModel ? { model: input.router.classifierModel } : {}),
-        // Sem isto, o modelo do roteador viaja para o provedor da ORG: escolher
-        // um modelo OpenAI numa org configurada como Anthropic mandava o id para
-        // o lugar errado, e a classificação falhava sempre.
-        ...(input.router.classifierProvider
-          ? { llmOverride: { provider: input.router.classifierProvider } }
-          : {}),
+        // "Padrão da organização": o seam lê o par da INSTALAÇÃO e usa a chave
+        // dela (gate de tokens, cobrança como chave da instalação). Sem padrão
+        // configurado ele recusa e abre o aviso na Central — o roteador cai no
+        // fallback, como em qualquer falha do classificador.
+        ...(input.router.classifierIaPadrao === true
+          ? { llmOverride: { iaPadrao: true } }
+          : {
+              ...(input.router.classifierModel ? { model: input.router.classifierModel } : {}),
+              // Sem isto, o modelo do roteador viaja para o provedor da ORG: escolher
+              // um modelo OpenAI numa org configurada como Anthropic mandava o id para
+              // o lugar errado, e a classificação falhava sempre.
+              ...(input.router.classifierProvider
+                ? { llmOverride: { provider: input.router.classifierProvider } }
+                : {}),
+            }),
         messages: [
           {
             role: 'user',
