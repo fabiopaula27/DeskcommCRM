@@ -13,6 +13,8 @@ export interface AgentVersionRow {
   provider: Provider;
   model: string;
   credential_id: string;
+  /** "Padrão da organização" (migration 9139). Ausente em linha antiga = false. */
+  usa_ia_padrao?: boolean;
   tool_ids: string[];
   trigger_config: Record<string, unknown> | null;
   channel_session_id: string;

@@ -35,6 +35,7 @@ interface Props {
   credentials: CredentialRow[];
   /** Provedores cuja chave veio na instalação — ver `AgentForm`. */
   provedoresDaInstalacao?: string[];
+  iaPadrao?: { provider: string; model: string } | null;
   /** Os provedores que a instalação oferece — ver `AgentForm`. */
   provedoresOferecidos?: readonly string[];
   channelSessions: ChannelSessionLite[];
@@ -79,6 +80,7 @@ export function AgentTabs(props: Props) {
           draftObsoleto={props.draftObsoleto}
           credentials={props.credentials}
           provedoresDaInstalacao={props.provedoresDaInstalacao}
+          iaPadrao={props.iaPadrao}
           provedoresOferecidos={props.provedoresOferecidos}
           channelSessions={props.channelSessions}
           funis={props.funis}

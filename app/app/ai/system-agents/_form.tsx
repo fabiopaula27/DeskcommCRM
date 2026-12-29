@@ -31,6 +31,7 @@ import { CredentialPicker } from "@/app/app/ai/agents/[id]/_components/Credentia
 import { ModelPicker, type Provider } from "@/app/app/ai/agents/[id]/_components/ModelPicker";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { OPCAO_IA_PADRAO, rotuloDaIaPadrao } from "@/lib/ai/ia-padrao-tela";
 import {
   CONFIG_DE_AVALIACAO_PADRAO,
   normalizarConfigDeAvaliacao,
@@ -62,6 +63,8 @@ export interface SystemAgentRow {
   instructions: string;
   credential_id: string | null;
   model: string | null;
+  /** "Padrão da organização" (migration 9139). Ausente num banco sem ela = false. */
+  usa_ia_padrao?: boolean;
   pipeline_ids: string[];
   permissions: Permissoes;
   read_media: boolean;
@@ -208,6 +211,8 @@ interface FormProps {
   credentials: CredentialLite[];
   /** Empresas que a instalação oferece (`idsDosProvedoresOferecidos`); sem isto, todas menos a assinatura. */
   provedoresOferecidos?: readonly string[];
+  /** IA padrão da instalação (Cobrança › IA), ou `null`/ausente quando não configurada. */
+  iaPadrao?: { provider: string; model: string } | null;
   otherAgents: OtherAgentLite[];
   limiteAtingidoHoje: boolean;
   canEdit: boolean;
@@ -220,6 +225,7 @@ export function SystemAgentForm({
   pipelines,
   credentials,
   provedoresOferecidos,
+  iaPadrao,
   otherAgents,
   limiteAtingidoHoje,
   canEdit,
@@ -235,6 +241,7 @@ export function SystemAgentForm({
   const [empresa, setEmpresa] = React.useState(() =>
     empresaInicial(agent.credential_id, agent.model, credentials),
   );
+  const [usaIaPadrao, setUsaIaPadrao] = React.useState(agent.usa_ia_padrao === true);
   const [pipelineIds, setPipelineIds] = React.useState<string[]>(agent.pipeline_ids);
   const [permissions, setPermissions] = React.useState<Permissoes>(() => normalizarPermissoes(agent.permissions));
   const [readMedia, setReadMedia] = React.useState(agent.read_media);
@@ -323,10 +330,16 @@ export function SystemAgentForm({
     !empresaTocada &&
     empresa === EMPRESA_PADRAO &&
     (agent.credential_id !== null || agent.model !== null);
-  const faltaChave = empresa !== EMPRESA_PADRAO && credentialId === "";
+  const faltaChave = !usaIaPadrao && empresa !== EMPRESA_PADRAO && credentialId === "";
+  const semIaPadrao = usaIaPadrao && !iaPadrao;
 
   function trocarEmpresa(nova: string) {
     setEmpresaTocada(true);
+    if (nova === OPCAO_IA_PADRAO) {
+      setUsaIaPadrao(true);
+      return;
+    }
+    setUsaIaPadrao(false);
     // Chave e modelo dependem da empresa: trocar uma deixa a outra sem sentido.
     setEmpresa(nova);
     setCredentialId("");
@@ -341,19 +354,25 @@ export function SystemAgentForm({
 
   async function salvar() {
     if (saving || enviandoExemplo !== null) return;
-    if (!limiteValido || name.trim() === "" || faltaChave || !avaliacaoValida) return;
+    if (!limiteValido || name.trim() === "" || faltaChave || semIaPadrao || !avaliacaoValida) return;
     setSaving(true);
     try {
       await apiClient.patch(`/api/v1/ai/system-agents/${agent.id}`, {
         name: name.trim(),
         enabled,
         instructions,
-        credential_id: configGravadaSemEmpresa
+        // Mandado só quando difere do gravado: banco sem a 9139 segue salvando o resto.
+        ...(usaIaPadrao !== (agent.usa_ia_padrao === true) ? { usa_ia_padrao: usaIaPadrao } : {}),
+        credential_id: usaIaPadrao
+          ? null
+          : configGravadaSemEmpresa
           ? agent.credential_id
           : empresa === EMPRESA_PADRAO || credentialId === ""
             ? null
             : credentialId,
-        model: configGravadaSemEmpresa
+        model: usaIaPadrao
+          ? null
+          : configGravadaSemEmpresa
           ? agent.model
           : empresa === EMPRESA_PADRAO || model.trim() === ""
             ? null
@@ -489,12 +508,18 @@ export function SystemAgentForm({
             <h3 className="text-sm font-medium">{t("A inteligência que ele usa")}</h3>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="sa-empresa">{t("Empresa de inteligência artificial")}</Label>
-              <Select value={empresa} onValueChange={trocarEmpresa} disabled={!canEdit}>
+              <Select value={usaIaPadrao ? OPCAO_IA_PADRAO : empresa} onValueChange={trocarEmpresa} disabled={!canEdit}>
                 <SelectTrigger id="sa-empresa">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={EMPRESA_PADRAO}>{t("Padrão da organização")}</SelectItem>
+                  {/* IA do plano (9139): primeira opção quando configurada, ou se o agente já está nela. */}
+                  {iaPadrao || usaIaPadrao ? (
+                    <SelectItem value={OPCAO_IA_PADRAO}>{t("Padrão da organização")}</SelectItem>
+                  ) : null}
+                  <SelectItem value={EMPRESA_PADRAO}>
+                    {iaPadrao || usaIaPadrao ? t("Configuração de IA da organização") : t("Padrão da organização")}
+                  </SelectItem>
                   {PROVEDORES.filter(
                     (p) =>
                       (provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) || p.id === empresa,
@@ -506,14 +531,25 @@ export function SystemAgentForm({
                 </SelectContent>
               </Select>
             </div>
-            {configGravadaSemEmpresa ? (
+            {usaIaPadrao ? (
+              iaPadrao ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("IA fornecida pelo seu plano:")} {rotuloDaIaPadrao(iaPadrao)}
+                </p>
+              ) : (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  {t("A IA padrão não está configurada — fale com o suporte.")}
+                </p>
+              )
+            ) : null}
+            {!usaIaPadrao && configGravadaSemEmpresa ? (
               <p className="text-xs text-muted-foreground">
                 {t(
                   "A chave e o modelo já gravados continuam valendo até você escolher uma empresa.",
                 )}
               </p>
             ) : null}
-            {empresa === EMPRESA_PADRAO ? (
+            {usaIaPadrao ? null : empresa === EMPRESA_PADRAO ? (
               <p className="text-xs text-muted-foreground">
                 {t("Usa a empresa, o modelo e a chave que a organização já escolheu.")}
               </p>

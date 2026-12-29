@@ -39,6 +39,7 @@ import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 
 import { ModelPicker, useModelMeta } from "./ModelPicker";
+import { OPCAO_IA_PADRAO, rotuloDaIaPadrao } from "@/lib/ai/ia-padrao-tela";
 import { CHAVE_DA_INSTALACAO, CredentialPicker, STATUS_LABEL, findCredential } from "./CredentialPicker";
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { bloqueioDePublicacao } from "@/lib/ai/agents/bloqueio-de-publicacao";
@@ -107,6 +108,12 @@ interface BaseProps {
    * conseguia salvar nada.
    */
   provedoresDaInstalacao?: string[];
+  /**
+   * A IA padrão da INSTALAÇÃO (Cobrança › IA), ou `null` quando não configurada
+   * (spec 2026-12-29). Com ela, "Padrão da organização" é a primeira opção do
+   * seletor de empresa de IA e o agente novo nasce nela.
+   */
+  iaPadrao?: { provider: string; model: string } | null;
   /**
    * O provedor que a organização já usa — `organizations.settings.llm.provider`,
    * lido pela página de CRIAÇÃO junto com as credenciais.
@@ -183,6 +190,8 @@ interface FormState {
   provider: Provider;
   model: string;
   credential_id: string;
+  /** "Padrão da organização": provider/model/chave saem da IA padrão da instalação. */
+  usa_ia_padrao: boolean;
   channel_session_id: string;
   system_prompt: string;
   tool_ids: string[];
@@ -282,17 +291,30 @@ export function buildState(args: {
    */
   provedorPadrao?: string;
   provedoresOferecidos?: readonly string[];
+  /** IA padrão da instalação; agente NOVO nasce nela quando configurada. */
+  iaPadrao?: { provider: string; model: string } | null;
 }): FormState {
-  const { agent, version, t, provedorPadrao, provedoresOferecidos } = args;
+  const { agent, version, t, provedorPadrao, provedoresOferecidos, iaPadrao } = args;
+  const usaIaPadrao = version ? version.usa_ia_padrao === true : !!iaPadrao;
+  // No padrão, o formulário mostra (e grava como retrato) o par EM VIGOR.
+  const doPadrao = usaIaPadrao && iaPadrao ? iaPadrao : null;
   return {
     name: agent?.name ?? "",
     description: agent?.description ?? "",
     priority: agent?.priority ?? 0,
-    provider: (version?.provider as Provider) ?? provedorInicial(provedorPadrao, provedoresOferecidos),
-    model: version?.model ?? "",
+    provider:
+      (doPadrao?.provider as Provider | undefined) ??
+      (version?.provider as Provider) ??
+      provedorInicial(provedorPadrao, provedoresOferecidos),
+    model: doPadrao?.model ?? version?.model ?? "",
+    usa_ia_padrao: usaIaPadrao,
     // `null` gravado = a versão usa a chave da instalação. Sem esta tradução,
     // reabrir o agente mostraria o campo em branco e pediria para escolher de novo.
-    credential_id: version ? (version.credential_id ?? CHAVE_DA_INSTALACAO) : "",
+    credential_id: usaIaPadrao
+      ? CHAVE_DA_INSTALACAO
+      : version
+        ? (version.credential_id ?? CHAVE_DA_INSTALACAO)
+        : "",
     channel_session_id: version?.channel_session_id ?? "",
     // O DEFAULT vira o prompt real do agente se ninguém editar — por isso é
     // traduzido de verdade (não só a interface): em espanhol ele instrui a IA
@@ -367,7 +389,8 @@ function toVersionPayload(s: FormState) {
     provider: s.provider,
     model: s.model,
     // O token é da TELA; o contrato da versão é `null` = chave da instalação.
-    credential_id: s.credential_id === CHAVE_DA_INSTALACAO ? null : s.credential_id,
+    credential_id: s.usa_ia_padrao || s.credential_id === CHAVE_DA_INSTALACAO ? null : s.credential_id,
+    usa_ia_padrao: s.usa_ia_padrao,
     // "" na tela é "ainda não escolhi o número", e no contrato da versão isso é
     // `null`. Sem a tradução, o Zod recusaria a string vazia e o rascunho de
     // quem ainda não conectou o WhatsApp não salvaria — o defeito de origem.
@@ -444,11 +467,12 @@ export function AgentForm(props: Props) {
       // O fallback existe para chamadores que ainda não a passam; sem ele, um
       // agente pausado abriria no texto padrão e o prompt "sumiria".
       const ref = props.base ?? props.draft ?? props.published;
-      return buildState({ agent: props.agent, version: ref, t });
+      return buildState({ agent: props.agent, version: ref, t, iaPadrao: props.iaPadrao });
     }
     return buildState({
       version: null,
       t,
+      iaPadrao: props.iaPadrao,
       provedorPadrao: props.provedorPadrao,
       provedoresOferecidos: props.provedoresOferecidos,
     });
@@ -579,6 +603,9 @@ export function AgentForm(props: Props) {
       errors.system_prompt =
         `${t("As instruções têm")} ${tamanhoDoPrompt.toLocaleString("pt-BR")} ${t("caracteres, e o máximo é 20.000. Corte")} ` +
         `${(tamanhoDoPrompt - 20000).toLocaleString("pt-BR")} ${t("para conseguir salvar.")}`;
+    if (form.usa_ia_padrao) {
+      if (!props.iaPadrao) errors.credential_id = t("A IA padrão não está configurada — fale com o suporte.");
+    } else {
     if (!form.model) errors.model = t("Escolha o modelo de inteligência artificial.");
     if (!form.credential_id)
       errors.credential_id = t("Escolha a chave de acesso da empresa de inteligência artificial.");
@@ -590,6 +617,7 @@ export function AgentForm(props: Props) {
       !(props.provedoresDaInstalacao ?? []).includes(form.provider)
     )
       errors.credential_id = `${t("Esta instalação não tem chave de")} ${form.provider}. ${t("Escolha outra empresa de IA ou cadastre uma chave.")}`;
+    }
     // ⚠️ O NÚMERO NÃO ENTRA AQUI — de propósito, e não por esquecimento.
     //
     // Esta lista é o que impede de SALVAR. Exigir o número aqui travava o
@@ -614,7 +642,7 @@ export function AgentForm(props: Props) {
       }
     }
     return errors;
-  }, [form, t]);
+  }, [form, t, props.iaPadrao, props.provedoresDaInstalacao]);
 
   const isValid = Object.keys(validation).length === 0;
 
@@ -1011,14 +1039,34 @@ export function AgentForm(props: Props) {
             <div className="space-y-1">
               <Label htmlFor="provider">{t("Empresa de inteligência artificial")}</Label>
               <Select
-                value={form.provider}
-                onValueChange={(v) => changeProvider(v as Provider)}
+                value={form.usa_ia_padrao ? OPCAO_IA_PADRAO : form.provider}
+                onValueChange={(v) => {
+                  if (v === OPCAO_IA_PADRAO) {
+                    if (!props.iaPadrao) return;
+                    patch({
+                      usa_ia_padrao: true,
+                      provider: props.iaPadrao.provider as Provider,
+                      model: props.iaPadrao.model,
+                      credential_id: CHAVE_DA_INSTALACAO,
+                    });
+                    return;
+                  }
+                  setForm((prev) => ({ ...prev, usa_ia_padrao: false, provider: v as Provider, credential_id: "", model: "" }));
+                }}
                 disabled={disabled}
               >
                 <SelectTrigger id="provider">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {/*
+                    "Padrão da organização" (spec 2026-12-29): primeira opção, só
+                    com IA padrão configurada — ou quando o agente já está nela,
+                    para o campo não abrir em branco.
+                  */}
+                  {props.iaPadrao || form.usa_ia_padrao ? (
+                    <SelectItem value={OPCAO_IA_PADRAO}>{t("Padrão da organização")}</SelectItem>
+                  ) : null}
                   {/*
                     Derivado de PROVEDORES, nunca escrito à mão: esta lista tinha
                     três itens fixos enquanto o sistema executava quatro, e a
@@ -1045,6 +1093,18 @@ export function AgentForm(props: Props) {
               </Select>
             </div>
 
+            {form.usa_ia_padrao ? (
+              props.iaPadrao ? (
+                <p className="text-sm text-muted-foreground">
+                  {t("IA fornecida pelo seu plano:")} {rotuloDaIaPadrao(props.iaPadrao)}
+                </p>
+              ) : (
+                <p className="text-sm text-amber-600 dark:text-amber-400">
+                  {t("A IA padrão não está configurada — fale com o suporte.")}
+                </p>
+              )
+            ) : (
+            <>
             <ModelPicker
               provider={form.provider}
               value={form.model}
@@ -1074,6 +1134,8 @@ export function AgentForm(props: Props) {
                 {t(". Publish bloqueado até validar.")}
               </p>
             ) : null}
+            </>
+            )}
           </Card>
 
           {/* WhatsApp session */}

@@ -4,6 +4,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecidos";
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
 import { UUID_RX, lerComFallbackDeColunas } from "@/lib/agente-do-sistema/api";
 import { AbasDoAgente } from "./_abas";
 import {
@@ -100,6 +101,7 @@ export default async function SystemAgentEditorPage({
       pipelines={(pipelines ?? []) as Array<{ id: string; name: string }>}
       credentials={lista}
       provedoresOferecidos={provedoresOferecidos}
+      iaPadrao={await lerIaPadrao(admin)}
       canEdit={canEdit}
       produtosAtivos={(produtosAtivos ?? []) as Array<{ id: string; nome: string }>}
     />
