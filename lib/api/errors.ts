@@ -98,6 +98,9 @@ export const ApiErrorCodes = {
   // `details` = { recurso, limite }), ou a troca de plano não cabe no uso
   // (`details.excedente`). Spec cobrança §5.
   plan_limit_reached: "plan_limit_reached",
+  // Chamada de IA com a chave da instalação recusada: a cota de tokens do plano
+  // acabou (`TokensEsgotadosError`, `lib/ai/chamada-medida.ts`). 402.
+  tokens_esgotados: "tokens_esgotados",
   // POST /admin/tenants/[id]/delete sobre suspensão por falta de pagamento:
   // excluir deixaria a assinatura cobrando no provedor. Irmão do de cima.
   exclusao_com_cobranca_pendente: "exclusao_com_cobranca_pendente",

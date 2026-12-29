@@ -74,6 +74,11 @@ export interface LogInvocationInput {
    * Sem ele, o código sai de `error_payload` pela régua do motor.
    */
   error_code?: string;
+  /**
+   * A chamada saiu com a chave da INSTALAÇÃO? Só essa conta para a cota de
+   * tokens do plano (decisão 1 da spec dos planos em tokens). Ausente = não.
+   */
+  chave_da_instalacao?: boolean;
   citations?: Array<Record<string, unknown>>;
   error_payload?: Record<string, unknown> | null;
 }
@@ -116,6 +121,7 @@ export function logInvocation(row: LogInvocationInput): void {
           output_tokens: row.completion_tokens,
           cost_cents: row.cost_cents,
           latency_ms: row.latency_ms,
+          chave_da_instalacao: row.chave_da_instalacao === true,
           status: row.error_payload ? "erro" : "ok",
           // MESMA RÉGUA do motor (`normalizarErro`), e não um rótulo de balde.
           //

@@ -26,6 +26,7 @@ import {
   type ChaveDeEmbedding,
   type PontoDeEmbedding,
 } from "@/lib/ai/embeddings/chave";
+import { chamarModeloMedido, type RastroDaChamadaMedida } from "@/lib/ai/chamada-medida";
 import { gatewayHeaders, type ModelId } from "@/lib/ai/gateway";
 import { logger } from "@/lib/logger";
 // O par (provedor, modelo): a mesma régua dos demais caminhos (issue #2377).
@@ -147,7 +148,22 @@ async function prepararEmbedding(opts: EmbedOptions) {
         }
       : {};
 
-  return { modelId, resolvido, headers, extrasDoProvedor };
+  // Gate de tokens + linha em `llm_calls` (`lib/ai/chamada-medida.ts`): só a
+  // chave ou o gateway da INSTALAÇÃO contam para a cota do plano.
+  const rastro: RastroDaChamadaMedida = {
+    // Pool sob demanda: falha de conexão cai no catch do registro/gate (falha aberta).
+    db: { query: (async (...a: unknown[]) => {
+      const { getSkillsPool } = await import("@/lib/ai/skills/db");
+      return (getSkillsPool().query as (...x: unknown[]) => unknown)(...a);
+    }) as never },
+    organizationId: opts.organizationId,
+    purpose: opts.ponto ?? "embedding_indexar",
+    provider: chave.provedor,
+    model: modelId,
+    chaveDaInstalacao: chave.origem === "chave_da_instalacao" || chave.origem === "gateway_da_instalacao",
+  };
+
+  return { modelId, resolvido, headers, extrasDoProvedor, rastro };
 }
 
 /**
@@ -173,14 +189,16 @@ export async function embedText(
   content: string,
   opts: EmbedOptions,
 ): Promise<EmbedResult> {
-  const { modelId, resolvido, headers, extrasDoProvedor } = await prepararEmbedding(opts);
+  const { modelId, resolvido, headers, extrasDoProvedor, rastro } = await prepararEmbedding(opts);
 
-  const result = await embed({
-    model: resolvido,
-    value: content,
-    headers,
-    ...extrasDoProvedor,
-  });
+  const result = await chamarModeloMedido(rastro, () =>
+    embed({
+      model: resolvido,
+      value: content,
+      headers,
+      ...extrasDoProvedor,
+    }),
+  );
 
   conferirDimensao(result.embedding, modelId);
 
@@ -207,18 +225,20 @@ export async function embedTexts(
   // A lista vazia sai sem chamar o provedor, mas DEPOIS de preparar: num
   // arquivo cujo contrato é recusar em vez de seguir no escuro, o atalho não
   // pode ser a única porta que passa sem conferir chave e par provedor×modelo.
-  const { modelId, resolvido, headers, extrasDoProvedor } = await prepararEmbedding(opts);
+  const { modelId, resolvido, headers, extrasDoProvedor, rastro } = await prepararEmbedding(opts);
 
   if (contents.length === 0) {
     return { embeddings: [], promptTokens: 0, model: modelId };
   }
 
-  const result = await embedMany({
-    model: resolvido,
-    values: contents,
-    headers,
-    ...extrasDoProvedor,
-  });
+  const result = await chamarModeloMedido(rastro, () =>
+    embedMany({
+      model: resolvido,
+      values: contents,
+      headers,
+      ...extrasDoProvedor,
+    }),
+  );
 
   // Um vetor por texto, na ordem. Sem esta conta, quem chama gravaria o
   // embedding de um pedaço na linha de outro — acervo errado respondendo com

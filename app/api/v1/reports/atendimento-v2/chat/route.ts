@@ -11,7 +11,16 @@ import { stepCountIs, streamText } from "ai";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import {
+  conferirTokensAntesDaChamada,
+  MENSAGEM_TOKENS_ESGOTADOS,
+  rastroDoModeloResolvido,
+  registrarFalhaDaChamada,
+  registrarUsoDaChamada,
+} from "@/lib/ai/chamada-medida";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { getSkillsPool } from "@/lib/ai/skills/db";
+import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { fail } from "@/lib/api/wrappers";
@@ -96,6 +105,15 @@ export async function POST(req: NextRequest) {
     });
   };
   const { from, to } = parsed.data.filtros;
+  const rastro = rastroDoModeloResolvido(getSkillsPool(), modelo, { organizationId: orgId, purpose: "draft_suggestion" });
+  try {
+    await conferirTokensAntesDaChamada(rastro);
+  } catch (err) {
+    if (err instanceof TokensEsgotadosError)
+      return fail("tokens_esgotados", MENSAGEM_TOKENS_ESGOTADOS, 402, { requestId });
+    throw err;
+  }
+  const inicio = Date.now();
   const result = streamText({
     model: modelo.model,
     system: `${MOLDURA_DO_CHAT}\nPeríodo selecionado na tela: ${from} a ${to} (fuso ${tz}).`,
@@ -104,7 +122,9 @@ export async function POST(req: NextRequest) {
     stopWhen: stepCountIs(6),
     maxOutputTokens: 1200,
     maxRetries: 1,
+    onFinish: ({ totalUsage }) => void registrarUsoDaChamada(rastro, totalUsage, Date.now() - inicio),
     onError: ({ error }) => {
+      void registrarFalhaDaChamada(rastro, error, Date.now() - inicio);
       logger.warn("[relatorio-chat] falhou", { organization_id: orgId, error: error instanceof Error ? error.message : String(error) });
       void auditarUmaVez("erro");
     },

@@ -43,7 +43,10 @@ import {
 } from "@/lib/ai/elegibilidade/gate";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
+import { conferirTokensAntesDaChamada, rastroDoModeloResolvido } from "@/lib/ai/chamada-medida";
 import { logInvocation, type LogInvocationInput } from "@/lib/ai/log-invocation";
+import { getSkillsPool } from "@/lib/ai/skills/db";
+import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { DEFAULT_SENTIMENT_THRESHOLD, SENTIMENT_SYSTEM_PROMPT } from "@/lib/ai/prompts/sentiment";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
@@ -489,10 +492,21 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
         const inicio = Date.now();
         let medido: Awaited<ReturnType<typeof classificarComLlm>> | null = null;
         let erroDaIa: unknown = null;
+        const daInstalacao = resolvido.origem === "padrao";
         try {
+          // O gate dos tokens do plano, antes de sair byte (só chave da instalação).
+          await conferirTokensAntesDaChamada(
+            rastroDoModeloResolvido(getSkillsPool(), resolvido, {
+              organizationId: event.organization_id,
+              purpose: "sentiment_classify",
+              agentId: agent?.id ?? null,
+            }),
+          );
           medido = await classificarComLlm(resolvido.model, body);
         } catch (err) {
           erroDaIa = err;
+          // A recusa por tokens já deixou a própria linha em `llm_calls`.
+          if (!(err instanceof TokensEsgotadosError))
           // A FALHA também vira linha em `llm_calls`. A 0128 fez isso para o seam do
           // agent-engine, e este worker não passa por lá — então, até aqui, escolher
           // no painel um modelo que não existe fazia toda classificação falhar sem
@@ -518,6 +532,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
             cost_cents: 0,
             finish_reason: "error",
             error_payload: { message: err instanceof Error ? err.message : String(err) },
+            chave_da_instalacao: daInstalacao,
           });
         }
         if (medido !== null) {
@@ -539,6 +554,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
               completionTokens: medido.completionTokens,
             }),
             finish_reason: null,
+            chave_da_instalacao: daInstalacao,
           });
           decisao = { score: medido.score, engine: "llm", latenciaMs };
           await avisarSeExigeAcao(true);

@@ -11,6 +11,9 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { chamarModeloMedido, MENSAGEM_TOKENS_ESGOTADOS, rastroDoModeloResolvido } from "@/lib/ai/chamada-medida";
+import { getSkillsPool } from "@/lib/ai/skills/db";
+import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { tabelaAusente } from "@/lib/contatos/anotacoes";
@@ -110,12 +113,20 @@ export async function POST(_req: NextRequest, ctx: Ctx) {
     return fail("ai_not_configured", "Nenhum modelo de IA configurado para a empresa (IA › Credenciais).", 409, { requestId });
   }
   try {
-    const r = await generateText({
-      model: modelo.model,
-      system: INSTRUCOES_DO_RESUMO,
-      prompt: montarContextoDoLead(dados),
-      maxOutputTokens: 600,
-    });
+    const r = await chamarModeloMedido(
+      rastroDoModeloResolvido(getSkillsPool(), modelo, {
+        organizationId: c.orgId,
+        purpose: "draft_suggestion",
+        contactId: c.contatoId,
+      }),
+      () =>
+        generateText({
+          model: modelo.model,
+          system: INSTRUCOES_DO_RESUMO,
+          prompt: montarContextoDoLead(dados),
+          maxOutputTokens: 600,
+        }),
+    );
     const texto = r.text.trim();
     if (!texto) return fail("ai_empty", "A IA não devolveu resumo. Tente de novo.", 502, { requestId });
     await audit({
@@ -129,6 +140,8 @@ export async function POST(_req: NextRequest, ctx: Ctx) {
     });
     return ok({ texto, geradoEm, semDados: false }, { requestId });
   } catch (err) {
+    if (err instanceof TokensEsgotadosError)
+      return fail("tokens_esgotados", MENSAGEM_TOKENS_ESGOTADOS, 402, { requestId });
     logger.warn("[resumo-do-lead] falhou", { organization_id: c.orgId, error: err instanceof Error ? err.message : String(err) });
     return fail("ai_failed", "A IA não respondeu agora. Tente de novo em instantes.", 502, { requestId });
   }

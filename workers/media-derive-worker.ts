@@ -864,8 +864,11 @@ function buildDeriveDeps(
         ],
       });
     } catch (err) {
-      registrarChamadaDeMidia(admin, orgId, () =>
-        linhaDeFalha(err, { purpose: PONTO_VISAO_DE_IMAGEM, provider: llm.provider, model: modelo, inicio }),
+      registrarChamadaDeMidia(
+        admin,
+        orgId,
+        () => linhaDeFalha(err, { purpose: PONTO_VISAO_DE_IMAGEM, provider: llm.provider, model: modelo, inicio }),
+        chaveEhDaInstalacao,
       );
       throw err;
     }
@@ -887,7 +890,7 @@ function buildDeriveDeps(
         cost_cents: costCents(modelo, uso),
         latency_ms: Date.now() - inicio,
       };
-    });
+    }, chaveEhDaInstalacao);
     return res.text;
   };
   // Sem chave OpenAI não há como transcrever: devolver string vazia é honesto
@@ -1071,6 +1074,10 @@ function registrarChamadaDeMidia(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
   montar: () => ChamadaDeMidia,
+  // A cota de tokens do plano só soma o que saiu com a chave da instalação
+  // (decisão 1 da spec dos planos em tokens). Sem isto a visão gravava a linha
+  // com o default `false` e a imagem nunca contava para a cota.
+  chaveDaInstalacao = false,
 ): void {
   try {
     const linha = montar();
@@ -1078,6 +1085,7 @@ function registrarChamadaDeMidia(
       admin.from("llm_calls").insert({
         organization_id: orgId,
         status: "ok",
+        chave_da_instalacao: chaveDaInstalacao,
         ...linha,
         provider: provedorDaChamada(linha.provider, linha.model),
       }),

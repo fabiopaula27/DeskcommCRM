@@ -15,6 +15,8 @@ import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { loadCredential } from "@/lib/ai/credentials";
+import { chamarModeloMedido } from "@/lib/ai/chamada-medida";
+import { getSkillsPool } from "@/lib/ai/skills/db";
 import { slugDeNome } from "@/lib/leads/stage-editing";
 import {
   etapasParaGravar,
@@ -42,7 +44,7 @@ export interface QuadroAtual {
 async function cerebroDoFuncionario(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
-): Promise<{ provider: string; model: string; apiKey: string } | { erro: string }> {
+): Promise<{ provider: string; model: string; apiKey: string; daInstalacao: boolean } | { erro: string }> {
   const { data: agente } = await admin
     .from("ai_agents")
     .select("published_version_id")
@@ -75,7 +77,7 @@ async function cerebroDoFuncionario(
   if (credentialId) {
     try {
       const cred = await loadCredential(credentialId, orgId);
-      return { provider, model, apiKey: cred.apiKey };
+      return { provider, model, apiKey: cred.apiKey, daInstalacao: false };
     } catch {
       return { erro: "não consegui usar a chave cadastrada" };
     }
@@ -83,7 +85,7 @@ async function cerebroDoFuncionario(
 
   const daInstalacao = await chaveDePlataforma(provider);
   if (!daInstalacao) return { erro: `esta instalação não tem chave de ${provider}` };
-  return { provider, model, apiKey: daInstalacao };
+  return { provider, model, apiKey: daInstalacao, daInstalacao: true };
 }
 
 async function carregarQuadroAtual(
@@ -153,15 +155,27 @@ export async function dadosDoPasso(orgId: string, negocio: string): Promise<Dado
   }
 
   const sugestao = await sugerirFunil(ctx, async ({ system, prompt }) => {
-    const r = await generateText({
-      model: buildModel(cerebro.provider, cerebro.apiKey, cerebro.model),
-      system,
-      prompt,
-      // Teto baixo de propósito: são sete linhas de JSON. Um modelo que resolva
-      // discursar bate no teto em vez de queimar o crédito de quem acabou de
-      // colar a chave.
-      maxOutputTokens: 900,
-    });
+    // Tokens esgotados lançam aqui; `sugerirFunil` cai no pacote pronto.
+    const r = await chamarModeloMedido(
+      {
+        db: getSkillsPool(),
+        organizationId: orgId,
+        purpose: "draft_suggestion",
+        provider: cerebro.provider,
+        model: cerebro.model,
+        chaveDaInstalacao: cerebro.daInstalacao,
+      },
+      () =>
+        generateText({
+          model: buildModel(cerebro.provider, cerebro.apiKey, cerebro.model),
+          system,
+          prompt,
+          // Teto baixo de propósito: são sete linhas de JSON. Um modelo que resolva
+          // discursar bate no teto em vez de queimar o crédito de quem acabou de
+          // colar a chave.
+          maxOutputTokens: 900,
+        }),
+    );
     return r.text;
   });
 
