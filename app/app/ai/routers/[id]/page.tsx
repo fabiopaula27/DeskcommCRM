@@ -1,3 +1,4 @@
+import { provedoresComChaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -56,9 +57,10 @@ export default async function RouterEditorPage({ params }: { params: Promise<{ i
 
   // Só os modelos que esta organização consegue usar de fato — ver a razão em
   // lib/ai/classifier-models.
+  const chavesDaInstalacao = await provedoresComChaveDaInstalacao();
   const classifierModels = await listClassifierModels(supabase, activeOrg.orgId, {
-    anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
-    openai: Boolean(process.env.OPENAI_API_KEY),
+    anthropic: chavesDaInstalacao.anthropic,
+    openai: chavesDaInstalacao.openai,
   });
 
   const initialState: RouterDetailState = {

@@ -3,6 +3,7 @@
  * (ai_agents.channel = 'voice', coluna aditiva da migration 0347).
  */
 
+import { chaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AGENT_CONFIG_DEFAULTS, agentConfigSchema } from "@/lib/ai/guardrails-schema";
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
@@ -62,7 +63,7 @@ async function resolverChaveOpenAiDaVoz(organizationId: string): Promise<string>
     // aconteceu no INFO deste arquivo se aplicável; não vale a pena arriscar
     // ecoar detalhe de credencial no log do worker.
   }
-  return process.env.OPENAI_API_KEY ?? "";
+  return (await chaveDaInstalacao("openai")) ?? "";
 }
 
 export async function getActiveVoiceAgent(organizationId: string): Promise<VoiceAgentConfig | null> {

@@ -24,6 +24,7 @@ import type { TokensDoCodex } from '@/lib/ai/pontos/pkce-da-assinatura';
 import { z } from 'zod';
 
 import { byteaToBuffer, decryptKey } from '@/lib/crypto/aes_gcm';
+import { chaveDaInstalacao, ehProvedorComChaveDePlataforma } from '@/lib/instalacao/chaves-de-ia';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   LIMIAR_PADRAO_PCT,
@@ -452,17 +453,21 @@ export async function resolveOrgLlmConfig(
       tag: byteaToBuffer(cred.api_key_tag),
     });
     origemDaChave = 'credencial_da_organizacao';
-  } else if (provider === 'anthropic' && cfg.anthropicApiKey) {
-    apiKey = cfg.anthropicApiKey;
-    origemDaChave = 'chave_da_instalacao';
-  } else if (provider === 'openai' && cfg.openaiApiKey) {
-    apiKey = cfg.openaiApiKey;
-    origemDaChave = 'chave_da_instalacao';
-  } else if (provider === 'openrouter' && cfg.openrouterApiKey) {
-    apiKey = cfg.openrouterApiKey;
-    origemDaChave = 'chave_da_instalacao';
   } else {
-    throw new LlmNotConfiguredError();
+    // A chave da INSTALAÇÃO: a cadastrada pela tela (platform_ai_keys) vence a
+    // do env. O env entra como a fonte do resolvedor A PARTIR DO `cfg` — e não do
+    // `process.env` — porque cada processo tem o seu dono de env (ver
+    // `budgetEnforcement`). O resolvedor nunca lança: banco que falha → env.
+    const daInstalacao = ehProvedorComChaveDePlataforma(provider)
+      ? await chaveDaInstalacao(provider, {
+          ANTHROPIC_API_KEY: cfg.anthropicApiKey,
+          OPENAI_API_KEY: cfg.openaiApiKey,
+          OPENROUTER_API_KEY: cfg.openrouterApiKey,
+        })
+      : null;
+    if (!daInstalacao) throw new LlmNotConfiguredError();
+    apiKey = daInstalacao;
+    origemDaChave = 'chave_da_instalacao';
   }
 
   // O ENDEREÇO do provedor personalizado (#1642), na mesma linha da chave que

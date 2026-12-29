@@ -19,7 +19,7 @@ import { AgentEditorClient } from "./_client";
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import { coberturaDoFunil, type EtapaDoMapa } from "@/lib/leads/agent-mapping";
 import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
-import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
@@ -43,8 +43,8 @@ const CREDENTIAL_COLUMNS =
  * segunda lista de nomes de variável divergiria no dia em que um provedor novo
  * entrasse.
  */
-function provedoresDaInstalacao(): string[] {
-  const a = lerAmbiente();
+async function provedoresDaInstalacao(): Promise<string[]> {
+  const a = await lerAmbienteDaInstalacao();
   return Object.entries(a.chavesDeProvedor)
     .filter(([, tem]) => tem)
     .map(([id]) => id);
@@ -241,7 +241,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         draftObsoleto={draftObsoleto}
         versions={versions}
         credentials={credentials}
-        provedoresDaInstalacao={provedoresDaInstalacao()}
+        provedoresDaInstalacao={await provedoresDaInstalacao()}
         iaPadrao={await lerIaPadrao(createAdminClient())}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
         channelSessions={channelSessions}

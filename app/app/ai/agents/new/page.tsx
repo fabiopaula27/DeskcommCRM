@@ -9,7 +9,7 @@ import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecido
 import { lerIaPadrao } from "@/lib/ai/ia-padrao";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 
-import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 import { AgentForm } from "../[id]/_components/AgentForm";
@@ -27,8 +27,8 @@ const CREDENTIAL_COLUMNS =
  * segunda lista de nomes de variável divergiria no dia em que um provedor novo
  * entrasse.
  */
-function provedoresDaInstalacao(): string[] {
-  const a = lerAmbiente();
+async function provedoresDaInstalacao(): Promise<string[]> {
+  const a = await lerAmbienteDaInstalacao();
   return Object.entries(a.chavesDeProvedor)
     .filter(([, tem]) => tem)
     .map(([id]) => id);
@@ -65,7 +65,7 @@ export default async function NewAgentPage() {
       <AgentForm
         mode="create"
         credentials={credentials}
-        provedoresDaInstalacao={provedoresDaInstalacao()}
+        provedoresDaInstalacao={await provedoresDaInstalacao()}
         iaPadrao={await lerIaPadrao(createAdminClient())}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
         provedorPadrao={llmDaOrg?.provider}

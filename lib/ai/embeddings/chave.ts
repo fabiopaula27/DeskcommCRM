@@ -90,6 +90,7 @@
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
 import { OPENROUTER_BASE_URL } from "@/lib/ai/gateway";
 import { env } from "@/lib/env";
+import { chaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -302,10 +303,11 @@ export async function resolverChaveDeEmbedding(
       };
     }
 
-    // 4 · Chave OpenAI da instalação.
-    if (env.OPENAI_API_KEY) {
+    // 4 · Chave OpenAI da instalação (tela > .env — lib/instalacao/chaves-de-ia).
+    const openAiDaInstalacao = await chaveDaInstalacao("openai", env);
+    if (openAiDaInstalacao) {
       return {
-        apiKey: env.OPENAI_API_KEY,
+        apiKey: openAiDaInstalacao,
         baseUrl: null,
         provedor: "openai",
         viaGateway: false,
@@ -321,9 +323,10 @@ export async function resolverChaveDeEmbedding(
     if (openRouterDaOrg) return daOrganizacao(openRouterDaOrg);
 
     // 6 · Chave OpenRouter da instalação.
-    if (env.OPENROUTER_API_KEY) {
+    const openRouterDaInstalacao = await chaveDaInstalacao("openrouter", env);
+    if (openRouterDaInstalacao) {
       return {
-        apiKey: env.OPENROUTER_API_KEY,
+        apiKey: openRouterDaInstalacao,
         baseUrl: OPENROUTER_BASE_URL,
         provedor: "openrouter",
         viaGateway: false,

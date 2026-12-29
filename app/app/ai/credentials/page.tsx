@@ -20,7 +20,7 @@ import {
 import { camadasEfetivas } from "@/lib/agent-engine/guardrails/camadas-da-org";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
-import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { logger } from "@/lib/logger";
 import { criarSessaoPkce, gerarNonceSiwc, CLIENTE_DINAMICO_SIWC } from "@/lib/ai/pontos/pkce-da-assinatura";
 import { lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
@@ -212,7 +212,7 @@ export default async function CredentialsPage() {
 
   // A chave do `.env` também é "IA principal" — sem ela na conta, a lista
   // acusaria falta de IA a quem atende com a chave que veio na instalação.
-  const ambiente = lerAmbiente();
+  const ambiente = await lerAmbienteDaInstalacao();
   const instalacaoTemIa =
     ambiente.gateway || Object.values(ambiente.chavesDeProvedor).some(Boolean);
 

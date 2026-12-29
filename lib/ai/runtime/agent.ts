@@ -22,6 +22,7 @@
  *   - Dry-run path bypasses concurrency unique guard, channel dispatch, outbound row.
  *   - Plaintext API keys are never logged.
  */
+import { chaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
@@ -170,13 +171,9 @@ function buildSentinelRegex(keywords: string[]): RegExp | null {
  * real também não tem ramo de fallback para ele, e prometer aqui um caminho que
  * lá não existe faria o ensaio passar e a mensagem real falhar.
  */
-export function chaveDePlataforma(provider: string): string | null {
-  const nome = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", openrouter: "OPENROUTER_API_KEY" }[
-    provider
-  ];
-  if (!nome) return null;
-  const v = (process.env[nome] ?? "").trim();
-  return v === "" ? null : v;
+export async function chaveDePlataforma(provider: string): Promise<string | null> {
+  // Tela (platform_ai_keys) > env — `lib/instalacao/chaves-de-ia.ts`. Nunca lança.
+  return chaveDaInstalacao(provider);
 }
 
 export function buildModel(
@@ -399,7 +396,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         // Sem linha utilizável (ou `loadCredential` recusou): a escada cai no
         // `.env`, exatamente como o turno de produção cai.
       }
-      const daInstalacao = chaveDePlataforma(PROVEDOR_DE_RESERVA_DA_ASSINATURA);
+      const daInstalacao = await chaveDePlataforma(PROVEDOR_DE_RESERVA_DA_ASSINATURA);
       return { apiKey: daInstalacao };
     }
 
@@ -440,7 +437,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         return await failRun(run, `credential_${reason}`, "credential unavailable", startedAt);
       }
     } else {
-      const daInstalacao = chaveDePlataforma(version.provider);
+      const daInstalacao = await chaveDePlataforma(version.provider);
       if (!daInstalacao) {
         return await failRun(
           run,

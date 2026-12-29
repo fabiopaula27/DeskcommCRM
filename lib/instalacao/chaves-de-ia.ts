@@ -22,6 +22,7 @@
  * plano quando o cache está vazio ou vencido. Na primeira chamada de um processo
  * frio ela vê só a env; da segunda em diante, a da tela.
  */
+import { lerAmbiente, type AmbienteDaInstalacao, type FonteDeAmbiente } from "@/lib/instalacao/ambiente";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -36,7 +37,8 @@ export const VARIAVEL_DA_CHAVE_DE_IA: Record<ProvedorComChaveDePlataforma, strin
   openrouter: "OPENROUTER_API_KEY",
 };
 
-export type FonteDeChaves = Record<string, string | undefined>;
+/** Qualquer mapa de env — `process.env`, o `env` validado do app ou do worker. */
+export type FonteDeChaves = Readonly<Record<string, unknown>>;
 
 export const VALIDADE_DO_CACHE_MS = 60_000;
 
@@ -59,7 +61,8 @@ export function ehProvedorComChaveDePlataforma(p: string): p is ProvedorComChave
 }
 
 function daEnv(provider: ProvedorComChaveDePlataforma, fonte: FonteDeChaves): string | null {
-  const v = (fonte[VARIAVEL_DA_CHAVE_DE_IA[provider]] ?? "").trim();
+  const bruto = fonte[VARIAVEL_DA_CHAVE_DE_IA[provider]];
+  const v = typeof bruto === "string" ? bruto.trim() : "";
   return v === "" ? null : v;
 }
 
@@ -205,4 +208,22 @@ export async function resumoDasChavesDaInstalacao(
       noServidor: daEnv(provider, fonte) !== null,
     };
   });
+}
+
+/**
+ * `lerAmbiente()` com `chavesDeProvedor` respondendo "a instalação tem chave
+ * para o provedor?" — tela OU env. Use esta em tudo que DECIDE se há chave (aba
+ * IA, seletor de credencial, bloqueio de publicação); `lerAmbiente` puro fica
+ * para o diagnóstico que é sobre o próprio `.env`.
+ */
+export async function lerAmbienteDaInstalacao(
+  fonte: FonteDeAmbiente = process.env,
+): Promise<AmbienteDaInstalacao> {
+  const base = lerAmbiente(fonte);
+  const comChave = await provedoresComChaveDaInstalacao(fonte);
+  const chavesDeProvedor = { ...base.chavesDeProvedor };
+  for (const p of PROVEDORES_COM_CHAVE_DE_PLATAFORMA) {
+    chavesDeProvedor[p] = chavesDeProvedor[p] === true || comChave[p];
+  }
+  return { ...base, chavesDeProvedor };
 }

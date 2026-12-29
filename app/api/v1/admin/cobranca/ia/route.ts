@@ -23,7 +23,7 @@ import {
   type PlatformAdminContext,
 } from "@/lib/auth/requirePlatformAdmin";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -57,7 +57,7 @@ export async function PUT(req: NextRequest) {
     return fail("validation_failed", "Escolha a empresa de IA e o modelo.", 422, { requestId, details: corpo.error.flatten() });
   }
   const { provider, model } = corpo.data;
-  if (lerAmbiente().chavesDeProvedor[provider] !== true) {
+  if ((await lerAmbienteDaInstalacao()).chavesDeProvedor[provider] !== true) {
     return fail("validation_failed", `Esta instalação não tem chave de ${provider}.`, 422, { requestId });
   }
   const admin = createAdminClient();

@@ -65,7 +65,7 @@ export async function publishAgentVersion(
   // quando a IA padrão está configurada — senão o agente iria ao ar para morrer.
   if (version.usa_ia_padrao === true && (await lerIaPadrao(admin)) === null)
     return { ok: false, code: "credential_missing", message: "credential_missing" };
-  if (platform && !chaveDePlataforma(version.provider))
+  if (platform && !(await chaveDePlataforma(version.provider)))
     return { ok: false, code: "credential_missing", message: "credential_missing" };
   const { data, error } = await admin.rpc("fn_publish_ai_agent_version", {
     p_org_id: params.orgId,

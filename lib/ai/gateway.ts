@@ -16,6 +16,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 
 import { env } from "@/lib/env";
+import { chaveDaInstalacaoSync } from "@/lib/instalacao/chaves-de-ia";
 
 /** Endpoint da OpenRouter. Compatível com a API da OpenAI, então o provider
  *  `@ai-sdk/openai` fala com ela sem dependência nova. */
@@ -70,21 +71,27 @@ export function resolveLanguageModel(model: ModelId): LanguageModel | null {
 
   if (gatewayConfig()) return id as LanguageModel;
 
-  if (env.OPENROUTER_API_KEY) {
+  // Tela > env, na variante síncrona do resolvedor (lib/instalacao/chaves-de-ia):
+  // esta função não pode esperar rede; a chave da tela entra assim que o cache
+  // do processo a conhece (a 1ª chamada num processo frio ainda vê só o env).
+  const openrouter = chaveDaInstalacaoSync("openrouter", env);
+  if (openrouter) {
     return createOpenAI({
-      apiKey: env.OPENROUTER_API_KEY,
+      apiKey: openrouter,
       baseURL: env.OPENROUTER_BASE_URL || OPENROUTER_BASE_URL,
     }).chat(id); // chat/completions, como o registry do worker (providers.ts)
   }
 
-  if (id.startsWith("anthropic/") && env.ANTHROPIC_API_KEY) {
-    return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(
+  const anthropic = chaveDaInstalacaoSync("anthropic", env);
+  if (id.startsWith("anthropic/") && anthropic) {
+    return createAnthropic({ apiKey: anthropic })(
       id.slice("anthropic/".length),
     );
   }
 
-  if (id.startsWith("openai/") && env.OPENAI_API_KEY) {
-    return createOpenAI({ apiKey: env.OPENAI_API_KEY })(id.slice("openai/".length));
+  const openai = chaveDaInstalacaoSync("openai", env);
+  if (id.startsWith("openai/") && openai) {
+    return createOpenAI({ apiKey: openai })(id.slice("openai/".length));
   }
 
   return null;
@@ -94,7 +101,9 @@ export function isEmbeddingProviderConfigured(): boolean {
   // Embeddings go through the gateway when `AI_GATEWAY_API_KEY` is set;
   // otherwise the worker uses an OpenAI or OpenRouter key from the installation.
   // Tenant credentials are resolved by temChaveDeEmbedding(organizationId).
-  return Boolean(env.AI_GATEWAY_API_KEY || env.OPENAI_API_KEY || env.OPENROUTER_API_KEY);
+  return Boolean(
+    env.AI_GATEWAY_API_KEY || chaveDaInstalacaoSync("openai", env) || chaveDaInstalacaoSync("openrouter", env),
+  );
 }
 
 /**

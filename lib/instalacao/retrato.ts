@@ -10,7 +10,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PROVEDOR_POR_ID } from "@/lib/ai/pontos/provedores";
-import { lerAmbiente, nomeAindaEhPlaceholder, type FonteDeAmbiente } from "@/lib/instalacao/ambiente";
+import { nomeAindaEhPlaceholder, type FonteDeAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 
 export interface RetratoDaInstalacao {
   empresa: { nome: string | null; aindaSemNomeProprio: boolean };
@@ -59,7 +60,7 @@ export async function lerRetratoDaInstalacao(
   deps: DependenciasDoRetrato,
 ): Promise<RetratoDaInstalacao> {
   const { supabase, orgId } = deps;
-  const ambiente = lerAmbiente(deps.ambiente);
+  const ambiente = await lerAmbienteDaInstalacao(deps.ambiente);
 
   const { data: orgRow } = await supabase
     .from("organizations")

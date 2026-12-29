@@ -123,3 +123,13 @@ describe("provedores e resumo", () => {
     expect(JSON.stringify(r)).not.toContain("plain");
   });
 });
+
+describe("lerAmbienteDaInstalacao", () => {
+  it("chavesDeProvedor considera a chave da tela", async () => {
+    const { lerAmbienteDaInstalacao } = await import("./chaves-de-ia");
+    mocks.linhas = [{ provider: "openrouter", api_key_encrypted: "\\xef", ultimos4: "zzzz" }];
+    const a = await lerAmbienteDaInstalacao({});
+    expect(a.chavesDeProvedor.openrouter).toBe(true);
+    expect(a.chavesDeProvedor.openai).toBe(false);
+  });
+});

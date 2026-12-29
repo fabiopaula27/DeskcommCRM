@@ -14,7 +14,7 @@ import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
-import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -66,7 +66,8 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
 
   // Aba IA: só provedores com chave NA INSTALAÇÃO, e o mesmo catálogo `ai_models`
   // que o seletor de modelo do agente lista (com tools, sem variante em lote).
-  const comChave = PROVEDORES.filter((p) => lerAmbiente().chavesDeProvedor[p.id] === true);
+  const ambiente = await lerAmbienteDaInstalacao();
+  const comChave = PROVEDORES.filter((p) => ambiente.chavesDeProvedor[p.id] === true);
   const [planos, clientes, visao, tolerancia, modelosDaIa, iaPadrao] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     admin

@@ -21,6 +21,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listSelectableChannels } from "@/lib/channels/selectable";
+import { chaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { lerRetratoDaInstalacao } from "@/lib/instalacao/retrato";
 import { provarSaldo } from "@/lib/instalacao/prova-de-credito";
 import { loadCredential, CredentialUnavailableError } from "@/lib/ai/credentials";
@@ -117,7 +118,7 @@ export async function GET(req: NextRequest) {
       });
     }
   } else {
-    apiKey = process.env[chaveDoAmbiente(provedor)] ?? "";
+    apiKey = (await chaveDaInstalacao(provedor)) ?? "";
   }
 
   if (!apiKey) {
@@ -129,12 +130,4 @@ export async function GET(req: NextRequest) {
 
   const r = await provarSaldo(provedor, apiKey, modeloCurado);
   return ok({ ...retrato, prova: { feita: true, ...r } });
-}
-
-function chaveDoAmbiente(provider: string): string {
-  return (
-    { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", openrouter: "OPENROUTER_API_KEY" }[
-      provider
-    ] ?? "__inexistente__"
-  );
 }
