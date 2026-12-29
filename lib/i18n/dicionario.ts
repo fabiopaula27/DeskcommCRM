@@ -20482,6 +20482,7 @@ export const DICIONARIO: Traducoes = {
   "Atendimento, vendas e funil do período, com PDF.": { es: "Atención, ventas y embudo del período, con PDF." },
   "Contratar serviços": { es: "Contratar servicios" },
   "Comprar créditos e gerar chave": { es: "Comprar créditos y generar clave" },
+  "Créditos": { es: "Créditos" },
   "A URL da API é": { es: "La URL de la API es" },
   "A chave você gera em": { es: "La clave la generas en" },
   "Aguardando pagamento": { es: "Esperando pago" },

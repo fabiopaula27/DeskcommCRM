@@ -51,6 +51,8 @@ const paginaSchema = z.object({
   dados: z.array(empresaSchema),
   proximo_cursor: z.string().nullable().optional(),
   total: z.number().optional(),
+  // Saldo da conta na API. Valor estranho vira ausente: nunca derruba a consulta.
+  creditos_restantes: z.number().optional().catch(undefined),
 });
 const municipiosSchema = z.object({
   dados: z.array(z.object({ codigo: z.number(), nome: z.string(), uf: z.string() })),
@@ -140,7 +142,12 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
       q.set("limite", String(lim));
       if (cursor) q.set("cursor", cursor);
       const p = await pedir(`/v1/empresas?${q.toString()}`, paginaSchema);
-      return { empresas: p.dados, proximo: p.proximo_cursor ?? null, total: p.total };
+      return {
+        empresas: p.dados,
+        proximo: p.proximo_cursor ?? null,
+        total: p.total,
+        creditosRestantes: p.creditos_restantes,
+      };
     },
     async detalharEmpresa(cnpj: string) {
       const limpo = cnpj.replace(/\D/g, "");
@@ -169,8 +176,9 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
       return (await pedir(`/v1/cnaes?${q.toString()}`, cnaesSchema)).dados;
     },
     /** Sonda barata: uma página de 1 empresa com os filtros padrão. */
-    async testar(): Promise<void> {
-      await pedir("/v1/empresas?limite=1", paginaSchema);
+    async testar(): Promise<{ creditosRestantes?: number }> {
+      const p = await pedir("/v1/empresas?limite=1", paginaSchema);
+      return { creditosRestantes: p.creditos_restantes };
     },
   };
 }

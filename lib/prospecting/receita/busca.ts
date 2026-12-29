@@ -24,7 +24,7 @@ export type ClienteReceitaDaBusca = {
     f: FiltrosReceita,
     cursor?: string | null,
     limite?: number,
-  ): Promise<{ empresas: EmpresaReceita[]; proximo: string | null }>;
+  ): Promise<{ empresas: EmpresaReceita[]; proximo: string | null; creditosRestantes?: number }>;
   detalharEmpresa(cnpj: string): Promise<EmpresaReceita & { socios: SocioReceita[] }>;
 };
 

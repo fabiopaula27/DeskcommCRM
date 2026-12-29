@@ -77426,6 +77426,17 @@ do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 notify pgrst, 'reload schema';
 -- ---- fim menu de serviços (migration 9141) ----
 
+-- ---- saldo de créditos da Receita (migration 9142) ----
+alter table public.prospecting_receita_settings
+  add column if not exists creditos_restantes numeric,
+  add column if not exists creditos_lidos_em timestamptz;
+
+grant select (creditos_restantes, creditos_lidos_em)
+  on public.prospecting_receita_settings to authenticated;
+
+notify pgrst, 'reload schema';
+-- ---- fim saldo de créditos da Receita (migration 9142) ----
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

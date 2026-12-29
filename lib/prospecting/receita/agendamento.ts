@@ -8,6 +8,7 @@ import { enfileirarCandidatos, type Campaign, type Candidate } from "../store";
 import { TETO_DE_WHATSAPP_POR_RODADA, verificarWhatsappPendentes, type ConsultaWhatsapp } from "../whatsapp";
 import { importarLoteReceita, type ClienteReceitaDaBusca } from "./busca";
 import { ReceitaApiError } from "./cliente";
+import { registrarCreditos } from "./config";
 
 /**
  * A RODADA DA BUSCA NA RECEITA dentro do cron de prospecção. Roda com o lock da
@@ -161,8 +162,19 @@ export async function rodadaReceita(
     const marca = { ultima_importacao_em: agora.toISOString(), adiada_ate: null };
     await mesclarBusca(db, org, c.id, marca);
     const comRelogio = { ...c, search: { ...s, ...marca } } as Campaign;
+    // O saldo vem de carona em cada página; vale o da última, inclusive se o lote falhar.
+    const cliente = deps.criarCliente(cfg);
+    let creditos: number | undefined;
+    const observado: ClienteReceitaDaBusca = {
+      detalharEmpresa: (cnpj) => cliente.detalharEmpresa(cnpj),
+      listarEmpresas: async (...args) => {
+        const pagina = await cliente.listarEmpresas(...args);
+        creditos = pagina.creditosRestantes ?? creditos;
+        return pagina;
+      },
+    };
     try {
-      const r = await importarLoteReceita(db, org, comRelogio, deps.criarCliente(cfg), agora);
+      const r = await importarLoteReceita(db, org, comRelogio, observado, agora);
       inseridos = r.inseridos;
       if (r.inseridos > 0) {
         void audit({
@@ -200,6 +212,8 @@ export async function rodadaReceita(
       });
       // Sem `return`: o que já foi importado ainda é conferido e enfileirado nesta rodada.
       estado = "adiada";
+    } finally {
+      void registrarCreditos(admin, org, creditos);
     }
   }
 

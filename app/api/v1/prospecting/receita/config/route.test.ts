@@ -140,6 +140,7 @@ describe("config da Receita", () => {
     const corpo = await (await GET()).json();
     expect(corpo.data).toEqual({
       configurado: true, base_url: "https://r.exemplo.com", api_key_last4: "1234", last_check_at: null, last_check_error: null,
+      creditos_restantes: null, creditos_lidos_em: null,
     });
   });
 
@@ -157,6 +158,21 @@ describe("config da Receita", () => {
     const gravado = h.update.mock.calls[0]![0].last_check_error as string;
     expect(gravado).not.toMatch(/exemplo\.com|http|1234/);
     expect(corpo.data.erro).toBe(gravado);
+  });
+
+  it("PUT grava o saldo que veio no teste de conexão", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ dados: [], creditos_restantes: 96.75 }), { status: 200 }));
+    await PUT(put({ base_url: "https://r.exemplo.com", api_key: CHAVE }));
+    const linha = h.upsert.mock.calls[0]![0];
+    expect(linha.creditos_restantes).toBe(96.75);
+    expect(linha.creditos_lidos_em).toEqual(expect.any(String));
+  });
+
+  it("testar grava o saldo depois do resultado do teste", async () => {
+    h.linha = linhaCifrada("https://r.exemplo.com");
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ dados: [], creditos_restantes: 3 }), { status: 200 }));
+    await TESTAR();
+    expect(h.update).toHaveBeenLastCalledWith(expect.objectContaining({ creditos_restantes: 3 }));
   });
 
   it("DELETE remove e audita", async () => {

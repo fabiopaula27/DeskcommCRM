@@ -53,7 +53,7 @@ export async function GET() {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("prospecting_receita_settings")
-    .select("base_url, api_key_last4, last_check_at, last_check_error")
+    .select("base_url, api_key_last4, last_check_at, last_check_error, creditos_restantes, creditos_lidos_em")
     .eq("organization_id", authz.org.orgId)
     .maybeSingle();
   if (error) return fail("internal_error", "Não foi possível ler a configuração.", 500, { requestId, headers });
@@ -64,6 +64,8 @@ export async function GET() {
       api_key_last4: data?.api_key_last4 ?? null,
       last_check_at: data?.last_check_at ?? null,
       last_check_error: data?.last_check_error ?? null,
+      creditos_restantes: data?.creditos_restantes ?? null,
+      creditos_lidos_em: data?.creditos_lidos_em ?? null,
     },
     { requestId, headers },
   );
@@ -114,8 +116,9 @@ export async function PUT(req: NextRequest) {
   }
 
   let baseUrl = parsed.data.base_url;
+  let creditos: number | undefined;
   try {
-    await criarClienteReceita({ baseUrl, apiKey }).testar();
+    ({ creditosRestantes: creditos } = await criarClienteReceita({ baseUrl, apiKey }).testar());
   } catch (e) {
     return falhaDoTeste(e, requestId);
   }
@@ -131,6 +134,9 @@ export async function PUT(req: NextRequest) {
       api_key_last4: cifra.last4,
       last_check_at: new Date().toISOString(),
       last_check_error: null,
+      // Sem saldo na resposta, apaga o anterior: podia ser o de outra chave.
+      creditos_restantes: creditos ?? null,
+      creditos_lidos_em: creditos === undefined ? null : new Date().toISOString(),
       updated_by: authz.user.id,
       updated_at: new Date().toISOString(),
     },

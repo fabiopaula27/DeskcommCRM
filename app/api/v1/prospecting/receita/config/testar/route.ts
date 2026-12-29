@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { criarClienteReceita } from "@/lib/prospecting/receita/cliente";
-import { lerEstadoConfigReceita, MENSAGEM_CHAVE_ILEGIVEL, mensagemDoErroDaReceita } from "@/lib/prospecting/receita/config";
+import { lerEstadoConfigReceita, MENSAGEM_CHAVE_ILEGIVEL, mensagemDoErroDaReceita, registrarCreditos } from "@/lib/prospecting/receita/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +35,12 @@ export async function POST() {
     });
 
   let erro: string | null = null;
+  let creditos: number | undefined;
   try {
-    await criarClienteReceita({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey }).testar();
+    ({ creditosRestantes: creditos } = await criarClienteReceita({
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.apiKey,
+    }).testar());
   } catch (e) {
     erro = mensagemDoErroDaReceita(e);
   }
@@ -45,6 +49,7 @@ export async function POST() {
     .update({ last_check_at: new Date().toISOString(), last_check_error: erro })
     .eq("organization_id", org);
   if (error) return fail("internal_error", "Não foi possível registrar o teste.", 500, { requestId, headers });
+  await registrarCreditos(admin, org, creditos);
   void audit({
     action: "prospecting.receita_config_tested",
     organizationId: org,

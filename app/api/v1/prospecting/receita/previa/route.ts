@@ -12,7 +12,9 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { criarClienteReceita } from "@/lib/prospecting/receita/cliente";
+import { registrarCreditos } from "@/lib/prospecting/receita/config";
 import { filtrosReceitaSchema } from "@/lib/prospecting/receita/filtros";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { credencialOuFalha, falhaDaReceita, headers } from "../_comum";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +40,12 @@ export async function POST(req: NextRequest) {
   const cred = await credencialOuFalha(authz.org.orgId, requestId);
   if (!cred.ok) return cred.falha;
   try {
-    const { empresas, proximo } = await criarClienteReceita(cred.cfg).listarEmpresas(parsed.data.filtros, null, AMOSTRA);
+    const { empresas, proximo, creditosRestantes } = await criarClienteReceita(cred.cfg).listarEmpresas(
+      parsed.data.filtros,
+      null,
+      AMOSTRA,
+    );
+    void registrarCreditos(createAdminClient(), authz.org.orgId, creditosRestantes);
     return ok(
       { amostra: empresas.slice(0, AMOSTRA), total: null, tem_mais: proximo !== null },
       { requestId, headers },

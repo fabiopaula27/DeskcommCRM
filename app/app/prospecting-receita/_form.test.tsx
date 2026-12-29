@@ -8,6 +8,7 @@ vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (text: string) => text }));
 
 import { NovaBuscaReceita } from "./_form";
 import { ConfigReceitaDialog } from "./_config-dialog";
+import { SeloDeCreditos } from "./_creditos";
 import { agendamentoReceitaSchema, buscaReceitaInputSchema } from "@/lib/prospecting/receita/busca-schema";
 
 afterEach(() => {
@@ -54,6 +55,17 @@ function abrirCidades() {
 function renderizar() {
   return render(<NovaBuscaReceita configurado onConfigurar={vi.fn()} onCriada={vi.fn()} />);
 }
+
+describe("Selo de créditos", () => {
+  it("mostra o saldo em pt-BR, com a data no título", () => {
+    render(<SeloDeCreditos creditos={96.75} lidosEm="2026-12-29T12:00:00Z" />);
+    expect(screen.getByText("Créditos: 96,75")).toHaveAttribute("title", expect.stringContaining("Atualizado em"));
+  });
+  it("sem saldo lido, não mostra nada", () => {
+    const { container } = render(<SeloDeCreditos creditos={null} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
 
 describe("Nova busca na Receita", () => {
   it("aba Informações não tem campo de webhook", () => {

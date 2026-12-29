@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
+import { logger } from "@/lib/logger";
 import { ReceitaApiError } from "./cliente";
 
 /** Mensagem curta e sem URL/chave: toda a organização lê `last_check_error`. */
@@ -57,6 +58,27 @@ export async function lerConfigReceita(
 ): Promise<{ baseUrl: string; apiKey: string } | null> {
   const e = await lerEstadoConfigReceita(admin, organizationId);
   return e.estado === "ok" ? { baseUrl: e.baseUrl, apiKey: e.apiKey } : null;
+}
+
+/**
+ * Guarda o saldo que veio de carona numa resposta da API (nunca consultamos só para isso:
+ * a consulta pode gastar crédito). Nunca lança: o saldo não pode derrubar o fluxo principal.
+ */
+export async function registrarCreditos(
+  admin: SupabaseClient,
+  organizationId: string,
+  creditos: number | undefined,
+): Promise<void> {
+  if (creditos === undefined) return;
+  try {
+    const { error } = await admin
+      .from("prospecting_receita_settings")
+      .update({ creditos_restantes: creditos, creditos_lidos_em: new Date().toISOString() })
+      .eq("organization_id", organizationId);
+    if (error) logger.warn("prospecting.receita_creditos_nao_gravados", { codigo: error.code });
+  } catch {
+    logger.warn("prospecting.receita_creditos_nao_gravados", {});
+  }
 }
 
 export const MENSAGEM_CHAVE_ILEGIVEL = "Não foi possível ler a chave salva. Informe a chave de novo.";

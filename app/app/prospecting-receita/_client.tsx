@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
 import { ProspectingClient } from "../prospecting/_client";
 import { NovaBuscaReceita } from "./_form";
+import { SeloDeCreditos } from "./_creditos";
 import { ConfigReceitaDialog, URL_DO_PAINEL_RECEITA, type ConfigReceita } from "./_config-dialog";
 
 /**
@@ -38,6 +39,10 @@ export function ProspeccaoReceitaClient() {
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
+        <SeloDeCreditos
+          creditos={config.data?.creditos_restantes}
+          lidosEm={config.data?.creditos_lidos_em}
+        />
         <Button variant="outline" asChild>
           <a href={URL_DO_PAINEL_RECEITA} target="_blank" rel="noopener noreferrer">
             {t("Comprar créditos e gerar chave")}

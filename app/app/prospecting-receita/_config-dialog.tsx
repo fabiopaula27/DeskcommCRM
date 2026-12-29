@@ -26,6 +26,8 @@ export type ConfigReceita = {
   api_key_last4: string | null;
   last_check_at?: string | null;
   last_check_error?: string | null;
+  creditos_restantes?: number | null;
+  creditos_lidos_em?: string | null;
 };
 
 /** Integração com o Sistema Receita: URL base + chave (cifrada no servidor; só os 4 últimos voltam). */
