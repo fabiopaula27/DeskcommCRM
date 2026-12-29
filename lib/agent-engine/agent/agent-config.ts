@@ -207,11 +207,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.provider,
             v.model,
             v.credential_id,
-            v.usa_ia_padrao,
-            (select pc.valor from platform_config pc
-              where pc.chave = 'IA_PADRAO_PROVEDOR' and not pc.eh_segredo) as ia_padrao_provider,
-            (select pc.valor from platform_config pc
-              where pc.chave = 'IA_PADRAO_MODELO' and not pc.eh_segredo) as ia_padrao_model,
+            __IA_PADRAO__
             v.max_steps,
             v.history_message_window,
             v.history_token_window,
@@ -239,6 +235,35 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.trigger_config,
             v.created_by as version_created_by,
             a.created_by as agent_created_by`;
+
+const COLUNAS_DA_IA_PADRAO = `v.usa_ia_padrao,
+            (select pc.valor from platform_config pc
+              where pc.chave = 'IA_PADRAO_PROVEDOR' and not pc.eh_segredo) as ia_padrao_provider,
+            (select pc.valor from platform_config pc
+              where pc.chave = 'IA_PADRAO_MODELO' and not pc.eh_segredo) as ia_padrao_model,`;
+
+const SEM_IA_PADRAO = `false as usa_ia_padrao, null::text as ia_padrao_provider, null::text as ia_padrao_model,`;
+
+/**
+ * Consulta da config com recuo para banco sem a 9139: a imagem nova pode subir
+ * antes de o `update.sh` aplicar o baseline. Coluna ausente (42703 citando
+ * `usa_ia_padrao`) repete a MESMA consulta com a flag fixa em false — o agente
+ * segue no provedor dele, em vez de todo turno falhar. Outro erro sobe.
+ */
+async function consultarConfig(
+  db: Pick<pg.Pool, 'query'>,
+  montar: (colunas: string) => string,
+  params: unknown[],
+): Promise<{ rows: Row[] }> {
+  const com = SELECT_AGENT_CONFIG_COLUMNS.replace('__IA_PADRAO__', COLUNAS_DA_IA_PADRAO);
+  try {
+    return await db.query<Row>(montar(com), params);
+  } catch (err) {
+    const e = err as { code?: string; message?: string } | null;
+    if (e?.code !== '42703' || !(e.message ?? '').includes('usa_ia_padrao')) throw err;
+    return db.query<Row>(montar(SELECT_AGENT_CONFIG_COLUMNS.replace('__IA_PADRAO__', SEM_IA_PADRAO)), params);
+  }
+}
 
 /** Mapeamento Row (snake_case do banco) → PublishedAgentConfig, compartilhado
  * pelas duas variantes de loader (por channel_session e por agent id). */
@@ -449,8 +474,9 @@ export async function escolherAgenteDoNumero(
   channelSessionId: string,
   contactId?: string | null,
 ): Promise<EscolhaDoNumero> {
-  const { rows } = await db.query<Row>(
-    `select ${SELECT_AGENT_CONFIG_COLUMNS}
+  const { rows } = await consultarConfig(
+    db,
+    (colunas) => `select ${colunas}
      from ai_agents a
      join ai_agent_versions v on v.id = a.published_version_id
      where a.organization_id = $1
@@ -558,8 +584,9 @@ export async function loadPublishedAgentConfigById(
   organizationId: string,
   agentId: string,
 ): Promise<PublishedAgentConfig | null> {
-  const { rows } = await db.query<Row>(
-    `select ${SELECT_AGENT_CONFIG_COLUMNS}
+  const { rows } = await consultarConfig(
+    db,
+    (colunas) => `select ${colunas}
      from ai_agents a
      join ai_agent_versions v on v.id = a.published_version_id
      where a.organization_id = $1
@@ -600,8 +627,9 @@ export async function loadAgentVersionConfig(
   agentId: string,
   versionId: string,
 ): Promise<PublishedAgentConfig | null> {
-  const { rows } = await db.query<Row>(
-    `select ${SELECT_AGENT_CONFIG_COLUMNS} from ai_agents a
+  const { rows } = await consultarConfig(
+    db,
+    (colunas) => `select ${colunas} from ai_agents a
  join ai_agent_versions v on v.organization_id=a.organization_id and v.agent_id=a.id
  where a.organization_id=$1 and a.id=$2 and v.id=$3 and a.archived_at is null`,
     [organizationId, agentId, versionId],

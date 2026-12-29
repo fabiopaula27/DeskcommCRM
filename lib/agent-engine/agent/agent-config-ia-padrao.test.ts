@@ -74,3 +74,23 @@ describe("agente no Padrão da organização (9139)", () => {
     expect(llmOverrideDoAgente(cfg)).toEqual({ provider: "openai", credentialId: "cred-1" });
   });
 });
+
+describe("imagem nova antes da 9139 (coluna ausente)", () => {
+  it("42703 em usa_ia_padrao: repete sem a coluna e o agente fica fora do padrão", async () => {
+    const db = {
+      query: vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error('column v.usa_ia_padrao does not exist'), { code: "42703" }))
+        .mockResolvedValueOnce({ rows: [{ ...BASE }] }),
+    };
+    const cfg = await loadPublishedAgentConfigById(db as never, "org", "a1");
+    expect(cfg).toMatchObject({ usaIaPadrao: false, provider: "openai", credentialId: "cred-1" });
+    expect(db.query.mock.calls[1]![0]).not.toMatch(/v\.usa_ia_padrao/);
+  });
+
+  it("outro erro continua subindo", async () => {
+    const db = { query: vi.fn().mockRejectedValue(Object.assign(new Error("x"), { code: "57014" })) };
+    await expect(loadPublishedAgentConfigById(db as never, "org", "a1")).rejects.toThrow("x");
+  });
+});
+
