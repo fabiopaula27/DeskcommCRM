@@ -5,7 +5,7 @@ import { argumentos, bancoFalso, operacao, type Cadeia, type Resposta } from "@/
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
-import { cancelarContratacao, reconciliarPagamento } from "./reconciliar";
+import { cancelarContratacao, reconciliarPagamento, reconciliarPagamentosDaOrg } from "./reconciliar";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ler = vi.fn<AdaptadorDeCobranca["lerPagamentoAvulso"]>();
@@ -17,29 +17,49 @@ interface Estado {
 }
 let estado: Estado;
 
-/** Banco com estado: a guarda `efeito_aplicado_em is null` responde como o Postgres (só a 1ª ganha). */
+/**
+ * Banco com estado. A RPC `fn_aplicar_efeito_do_servico` faz, como no Postgres,
+ * guarda + crédito + avanço numa transação só: ou tudo, ou nada.
+ */
+let creditos = 0;
+let rpcFalha = false;
 function banco() {
-  return bancoFalso((c: Cadeia): Resposta => {
-    const op = operacao(c);
-    if (c.tabela === "cobranca_servicos_pagamentos") {
-      if (op === "select") return { data: { ...estado.pagamento } };
-      if (op === "update") {
-        const patch = argumentos(c, "update")?.[0] as Record<string, unknown>;
-        const guarda = c.passos.some((p) => p.metodo === "is" && p.args[0] === "efeito_aplicado_em");
-        if (guarda && estado.pagamento.efeito_aplicado_em !== null) return { data: [] };
-        estado.pagamento = { ...estado.pagamento, ...patch };
-        return { data: [{ id: estado.pagamento.id }] };
+  return bancoFalso(
+    (c: Cadeia): Resposta => {
+      const op = operacao(c);
+      if (c.tabela === "cobranca_servicos_pagamentos") {
+        if (op === "select") {
+          const lista = c.passos.some((p) => p.metodo === "maybeSingle") ? { ...estado.pagamento } : [{ ...estado.pagamento }];
+          return { data: lista };
+        }
+        if (op === "update") {
+          estado.pagamento = { ...estado.pagamento, ...(argumentos(c, "update")?.[0] as object) };
+          return { data: [{ id: estado.pagamento.id }] };
+        }
       }
-    }
-    if (c.tabela === "cobranca_servicos_contratacoes") {
-      if (op === "select") return { data: { ...estado.contratacao } };
-      if (op === "update") {
-        estado.contratacao = { ...estado.contratacao, ...(argumentos(c, "update")?.[0] as object) };
-        return { data: [{ id: estado.contratacao.id }] };
+      if (c.tabela === "cobranca_servicos_contratacoes") {
+        if (op === "select") return { data: { ...estado.contratacao } };
+        if (op === "update") {
+          estado.contratacao = { ...estado.contratacao, ...(argumentos(c, "update")?.[0] as object) };
+          return { data: [{ id: estado.contratacao.id }] };
+        }
       }
-    }
-    return {};
-  });
+      return {};
+    },
+    (nome): Resposta => {
+      if (nome !== "fn_aplicar_efeito_do_servico") return {};
+      if (rpcFalha) return { error: { code: "40001", message: "falhou" } };
+      if (estado.pagamento.efeito_aplicado_em !== null) return { data: "ja_aplicado" };
+      const c = estado.contratacao;
+      if (c.efeito === "tokens" && !c.tokens_snapshot) return { error: { code: "22023", message: "servico_tokens_sem_quantidade" } };
+      estado.pagamento = { ...estado.pagamento, situacao: "pago", efeito_aplicado_em: "agora" };
+      if (c.efeito === "tokens") creditos += 1;
+      estado.contratacao = c.cobranca === "mensal"
+        ? { ...c, situacao: "ativa", proximo_vencimento: "2026-02-28" }
+        : { ...c, situacao: c.efeito === "usuario_adicional" ? "ativa" : "concluida" };
+      return { data: "aplicado" };
+    },
+  );
 }
 
 const contratacao = (o: Record<string, unknown> = {}) => ({
@@ -55,18 +75,21 @@ const pagamento = (o: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   estado = { pagamento: pagamento(), contratacao: contratacao() };
+  creditos = 0;
+  rpcFalha = false;
   ler.mockResolvedValue("pago");
 });
 
-const creditos = (b: ReturnType<typeof banco>) => b.cadeias.filter((c) => c.tabela === "cobranca_tokens_extras" && operacao(c) === "insert");
 
 describe("reconciliarPagamento", () => {
-  it("pago aplica tokens uma vez — duas chamadas seguidas → 1 insert", async () => {
+  it("pago aplica tokens uma vez pela RPC atômica — duas chamadas seguidas → 1 crédito", async () => {
     const b = banco();
     expect(await reconciliarPagamento(b.cliente as never, "p-1", deps)).toBe("pago");
     expect(await reconciliarPagamento(b.cliente as never, "p-1", deps)).toBe("pago");
-    expect(creditos(b)).toHaveLength(1);
-    expect(argumentos(creditos(b)[0]!, "insert")?.[0]).toMatchObject({ organization_id: ORG, quantidade: 5000, origem: "servico", motivo: "servico:c-1" });
+    expect(creditos).toBe(1);
+    expect(b.rpcs[0]).toEqual({ nome: "fn_aplicar_efeito_do_servico", args: { p_pagamento: "p-1" } });
+    // Nada de escrita solta: o crédito e o avanço só saem pela RPC.
+    expect(b.cadeias.some((c) => c.tabela === "cobranca_tokens_extras")).toBe(false);
     expect(estado.contratacao.situacao).toBe("concluida");
     expect(ler).toHaveBeenCalledTimes(1);
   });
@@ -74,7 +97,7 @@ describe("reconciliarPagamento", () => {
   it("aplica o efeito uma vez com duas reconciliações concorrentes", async () => {
     const b = banco();
     await Promise.all([reconciliarPagamento(b.cliente as never, "p-1", deps), reconciliarPagamento(b.cliente as never, "p-1", deps)]);
-    expect(creditos(b)).toHaveLength(1);
+    expect(creditos).toBe(1);
   });
 
   it("outro pago abre aviso com ref_kind servico_contratado", async () => {
@@ -83,7 +106,7 @@ describe("reconciliarPagamento", () => {
     await reconciliarPagamento(b.cliente as never, "p-1", deps);
     const aviso = b.cadeias.find((c) => c.tabela === "agent_inbox_items");
     expect(argumentos(aviso!, "insert")?.[0]).toMatchObject({ organization_id: ORG, kind: "cobranca", ref_kind: "servico_contratado", ref_id: "c-1" });
-    expect(creditos(b)).toHaveLength(0);
+    expect(creditos).toBe(0);
   });
 
   it("mensal pago fica ativa com proximo_vencimento + 1 mês (31/01 → 28/02)", async () => {
@@ -108,10 +131,34 @@ describe("reconciliarPagamento", () => {
     expect(estado.contratacao.situacao).toBe("cancelada");
   });
 
-  it("falha ao aplicar devolve a guarda para a próxima tentativa", async () => {
-    estado.contratacao = contratacao({ tokens_snapshot: null });
+  it("falha ao aplicar não deixa meio efeito: pagamento segue sem efeito e contratação aguardando", async () => {
+    rpcFalha = true;
     await expect(reconciliarPagamento(banco().cliente as never, "p-1", deps)).rejects.toThrow();
     expect(estado.pagamento.efeito_aplicado_em).toBeNull();
+    expect(estado.contratacao.situacao).toBe("aguardando_pagamento");
+    expect(creditos).toBe(0);
+  });
+
+  it("pago com efeito ainda não aplicado é aplicado sem reler o provedor", async () => {
+    estado.pagamento = pagamento({ situacao: "pago", efeito_aplicado_em: null });
+    expect(await reconciliarPagamento(banco().cliente as never, "p-1", deps)).toBe("pago");
+    expect(ler).not.toHaveBeenCalled();
+    expect(creditos).toBe(1);
+  });
+
+  it("reconciliarPagamentosDaOrg relê pendentes E pagos sem efeito", async () => {
+    const b = banco();
+    await reconciliarPagamentosDaOrg(b.cliente as never, ORG, deps);
+    const lista = b.cadeias.find((c) => c.tabela === "cobranca_servicos_pagamentos" && c.passos.some((p) => p.metodo === "or"));
+    expect(argumentos(lista!, "or")?.[0]).toBe("situacao.eq.pendente,and(situacao.eq.pago,efeito_aplicado_em.is.null)");
+  });
+
+  it("encerrado numa mensalidade ATIVA não cancela (o ciclo cobra de novo ou suspende)", async () => {
+    estado.contratacao = contratacao({ cobranca: "mensal", situacao: "ativa" });
+    ler.mockResolvedValueOnce("encerrado");
+    expect(await reconciliarPagamento(banco().cliente as never, "p-1", deps)).toBe("encerrado");
+    expect(estado.pagamento.situacao).toBe("encerrado");
+    expect(estado.contratacao.situacao).toBe("ativa");
   });
 });
 
@@ -125,5 +172,22 @@ describe("cancelarContratacao", () => {
     expect(estado.contratacao.situacao).toBe("cancelada");
     estado.contratacao = contratacao({ situacao: "concluida" });
     expect(await cancelarContratacao(banco().cliente as never, { contratacaoId: "c-1", orgId: null })).toBe("nao_cancelavel");
+  });
+});
+
+describe("cancelarContratacao — cobrança no provedor", () => {
+  it("cancelar enquanto aguarda pagamento expira a cobrança no provedor e encerra o pagamento", async () => {
+    const expirar = vi.fn<AdaptadorDeCobranca["expirarSessao"]>().mockResolvedValue(undefined);
+    const adaptadorDe = () => ({ expirarSessao: expirar }) as unknown as AdaptadorDeCobranca;
+    expect(await cancelarContratacao(banco().cliente as never, { contratacaoId: "c-1", orgId: ORG }, { adaptadorDe })).toBe("ok");
+    expect(expirar).toHaveBeenCalledWith("cs_1");
+    expect(estado.pagamento.situacao).toBe("encerrado");
+  });
+
+  it("falha do provedor ao expirar não impede o cancelamento", async () => {
+    const expirar = vi.fn<AdaptadorDeCobranca["expirarSessao"]>().mockRejectedValue(new Error("fora do ar"));
+    const adaptadorDe = () => ({ expirarSessao: expirar }) as unknown as AdaptadorDeCobranca;
+    expect(await cancelarContratacao(banco().cliente as never, { contratacaoId: "c-1", orgId: ORG }, { adaptadorDe })).toBe("ok");
+    expect(estado.contratacao.situacao).toBe("cancelada");
   });
 });

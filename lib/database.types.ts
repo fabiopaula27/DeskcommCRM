@@ -5812,6 +5812,7 @@ export type Database = {
           criado_por: string | null;
           id: string;
           motivo: string | null;
+          servico_pagamento_id: string | null;
           organization_id: string;
           origem: string;
           quantidade: number;
@@ -5822,6 +5823,7 @@ export type Database = {
           criado_por?: string | null;
           id?: string;
           motivo?: string | null;
+          servico_pagamento_id?: string | null;
           organization_id: string;
           origem: string;
           quantidade: number;
@@ -5831,6 +5833,7 @@ export type Database = {
           criado_por?: string | null;
           id?: string;
           motivo?: string | null;
+          servico_pagamento_id?: string | null;
           organization_id?: string;
           origem?: string;
           quantidade?: number;
@@ -16385,6 +16388,7 @@ export type Database = {
       fn_lgpd_redigir_tool_calls: { Args: { p_tool_calls: Json }; Returns: Json };
       fn_lgpd_rotulo_anonimizado: { Args: { p_contact_id: string }; Returns: string };
       fn_assentos_adicionais: { Args: { p_org: string }; Returns: number };
+      fn_aplicar_efeito_do_servico: { Args: { p_pagamento: string }; Returns: string };
       fn_limite_do_plano: { Args: { p_org: string; p_recurso: string }; Returns: number };
       fn_log_event: {
         Args: { p_event_type: string; p_organization_id: string; p_payload?: Json };

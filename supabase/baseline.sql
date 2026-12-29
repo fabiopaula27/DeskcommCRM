@@ -77238,6 +77238,10 @@ create index if not exists idx_cobranca_servicos_contratacoes_org_situacao
   on public.cobranca_servicos_contratacoes (organization_id, situacao);
 create index if not exists idx_cobranca_servicos_contratacoes_servico
   on public.cobranca_servicos_contratacoes (servico_id);
+-- Uma mensalidade viva por serviço e empresa: duas abas não contratam duas vezes.
+create unique index if not exists cobranca_servicos_contratacoes_mensal_viva
+  on public.cobranca_servicos_contratacoes (organization_id, servico_id)
+  where cobranca = 'mensal' and situacao in ('aguardando_pagamento', 'ativa', 'suspensa');
 comment on table public.cobranca_servicos_contratacoes is
   'Contratação de um serviço por uma empresa (migration 9141). Snapshots de nome/preço/tokens: o ciclo mensal cobra o snapshot. Escrita só service_role.';
 
@@ -77272,8 +77276,12 @@ create table if not exists public.cobranca_servicos_pagamentos (
 );
 create unique index if not exists cobranca_servicos_pagamentos_ref
   on public.cobranca_servicos_pagamentos (provedor, pagamento_ref);
-create unique index if not exists cobranca_servicos_pagamentos_ciclo
-  on public.cobranca_servicos_pagamentos (contratacao_id, vencimento);
+-- Um ciclo tem no máximo UMA cobrança viva. A encerrada (sessão da Stripe
+-- expirada em 24h, cobrança apagada ou estornada no Asaas) dá lugar a outra para
+-- o MESMO vencimento: sem isso a mensalidade ficava sem cobrança e sem suspensão.
+drop index if exists public.cobranca_servicos_pagamentos_ciclo;
+create unique index if not exists cobranca_servicos_pagamentos_ciclo_vivo
+  on public.cobranca_servicos_pagamentos (contratacao_id, vencimento) where situacao <> 'encerrado';
 create index if not exists idx_cobranca_servicos_pagamentos_pendentes
   on public.cobranca_servicos_pagamentos (organization_id) where situacao = 'pendente';
 comment on table public.cobranca_servicos_pagamentos is
@@ -77291,6 +77299,71 @@ drop trigger if exists trg_cobranca_servicos_pagamentos_touch on public.cobranca
 create trigger trg_cobranca_servicos_pagamentos_touch
   before update on public.cobranca_servicos_pagamentos
   for each row execute function public.fn_touch_updated_at();
+
+-- O crédito de tokens de um pagamento de serviço é único por pagamento: a
+-- reconciliação pode ser repetida sem creditar duas vezes.
+alter table public.cobranca_tokens_extras
+  add column if not exists servico_pagamento_id uuid references public.cobranca_servicos_pagamentos(id) on delete set null;
+create unique index if not exists cobranca_tokens_extras_servico_pagamento
+  on public.cobranca_tokens_extras (servico_pagamento_id) where servico_pagamento_id is not null;
+
+-- Aplicar o efeito de um pagamento confirmado numa transação só: a guarda
+-- (efeito_aplicado_em), o crédito de tokens e o avanço da contratação entram
+-- juntos ou não entram. A linha do pagamento é travada (for update): duas
+-- reconciliações concorrentes aplicam uma vez. Devolve 'aplicado' ou 'ja_aplicado'.
+create or replace function public.fn_aplicar_efeito_do_servico(p_pagamento uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pag public.cobranca_servicos_pagamentos%rowtype;
+  v_con public.cobranca_servicos_contratacoes%rowtype;
+begin
+  select * into v_pag from public.cobranca_servicos_pagamentos where id = p_pagamento for update;
+  if not found then
+    raise exception 'servico_pagamento_inexistente' using errcode = 'P0002';
+  end if;
+  if v_pag.efeito_aplicado_em is not null then
+    return 'ja_aplicado';
+  end if;
+  select * into v_con from public.cobranca_servicos_contratacoes where id = v_pag.contratacao_id for update;
+  if not found then
+    raise exception 'servico_contratacao_inexistente' using errcode = 'P0002';
+  end if;
+
+  update public.cobranca_servicos_pagamentos
+     set situacao = 'pago', efeito_aplicado_em = now()
+   where id = v_pag.id;
+
+  if v_con.efeito = 'tokens' then
+    if v_con.tokens_snapshot is null or v_con.tokens_snapshot <= 0 then
+      raise exception 'servico_tokens_sem_quantidade' using errcode = '22023';
+    end if;
+    insert into public.cobranca_tokens_extras (organization_id, quantidade, origem, motivo, criado_por, servico_pagamento_id)
+    values (v_con.organization_id, v_con.tokens_snapshot, 'servico', 'servico:' || v_con.id::text, v_con.criado_por, v_pag.id)
+    on conflict (servico_pagamento_id) where servico_pagamento_id is not null do nothing;
+  end if;
+
+  if v_con.cobranca = 'mensal' then
+    -- Cancelada antes de pagar e paga depois: vale o mês pago, e acaba nele.
+    update public.cobranca_servicos_contratacoes
+       set situacao = 'ativa',
+           proximo_vencimento = greatest(proximo_vencimento, (v_pag.vencimento + interval '1 month')::date),
+           cancelar_no_fim = cancelar_no_fim or v_con.situacao = 'cancelada'
+     where id = v_con.id;
+  else
+    -- Único: usuário adicional é vaga permanente; tokens/outro terminam aqui.
+    update public.cobranca_servicos_contratacoes
+       set situacao = case when v_con.efeito = 'usuario_adicional' then 'ativa' else 'concluida' end
+     where id = v_con.id;
+  end if;
+  return 'aplicado';
+end;
+$$;
+revoke execute on function public.fn_aplicar_efeito_do_servico(uuid) from public, anon, authenticated;
+grant execute on function public.fn_aplicar_efeito_do_servico(uuid) to service_role;
 
 -- Assentos adicionais: uma vaga por contratação `usuario_adicional` ativa.
 -- Só service_role (como fn_limite_do_plano): com authenticated, qualquer sessão

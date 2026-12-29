@@ -4,9 +4,9 @@
  * O estado do pagamento vem SÓ da releitura no provedor (`lerPagamentoAvulso`):
  * o webhook (`cobranca.sinal`), a volta do cliente (sincronizar) e a rodada
  * diária só acordam esta leitura. O efeito (tokens, assento, entrega manual) é
- * aplicado UMA vez por pagamento, e quem garante é a guarda atômica
- * `update ... set efeito_aplicado_em = now() where efeito_aplicado_em is null`:
- * duas reconciliações concorrentes leem "pago", mas só uma ganha a linha.
+ * aplicado UMA vez por pagamento, por `fn_aplicar_efeito_do_servico`: trava a
+ * linha, confere `efeito_aplicado_em`, credita (único por pagamento) e avança a
+ * contratação na mesma transação.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -16,7 +16,6 @@ import type { AdaptadorDeCobranca, EstadoDoPagamentoAvulso } from "@/lib/cobranc
 import { PROVEDORES_DE_COBRANCA, type ProvedorDeCobranca } from "@/lib/cobranca/vocabulario";
 import { logger } from "@/lib/logger";
 
-import { somarMeses } from "./datas";
 import { COLUNAS_DA_CONTRATACAO, COLUNAS_DO_PAGAMENTO, type Contratacao, type PagamentoDeServico } from "./vocabulario";
 
 export interface DependenciasDaReconciliacao {
@@ -46,7 +45,6 @@ export async function reconciliarPagamento(
   deps: DependenciasDaReconciliacao = {},
 ): Promise<EstadoDoPagamentoAvulso> {
   const adaptadorDe = deps.adaptadorDe ?? ((id: ProvedorDeCobranca) => adaptadorPadrao(id));
-  const agora = deps.agora ?? (() => new Date());
   const pagamento = await lerPagamento(admin, pagamentoId);
   if (!pagamento) throw new Error("servicos: pagamento inexistente");
   if (pagamento.situacao === "encerrado") return "encerrado";
@@ -54,7 +52,9 @@ export async function reconciliarPagamento(
 
   const provedor = PROVEDORES_DE_COBRANCA.find((p) => p === pagamento.provedor);
   if (!provedor) throw new Error("servicos: provedor desconhecido no pagamento");
-  const estado = await adaptadorDe(provedor).lerPagamentoAvulso(pagamento.pagamento_ref);
+  // Já confirmado como pago e com o efeito por aplicar: o dinheiro entrou, não
+  // há o que perguntar ao provedor.
+  const estado = pagamento.situacao === "pago" ? "pago" : await adaptadorDe(provedor).lerPagamentoAvulso(pagamento.pagamento_ref);
 
   if (estado === "pendente") return "pendente";
 
@@ -64,96 +64,62 @@ export async function reconciliarPagamento(
       .update({ situacao: "encerrado" })
       .eq("id", pagamento.id)
       .eq("situacao", "pendente");
-    // A 1ª cobrança morreu sem pagar: a contratação nunca começou.
-    await admin
-      .from("cobranca_servicos_contratacoes")
-      .update({ situacao: "cancelada" })
-      .eq("id", pagamento.contratacao_id)
-      .eq("situacao", "aguardando_pagamento");
+    // Só a 1ª cobrança morta cancela: a contratação nunca começou. Numa
+    // mensalidade ativa, quem decide é o ciclo (cobra de novo o mesmo
+    // vencimento e, passada a tolerância, suspende).
+    const c = await lerContratacao(admin, pagamento.contratacao_id);
+    if (c?.situacao === "aguardando_pagamento") {
+      await admin
+        .from("cobranca_servicos_contratacoes")
+        .update({ situacao: "cancelada" })
+        .eq("id", c.id)
+        .eq("situacao", "aguardando_pagamento");
+    }
     return "encerrado";
   }
 
-  // Pago. A guarda: só quem vira `efeito_aplicado_em` de null para agora aplica.
-  const { data: ganhou, error: erroDaGuarda } = await admin
-    .from("cobranca_servicos_pagamentos")
-    .update({ situacao: "pago", efeito_aplicado_em: agora().toISOString() })
-    .eq("id", pagamento.id)
-    .is("efeito_aplicado_em", null)
-    .select("id");
-  if (erroDaGuarda) throw new Error(`servicos: guarda do efeito falhou (${erroDaGuarda.code ?? "?"})`);
-  if (((ganhou ?? []) as unknown[]).length === 0) return "pago";
+  // Pago. Guarda + crédito + avanço da contratação numa transação só
+  // (`fn_aplicar_efeito_do_servico`, linha travada): ou tudo, ou nada — uma
+  // falha deixa o pagamento sem efeito, e a próxima releitura tenta de novo.
+  const { data: desfecho, error } = await admin.rpc("fn_aplicar_efeito_do_servico", { p_pagamento: pagamento.id });
+  if (error) throw new Error(`servicos: efeito não aplicado (${error.code ?? "?"})`);
+  if (desfecho !== "aplicado") return "pago";
 
-  try {
-    const contratacao = await lerContratacao(admin, pagamento.contratacao_id);
-    if (!contratacao) throw new Error("servicos: contratação inexistente");
-    await aplicarEfeito(admin, contratacao);
-    await avancarContratacao(admin, contratacao, pagamento);
-    void audit({
-      action: "cobranca.servico_pago",
-      actorUserId: null,
-      bypassedRls: true,
-      organizationId: pagamento.organization_id,
-      resourceType: "cobranca_servico_contratacao",
-      resourceId: contratacao.id,
-      metadata: { pagamento_id: pagamento.id, provedor, valor_cents: pagamento.valor_cents, efeito: contratacao.efeito, vencimento: pagamento.vencimento },
-    });
-  } catch (e) {
-    // O efeito não saiu: devolve a guarda para a próxima reconciliação tentar de novo.
-    await admin.from("cobranca_servicos_pagamentos").update({ efeito_aplicado_em: null }).eq("id", pagamento.id);
-    throw e;
-  }
+  const contratacao = await lerContratacao(admin, pagamento.contratacao_id);
+  if (contratacao?.efeito === "outro") await avisarEntrega(admin, contratacao);
+  void audit({
+    action: "cobranca.servico_pago",
+    actorUserId: null,
+    bypassedRls: true,
+    organizationId: pagamento.organization_id,
+    resourceType: "cobranca_servico_contratacao",
+    resourceId: pagamento.contratacao_id,
+    metadata: { pagamento_id: pagamento.id, provedor, valor_cents: pagamento.valor_cents, efeito: contratacao?.efeito ?? null, vencimento: pagamento.vencimento },
+  });
   return "pago";
 }
 
 /**
- * O efeito de UM pagamento confirmado. `tokens`: um crédito no livro (a cada
- * ciclo pago, no mensal). `usuario_adicional`: nada além da situação ativa —
- * `fn_limite_do_plano` soma a vaga. `outro`: aviso na Central da empresa e a
- * linha "a entregar" no painel (entregue_em null).
+ * `outro`: aviso na Central da empresa (a linha "a entregar" do painel é
+ * `entregue_em null`). O aviso é informação: a falha não desfaz o pagamento.
  */
-export async function aplicarEfeito(admin: SupabaseClient, contratacao: Contratacao & { criado_por?: string | null }): Promise<void> {
-  if (contratacao.efeito === "tokens") {
-    if (contratacao.tokens_snapshot === null || contratacao.tokens_snapshot <= 0) throw new Error("servicos: contratação de tokens sem quantidade");
-    const { error } = await admin.from("cobranca_tokens_extras").insert({
-      organization_id: contratacao.organization_id,
-      quantidade: contratacao.tokens_snapshot,
-      origem: "servico",
-      motivo: `servico:${contratacao.id}`,
-      criado_por: contratacao.criado_por ?? null,
-    });
-    if (error) throw new Error(`servicos: crédito de tokens falhou (${error.code ?? "?"})`);
-    return;
-  }
-  if (contratacao.efeito === "outro") {
-    const { error } = await admin.from("agent_inbox_items").insert({
-      organization_id: contratacao.organization_id,
-      kind: "cobranca",
-      severity: "info",
-      title: `Serviço contratado: ${contratacao.nome_snapshot}`,
-      body: "O pagamento foi confirmado. O seu fornecedor vai entrar em contato para fazer a entrega.",
-      ref_kind: "servico_contratado",
-      ref_id: contratacao.id,
-    });
-    // O aviso é informação: a falha não desfaz o pagamento (a linha "a entregar" do painel segue).
-    if (error) logger.warn("cobranca.servico_aviso_nao_aberto", { organization_id: contratacao.organization_id, codigo: error.code ?? null });
-  }
+async function avisarEntrega(admin: SupabaseClient, contratacao: Contratacao): Promise<void> {
+  const { error } = await admin.from("agent_inbox_items").insert({
+    organization_id: contratacao.organization_id,
+    kind: "cobranca",
+    severity: "info",
+    title: `Serviço contratado: ${contratacao.nome_snapshot}`,
+    body: "O pagamento foi confirmado. O seu fornecedor vai entrar em contato para fazer a entrega.",
+    ref_kind: "servico_contratado",
+    ref_id: contratacao.id,
+  });
+  if (error) logger.warn("cobranca.servico_aviso_nao_aberto", { organization_id: contratacao.organization_id, codigo: error.code ?? null });
 }
 
-async function avancarContratacao(admin: SupabaseClient, c: Contratacao, pagamento: PagamentoDeServico): Promise<void> {
-  let patch: Record<string, unknown>;
-  if (c.cobranca === "mensal") {
-    patch = { situacao: "ativa", proximo_vencimento: somarMeses(pagamento.vencimento, 1) };
-    // Cancelada antes de pagar e paga depois: vale o mês pago, e acaba nele.
-    if (c.situacao === "cancelada") patch.cancelar_no_fim = true;
-  } else {
-    // Único: usuário adicional é vaga permanente; tokens/outro terminam aqui.
-    patch = { situacao: c.efeito === "usuario_adicional" ? "ativa" : "concluida" };
-  }
-  const { error } = await admin.from("cobranca_servicos_contratacoes").update(patch).eq("id", c.id);
-  if (error) throw new Error(`servicos: contratação não avançou (${error.code ?? "?"})`);
-}
+/** O que a releitura alcança: pendente, ou pago com o efeito ainda por aplicar. */
+export const A_RECONCILIAR = "situacao.eq.pendente,and(situacao.eq.pago,efeito_aplicado_em.is.null)";
 
-/** Relê todos os pagamentos pendentes da empresa. Falha de um não interrompe os outros. */
+/** Relê os pagamentos a reconciliar da empresa. Falha de um não interrompe os outros. */
 export async function reconciliarPagamentosDaOrg(
   admin: SupabaseClient,
   orgId: string,
@@ -163,7 +129,7 @@ export async function reconciliarPagamentosDaOrg(
     .from("cobranca_servicos_pagamentos")
     .select("id")
     .eq("organization_id", orgId)
-    .eq("situacao", "pendente")
+    .or(A_RECONCILIAR)
     .limit(100);
   if (error) throw new Error(`servicos: pagamentos pendentes ilegíveis (${error.code ?? "?"})`);
   let mudaram = 0;
@@ -189,6 +155,7 @@ export async function reconciliarPagamentosDaOrg(
 export async function cancelarContratacao(
   admin: SupabaseClient,
   p: { contratacaoId: string; orgId: string | null },
+  deps: Pick<DependenciasDaReconciliacao, "adaptadorDe"> = {},
 ): Promise<"ok" | "not_found" | "nao_cancelavel"> {
   let q = admin.from("cobranca_servicos_contratacoes").select(COLUNAS_DA_CONTRATACAO).eq("id", p.contratacaoId);
   if (p.orgId !== null) q = q.eq("organization_id", p.orgId);
@@ -205,7 +172,9 @@ export async function cancelarContratacao(
       .eq("situacao", "aguardando_pagamento")
       .select("id");
     if (e) throw new Error(`servicos: cancelamento falhou (${e.code ?? "?"})`);
-    return ((feito ?? []) as unknown[]).length > 0 ? "ok" : "nao_cancelavel";
+    if (((feito ?? []) as unknown[]).length === 0) return "nao_cancelavel";
+    await expirarCobrancasPendentes(admin, c, deps.adaptadorDe ?? ((id: ProvedorDeCobranca) => adaptadorPadrao(id)));
+    return "ok";
   }
   if (c.cobranca === "mensal" && (c.situacao === "ativa" || c.situacao === "suspensa") && !c.cancelar_no_fim) {
     const { error: e } = await admin.from("cobranca_servicos_contratacoes").update({ cancelar_no_fim: true }).eq("id", c.id);
@@ -213,4 +182,38 @@ export async function cancelarContratacao(
     return "ok";
   }
   return "nao_cancelavel";
+}
+
+/**
+ * Cancelou antes de pagar: o link no provedor deixa de aceitar pagamento (e o
+ * Asaas para de mandar lembrete). Melhor esforço — a falha fica no log, e um
+ * pagamento que ainda assim entre é reconciliado como antes.
+ */
+async function expirarCobrancasPendentes(
+  admin: SupabaseClient,
+  c: Contratacao,
+  adaptadorDe: (id: ProvedorDeCobranca) => AdaptadorDeCobranca,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("cobranca_servicos_pagamentos")
+    .select("id, provedor, pagamento_ref")
+    .eq("contratacao_id", c.id)
+    .eq("situacao", "pendente");
+  if (error) {
+    logger.warn("cobranca.servico_expirar_falhou", { organization_id: c.organization_id, contratacao_id: c.id, codigo: error.code ?? null });
+    return;
+  }
+  for (const pg of (data ?? []) as Array<{ id: string; provedor: string; pagamento_ref: string }>) {
+    const provedor = PROVEDORES_DE_COBRANCA.find((x) => x === pg.provedor);
+    try {
+      if (provedor) await adaptadorDe(provedor).expirarSessao(pg.pagamento_ref);
+      await admin.from("cobranca_servicos_pagamentos").update({ situacao: "encerrado" }).eq("id", pg.id).eq("situacao", "pendente");
+    } catch (e) {
+      logger.warn("cobranca.servico_expirar_falhou", {
+        organization_id: c.organization_id,
+        contratacao_id: c.id,
+        erro: e instanceof Error ? e.name : "desconhecido",
+      });
+    }
+  }
 }

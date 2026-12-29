@@ -105,10 +105,62 @@ describe("menu Serviços — isolamento", () => {
     expect(erroDe(comoUsuario(pessoa(1), `select public.fn_assentos_adicionais('${ORG_B}')`))).toContain("42501");
   });
 
-  it("um pagamento por ciclo: (contratacao_id, vencimento) é único", () => {
+  it("um pagamento VIVO por ciclo; o encerrado dá lugar a outro no mesmo vencimento", () => {
     expect(erroDe(`insert into public.cobranca_servicos_pagamentos
         (organization_id, contratacao_id, provedor, pagamento_ref, valor_cents, vencimento)
         values ('${ORG_A}', '${CONTRATACAO_A}', 'stripe', 'cs_9141_outro', 1000, current_date);`)).toContain("23505");
+    sql(`update public.cobranca_servicos_pagamentos set situacao = 'encerrado' where id = '${PAGAMENTO_A}';`);
+    expect(erroDe(`insert into public.cobranca_servicos_pagamentos
+        (organization_id, contratacao_id, provedor, pagamento_ref, valor_cents, vencimento)
+        values ('${ORG_A}', '${CONTRATACAO_A}', 'stripe', 'cs_9141_novo', 1000, current_date);`)).toBe("");
+  });
+
+  it("uma mensalidade viva por serviço e empresa", () => {
+    expect(erroDe(`insert into public.cobranca_servicos_contratacoes
+        (organization_id, servico_id, situacao, cobranca, efeito, nome_snapshot, preco_cents_snapshot)
+        values ('${ORG_A}', '${SERVICO_TODOS}', 'aguardando_pagamento', 'mensal', 'tokens', 'snap', 1000);`)).toContain("23505");
+  });
+});
+
+describe("menu Serviços — efeito atômico", () => {
+  const CONTRATACAO_T = uuid(P, 610);
+  const PAGAMENTO_T = uuid(P, 710);
+
+  it("aplica uma vez: tokens creditados uma vez por pagamento e a mensalidade avança um mês", () => {
+    sql(`insert into public.cobranca_servicos_contratacoes
+           (id, organization_id, servico_id, situacao, cobranca, efeito, nome_snapshot, preco_cents_snapshot, tokens_snapshot)
+         values ('${CONTRATACAO_T}', '${ORG_B}', '${SERVICO_TODOS}', 'aguardando_pagamento', 'mensal', 'tokens', 'snap', 1000, 500)
+         on conflict (id) do nothing;
+         insert into public.cobranca_servicos_pagamentos
+           (id, organization_id, contratacao_id, provedor, pagamento_ref, valor_cents, vencimento)
+         values ('${PAGAMENTO_T}', '${ORG_B}', '${CONTRATACAO_T}', 'stripe', 'cs_9141_t', 1000, date '2026-01-31')
+         on conflict (id) do nothing;`);
+    expect(valor(comoServidor(`select public.fn_aplicar_efeito_do_servico('${PAGAMENTO_T}')`))).toBe("aplicado");
+    expect(valor(comoServidor(`select public.fn_aplicar_efeito_do_servico('${PAGAMENTO_T}')`))).toBe("ja_aplicado");
+    expect(valor(sql(`select count(*) from public.cobranca_tokens_extras where servico_pagamento_id = '${PAGAMENTO_T}'`))).toBe("1");
+    expect(valor(sql(`select situacao || ' ' || proximo_vencimento from public.cobranca_servicos_contratacoes where id = '${CONTRATACAO_T}'`)))
+      .toBe("ativa 2026-02-28");
+  });
+
+  it("falha no meio não deixa nada aplicado (tokens sem quantidade desfaz a guarda)", () => {
+    const c = uuid(P, 611);
+    const pg = uuid(P, 711);
+    sql(`insert into public.cobranca_servicos_contratacoes
+           (id, organization_id, servico_id, situacao, cobranca, efeito, nome_snapshot, preco_cents_snapshot)
+         values ('${c}', '${ORG_E}', '${SERVICO_TODOS}', 'aguardando_pagamento', 'unica', 'tokens', 'snap', 1000)
+         on conflict (id) do nothing;
+         insert into public.cobranca_servicos_pagamentos
+           (id, organization_id, contratacao_id, provedor, pagamento_ref, valor_cents, vencimento)
+         values ('${pg}', '${ORG_E}', '${c}', 'stripe', 'cs_9141_falha', 1000, current_date)
+         on conflict (id) do nothing;`);
+    expect(erroDe(`select public.fn_aplicar_efeito_do_servico('${pg}')`)).toContain("servico_tokens_sem_quantidade");
+    expect(valor(sql(`select situacao || ' ' || coalesce(efeito_aplicado_em::text, 'null') from public.cobranca_servicos_pagamentos where id = '${pg}'`)))
+      .toBe("pendente null");
+  });
+
+  it("anon e authenticated não executam fn_aplicar_efeito_do_servico", () => {
+    expect(erroDe(comoAnon(`select public.fn_aplicar_efeito_do_servico('${PAGAMENTO_T}')`))).toContain("permission denied");
+    expect(erroDe(comoUsuario(pessoa(1), `select public.fn_aplicar_efeito_do_servico('${PAGAMENTO_T}')`))).toContain("permission denied");
   });
 });
 
