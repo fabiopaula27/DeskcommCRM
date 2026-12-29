@@ -24,7 +24,6 @@ import {
 } from "@/lib/auth/requirePlatformAdmin";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
-import { gravarPelaTela, voltarAoAmbiente } from "@/lib/instalacao/config";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -75,13 +74,26 @@ export async function PUT(req: NextRequest) {
   if (!valido) return fail("validation_failed", "Esse modelo não está no catálogo desta empresa de IA.", 422, { requestId });
 
   const de = await lerIaPadrao(admin);
-  for (const [chave, valor] of [
-    [CHAVE_IA_PADRAO_PROVEDOR, provider],
-    [CHAVE_IA_PADRAO_MODELO, model],
-  ] as const) {
-    const gravado = await gravarPelaTela(chave, valor, { ehSegredo: false, ator: ctx.user.id });
-    if (!gravado.ok) return fail("internal_error", "Não foi possível salvar a IA padrão.", 500, { requestId });
-  }
+  // UMA escrita com as duas linhas (um statement, atômico): provedor de um par e
+  // modelo de outro nunca ficam gravados juntos. Mesma forma de linha que
+  // `gravarPelaTela` grava para knob (texto, sem envelope).
+  const agora = new Date().toISOString();
+  const linha = (chave: string, valor: string) => ({
+    chave,
+    valor,
+    eh_segredo: false,
+    semeado_do_env: false,
+    ciphertext: null,
+    iv: null,
+    tag: null,
+    last4: null,
+    updated_by: ctx.user.id,
+    updated_at: agora,
+  });
+  const { error: erroDaEscrita } = await admin
+    .from("platform_config")
+    .upsert([linha(CHAVE_IA_PADRAO_PROVEDOR, provider), linha(CHAVE_IA_PADRAO_MODELO, model)], { onConflict: "chave" });
+  if (erroDaEscrita) return fail("internal_error", "Não foi possível salvar a IA padrão.", 500, { requestId });
   void audit({
     action: "cobranca.ia_padrao_salva",
     actorUserId: ctx.user.id,
@@ -99,11 +111,14 @@ export async function DELETE(_req: NextRequest) {
   const e = await entrar();
   if (e instanceof Response) return e;
   const { requestId, ctx } = e;
-  const de = await lerIaPadrao(createAdminClient());
-  for (const chave of [CHAVE_IA_PADRAO_PROVEDOR, CHAVE_IA_PADRAO_MODELO]) {
-    const r = await voltarAoAmbiente(chave);
-    if (!r.ok) return fail("internal_error", "Não foi possível apagar a IA padrão.", 500, { requestId });
-  }
+  const admin = createAdminClient();
+  const de = await lerIaPadrao(admin);
+  // Um statement para as duas linhas, como no PUT.
+  const { error } = await admin
+    .from("platform_config")
+    .delete()
+    .in("chave", [CHAVE_IA_PADRAO_PROVEDOR, CHAVE_IA_PADRAO_MODELO]);
+  if (error) return fail("internal_error", "Não foi possível apagar a IA padrão.", 500, { requestId });
   void audit({
     action: "cobranca.ia_padrao_salva",
     actorUserId: ctx.user.id,
