@@ -34,6 +34,7 @@ import type { CaseChatAuthorKind } from "@/lib/ai/conversa-do-caso/vocabulario";
 
 import { runModelCall, type LlmEdgeConfig, type RunModelCallDeps } from "../edge/llm/run-model-call";
 import type { PersonaDaConversa } from "./conversa-do-caso/persona";
+import { llmOverrideDoAgente } from "./llm-override-do-agente";
 
 export interface TurnoAnterior {
   author_kind: CaseChatAuthorKind;
@@ -119,7 +120,7 @@ export async function responderSobreOCaso(
       // exige. `case_chat` está em `PONTOS_QUE_HERDAM_DO_AGENTE` por causa
       // desta linha; tirá-la faz o gate reprovar nos dois sentidos.
       llmOverride:
-        agent === null ? undefined : { provider: agent.provider, credentialId: agent.credentialId },
+        agent === null ? undefined : llmOverrideDoAgente(agent),
       // SEM `tools` e SEM `maxSteps` — ver o cabeçalho.
     },
     deps,

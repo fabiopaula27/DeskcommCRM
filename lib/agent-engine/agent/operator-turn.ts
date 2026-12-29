@@ -43,6 +43,7 @@ import type { InboundTurnDeps } from './inbound-turn';
 import { checkpointDoJob } from './inbound-turn';
 import { declaracaoDoTurnoSchema, promessasEmAberto, type DeclaracaoDoTurno } from './declaracao';
 import { loadPublishedAgentConfigById } from './agent-config';
+import { llmOverrideDoAgente } from './llm-override-do-agente';
 import { isLeadInHandoff } from './human-handoff';
 import { resolveActiveLeadForContact, type LeadCandidate } from '@/lib/leads/active-lead';
 import { fusoDaOrganizacao } from './fuso-da-org';
@@ -567,10 +568,7 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
             // que conversa (…)"). Sem o `??`, vazio caía no `default_model` da
             // organização: o controle mostrava uma promessa e entregava outra.
             model: agentConfig.operatorModel ?? agentConfig.model,
-            llmOverride: {
-              provider: agentConfig.provider,
-              credentialId: agentConfig.credentialId,
-            },
+            llmOverride: llmOverrideDoAgente(agentConfig),
           },
           { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log },
         );

@@ -1,3 +1,4 @@
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/ai/agents/:id/versions  — list (manager+).
@@ -25,7 +26,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,usa_ia_padrao";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -109,6 +110,17 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
   const v = parsed.data;
+  // "Padrão da organização": o retrato da versão é o par EM VIGOR da instalação
+  // (o motor relê a cada turno). Sem IA padrão, a opção não existe.
+  if (v.usa_ia_padrao) {
+    const iaPadrao = await lerIaPadrao(createAdminClient());
+    if (iaPadrao === null) {
+      return fail("validation_failed", t("A IA padrão não está configurada — fale com o suporte."), 422, { requestId });
+    }
+    v.provider = iaPadrao.provider as typeof v.provider;
+    v.model = iaPadrao.model;
+    v.credential_id = null;
+  }
 
   const agentCheck = await assertAgentInOrg(id, organizationId);
   if (!agentCheck.ok) {
@@ -169,6 +181,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         provider: v.provider,
         model: v.model,
         credential_id: v.credential_id,
+        usa_ia_padrao: v.usa_ia_padrao,
         tool_ids: v.tool_ids,
         trigger_config: v.trigger_config ?? undefined,
         channel_session_id: v.channel_session_id,

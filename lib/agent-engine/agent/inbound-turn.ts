@@ -72,6 +72,7 @@ import { applySendOutcome } from '../edge/crm/send-message';
 import { blocoDaRespostaFalada, resolverVozDoTurno } from './voz-do-turno';
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import {
+  IaPadraoNaoConfiguradaError,
   LlmBudgetExceededError,
   TokensEsgotadosError,
   runModelCall,
@@ -184,6 +185,7 @@ import {
 } from './entrega-de-capacidade';
 import { composeSystemPrompt, loadOrgMemory, memoriaEscritaPorPessoas, renderOrgMemory } from './org-memory';
 import { matchesHandoffKeyword, type PublishedAgentConfig } from './agent-config';
+import { llmOverrideDoAgente } from './llm-override-do-agente';
 import { garantirPerguntaDoRoteiro, perguntaDoRoteiroPodeSair, prepararRoteiroDoTurno } from './roteiro-no-turno';
 import { validarRespostaDoFluxo } from './flow-validate';
 import { moduloLigadoComMemo } from '@/lib/instalacao/modulos';
@@ -873,6 +875,13 @@ export const RESUMO_DO_HANDOFF_POR_TOKENS =
 
 export const TITULO_DO_HANDOFF_POR_TOKENS = 'Tokens de IA do plano esgotados — assumir a conversa';
 
+/** Handoff porque o agente está no "Padrão da organização" e a IA padrão não está configurada (9139). */
+export const RESUMO_DO_HANDOFF_SEM_IA_PADRAO =
+  'A IA não respondeu porque o agente usa a IA fornecida pelo plano e ela não está configurada nesta ' +
+  'instalação — o lead NÃO pediu atendimento humano e não foi avisado. Assuma a conversa e fale com o suporte.';
+
+export const TITULO_DO_HANDOFF_SEM_IA_PADRAO = 'IA do plano não configurada — assumir a conversa';
+
 /**
  * Título do item da Central do handoff por SUSPEITA de opt-out (#1713).
  *
@@ -981,9 +990,15 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     return await chamada();
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
-    const porTokens = err instanceof TokensEsgotadosError;
+    const semIaPadrao = err instanceof IaPadraoNaoConfiguradaError;
+    // IA padrão ausente segue o desfecho dos tokens: sem aviso ao cliente final,
+    // e follow-up pula em vez de passar a conversa.
+    const porTokens = err instanceof TokensEsgotadosError || semIaPadrao;
     if (porTokens && ctx.turnoDeFollowup === true) {
-      ctx.log.warn('follow-up pulado — tokens de IA do plano esgotados', { motivo: 'tokens_esgotados' });
+      ctx.log.warn(
+        semIaPadrao ? 'follow-up pulado — IA padrão da instalação não configurada' : 'follow-up pulado — tokens de IA do plano esgotados',
+        { motivo: semIaPadrao ? 'ia_padrao_nao_configurada' : 'tokens_esgotados' },
+      );
       throw err;
     }
     const doCheckpoint = await ctx.briefingDoCheckpoint();
@@ -1015,7 +1030,7 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     // aqui, e é o ponto: o motivo do desvio é justamente não haver orçamento.
     const briefing: BriefingDaPassagem = {
       ...doCheckpoint,
-      body: `${porTokens ? RESUMO_DO_HANDOFF_POR_TOKENS : RESUMO_DO_HANDOFF_POR_ORCAMENTO}\n\n${doCheckpoint.body}`,
+      body: `${semIaPadrao ? RESUMO_DO_HANDOFF_SEM_IA_PADRAO : porTokens ? RESUMO_DO_HANDOFF_POR_TOKENS : RESUMO_DO_HANDOFF_POR_ORCAMENTO}\n\n${doCheckpoint.body}`,
     };
     await performHumanHandoff(
       ctx.pool,
@@ -1023,7 +1038,11 @@ export async function comHandoffSeOrcamentoAcabar<T>(
       {
         reason: HANDOFF_REASON_ORCAMENTO,
         conversationSummary: briefing.body,
-        inboxTitle: porTokens ? TITULO_DO_HANDOFF_POR_TOKENS : TITULO_DO_HANDOFF_POR_ORCAMENTO,
+        inboxTitle: semIaPadrao
+          ? TITULO_DO_HANDOFF_SEM_IA_PADRAO
+          : porTokens
+            ? TITULO_DO_HANDOFF_POR_TOKENS
+            : TITULO_DO_HANDOFF_POR_ORCAMENTO,
         passagem: { origem: 'teto_de_gasto', motivoCodigo: 'orcamento_de_ia', briefing },
         avisoAoLead: aviso,
         log: ctx.log,
@@ -6095,10 +6114,7 @@ async function executarTurnoDoAgente(
         ...(agentConfig !== null
           ? {
               model: agentConfig.model,
-              llmOverride: {
-                provider: agentConfig.provider,
-                credentialId: agentConfig.credentialId,
-              },
+              llmOverride: llmOverrideDoAgente(agentConfig),
             }
           : {}),
       },
@@ -6256,10 +6272,7 @@ async function executarTurnoDoAgente(
           ...(agentConfig !== null
             ? {
                 model: agentConfig.model,
-                llmOverride: {
-                  provider: agentConfig.provider,
-                  credentialId: agentConfig.credentialId,
-                },
+                llmOverride: llmOverrideDoAgente(agentConfig),
               }
             : {}),
         },
@@ -6526,10 +6539,7 @@ async function executarTurnoDoAgente(
             ...(agentConfig !== null
               ? {
                   model: agentConfig.model,
-                  llmOverride: {
-                    provider: agentConfig.provider,
-                    credentialId: agentConfig.credentialId,
-                  },
+                  llmOverride: llmOverrideDoAgente(agentConfig),
                 }
               : {}),
             system,

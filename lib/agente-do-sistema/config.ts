@@ -95,6 +95,8 @@ export const systemAgentInputSchema = z.object({
   enabled: z.boolean().default(false),
   credential_id: z.string().uuid().nullable().optional(),
   model: z.string().max(200).nullable().optional(),
+  /** "Padrão da organização" (migration 9139). Opcional: sem ele a API não toca a coluna. */
+  usa_ia_padrao: z.boolean().optional(),
   media_settings: mediaSettingsSchema.default({}),
   /** Tipo do agente (migration 9135). Agentes existentes seguem `padrao`. */
   kind: z.enum(["padrao", "atendimento"]).default("padrao"),

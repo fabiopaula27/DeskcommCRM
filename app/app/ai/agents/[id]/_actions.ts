@@ -33,13 +33,14 @@ import {
 } from "@/lib/ai/agents/validation";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
+import { aplicarIaPadraoNaVersao, MENSAGEM_IA_PADRAO_AUSENTE } from "@/lib/ai/ia-padrao";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,usa_ia_padrao";
 
 type ActionResult<T = void> =
   | { ok: true; data?: T }
@@ -150,9 +151,12 @@ export async function saveAgentDraftAction(
     return { ok: false, error: "validation_failed", details: cadastroParsed.error.flatten() };
   }
 
-  const v = parsed.data;
   const requestId = randomUUID();
   const admin = createAdminClient();
+  // "Padrão da organização" (9139): o retrato é o par em vigor; sem ele, recusa.
+  const comPadrao = await aplicarIaPadraoNaVersao(admin, parsed.data);
+  if (comPadrao === null) return { ok: false, error: "validation_failed", message: MENSAGEM_IA_PADRAO_AUSENTE };
+  const v = comPadrao;
 
   // Sanity: o agent existe e é da org? não está arquivado?
   const { data: agent } = await admin
@@ -230,6 +234,11 @@ export async function saveAgentDraftAction(
       return { ok: false, error: "validation_failed", details: patchValidated.error.flatten() };
     }
     const update: Record<string, unknown> = { ...patchValidated.data };
+    if (v.usa_ia_padrao) {
+      update.provider = v.provider;
+      update.model = v.model;
+      update.credential_id = null;
+    }
     const { data: updated, error } = await admin
       .from("ai_agent_versions")
       .update(update)
@@ -305,6 +314,7 @@ export async function saveAgentDraftAction(
         provider: v.provider,
         model: v.model,
         credential_id: v.credential_id,
+        usa_ia_padrao: v.usa_ia_padrao,
         tool_ids: v.tool_ids,
         trigger_config: v.trigger_config ?? undefined,
         channel_session_id: v.channel_session_id,
@@ -535,6 +545,7 @@ export async function revertToVersionAction(
     provider: string;
     model: string;
     credential_id: string;
+    usa_ia_padrao?: boolean | null;
     tool_ids: string[];
     trigger_config: Record<string, unknown> | null;
     // Nulo desde a 0239: a versão de origem pode ser um rascunho de quem ainda
@@ -588,6 +599,7 @@ export async function revertToVersionAction(
         provider: src.provider,
         model: src.model,
         credential_id: src.credential_id,
+        usa_ia_padrao: src.usa_ia_padrao ?? false,
         tool_ids: src.tool_ids,
         trigger_config: src.trigger_config ?? undefined,
         channel_session_id: src.channel_session_id,
@@ -732,6 +744,9 @@ export async function createMcpAgentAction(
   const admin = createAdminClient();
 
   // Antes da primeira escrita: recusado aqui, não sobra agente órfão.
+  const versaoComPadrao = await aplicarIaPadraoNaVersao(admin, parsed.data.version);
+  if (versaoComPadrao === null) return { ok: false, error: "validation_failed", message: MENSAGEM_IA_PADRAO_AUSENTE };
+  parsed.data.version = versaoComPadrao;
   const escopo = await validarEscopoDaVersao(admin, activeOrg.orgId, parsed.data.version);
   if (!escopo.ok) {
     return { ok: false, error: codigoDoEscopo(escopo), message: mensagemDoEscopo(escopo) };
@@ -768,6 +783,7 @@ export async function createMcpAgentAction(
     provider: v.provider,
     model: v.model,
     credential_id: v.credential_id,
+    usa_ia_padrao: v.usa_ia_padrao,
     tool_ids: v.tool_ids,
     trigger_config: v.trigger_config ?? undefined,
     channel_session_id: v.channel_session_id,

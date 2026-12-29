@@ -32,12 +32,14 @@
  * decisão é pura, o resto é I/O.
  */
 import type { LlmResolveOverride } from "../edge/llm/credentials";
+import { llmOverrideDoAgente } from './llm-override-do-agente';
 
 /** O que o turno sabe do agente publicado — só o que esta decisão consulta. */
 export interface AgenteParaAux {
   model?: string | undefined;
   provider: string;
   credentialId: string | null;
+  usaIaPadrao?: boolean;
 }
 
 export interface AuxModelArgs {
@@ -55,7 +57,7 @@ export function auxModelArgs(
   return {
     model: agentModel,
     ...(agente !== null
-      ? { llmOverride: { provider: agente.provider, credentialId: agente.credentialId } }
+      ? { llmOverride: llmOverrideDoAgente(agente) }
       : {}),
   };
 }

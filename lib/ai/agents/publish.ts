@@ -5,6 +5,7 @@
  * Returns a discriminated result so the caller maps validation errors to 422
  * with a stable error code, and unknown errors to 500.
  */
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
 import { chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { audit } from "@/lib/audit";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -52,7 +53,7 @@ export async function publishAgentVersion(
 ): Promise<PublishResult> {
   const { data: version, error: readError } = await admin
     .from("ai_agent_versions")
-    .select("provider,credential_id,handoff_legal_enabled")
+    .select("provider,credential_id,handoff_legal_enabled,usa_ia_padrao")
     .eq("organization_id", params.orgId)
     .eq("agent_id", params.agentId)
     .eq("id", params.versionId)
@@ -60,6 +61,10 @@ export async function publishAgentVersion(
   if (readError || !version)
     return { ok: false, code: "version_not_found", message: "version_not_found" };
   const platform = version.credential_id === null;
+  // "Padrão da organização" (9139): aceita no lugar da credencial validada só
+  // quando a IA padrão está configurada — senão o agente iria ao ar para morrer.
+  if (version.usa_ia_padrao === true && (await lerIaPadrao(admin)) === null)
+    return { ok: false, code: "credential_missing", message: "credential_missing" };
   if (platform && !chaveDePlataforma(version.provider))
     return { ok: false, code: "credential_missing", message: "credential_missing" };
   const { data, error } = await admin.rpc("fn_publish_ai_agent_version", {

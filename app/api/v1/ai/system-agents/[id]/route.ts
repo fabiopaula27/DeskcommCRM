@@ -1,5 +1,6 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { faltaMigration9133, MENSAGEM_FALTA_9133, MENSAGEM_FALTA_9135 } from "@/lib/agente-do-sistema/api";
+import { lerIaPadrao, MENSAGEM_IA_PADRAO_AUSENTE } from "@/lib/ai/ia-padrao";
 /**
  * GET    /api/v1/ai/system-agents/:id — detalhe (manager+).
  * PATCH  /api/v1/ai/system-agents/:id — edição parcial (admin), audit `system_agent.updated`.
@@ -57,6 +58,7 @@ const patchSchema = z
     enabled: z.boolean().optional(),
     credential_id: shape.credential_id,
     model: shape.model,
+    usa_ia_padrao: shape.usa_ia_padrao,
     media_settings: mediaSettingsSchema.optional(),
     kind: z.enum(["padrao", "atendimento"]).optional(),
     evaluation_settings: evaluationSettingsParcialSchema.optional(),
@@ -124,6 +126,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       requestId,
       details: { field: invalido },
     });
+  }
+
+  // "Padrão da organização" só existe com a IA padrão configurada (9139).
+  if (input.usa_ia_padrao === true && (await lerIaPadrao(admin)) === null) {
+    return fail("validation_failed", MENSAGEM_IA_PADRAO_AUSENTE, 422, { requestId });
   }
 
   const update: Record<string, unknown> = {};

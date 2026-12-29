@@ -14,7 +14,10 @@ export const SYSTEM_AGENT_COLUMNS_LEGADO =
 /** Colunas até a 9133 — o piso quando só a 9135 (agente de atendimento) falta. */
 export const SYSTEM_AGENT_COLUMNS_9133 = `${SYSTEM_AGENT_COLUMNS_LEGADO}, media_settings`;
 
-export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_9133}, kind, evaluation_settings`;
+export const SYSTEM_AGENT_COLUMNS_9135 = `${SYSTEM_AGENT_COLUMNS_9133}, kind, evaluation_settings`;
+
+/** + `usa_ia_padrao` (migration 9139, "Padrão da organização"). */
+export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_9135}, usa_ia_padrao`;
 
 /**
  * Banco sem a migration 9133/9135 (a imagem nova sobe antes do `update.sh` aplicar o
@@ -28,7 +31,11 @@ export const SYSTEM_AGENT_COLUMNS = `${SYSTEM_AGENT_COLUMNS_9133}, kind, evaluat
 export async function lerComFallbackDeColunas<T extends { error: { code?: string; message?: string } | null }>(
   consulta: (colunas: string) => PromiseLike<T>,
 ): Promise<T> {
-  const r = await consulta(SYSTEM_AGENT_COLUMNS);
+  let r = await consulta(SYSTEM_AGENT_COLUMNS);
+  // Banco sem a 9139: recua só a coluna dela e segue a escada de antes.
+  if (r.error && (r.error.code === "42703" || r.error.code === "PGRST204") && (r.error.message ?? "").includes("usa_ia_padrao")) {
+    r = await consulta(SYSTEM_AGENT_COLUMNS_9135);
+  }
   const e = r.error;
   if (e && (e.code === "42703" || e.code === "PGRST204")) {
     const msg = e.message ?? "";

@@ -1,3 +1,4 @@
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET   /api/v1/ai/agents/:id/versions/:vid  — fetch (manager+).
@@ -19,7 +20,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,usa_ia_padrao";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -116,6 +117,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
+  if (patch.usa_ia_padrao === true) {
+    const iaPadrao = await lerIaPadrao(admin);
+    if (iaPadrao === null) {
+      return fail("validation_failed", t("A IA padrão não está configurada — fale com o suporte."), 422, { requestId });
+    }
+    patch.provider = iaPadrao.provider as typeof patch.provider;
+    patch.model = iaPadrao.model;
+    patch.credential_id = null;
+  }
+
   const escopo = await validarEscopoDaVersao(admin, organizationId, {
     provider: patch.provider,
     credential_id: patch.credential_id,
@@ -132,6 +143,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (patch.provider !== undefined) update.provider = patch.provider;
   if (patch.model !== undefined) update.model = patch.model;
   if (patch.credential_id !== undefined) update.credential_id = patch.credential_id;
+  if (patch.usa_ia_padrao !== undefined) update.usa_ia_padrao = patch.usa_ia_padrao;
   if (patch.tool_ids !== undefined) update.tool_ids = patch.tool_ids;
   if (patch.trigger_config !== undefined) update.trigger_config = patch.trigger_config;
   if (patch.channel_session_id !== undefined) update.channel_session_id = patch.channel_session_id;

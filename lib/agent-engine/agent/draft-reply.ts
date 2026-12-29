@@ -10,6 +10,7 @@ import type pg from 'pg';
 import type { ModelMessage } from 'ai';
 
 import { loadPublishedAgentConfig } from './agent-config';
+import { llmOverrideDoAgente } from './llm-override-do-agente';
 import { getLeadContext } from '../edge/crm/get-lead-context';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
@@ -107,7 +108,7 @@ export async function generateDraftReply(
     system,
     messages,
     model: agent.model,
-    llmOverride: { provider: agent.provider, credentialId: agent.credentialId },
+    llmOverride: llmOverrideDoAgente(agent),
     // SEM tools, SEM maxSteps → o SDK para no 1º step (default stepCountIs(1)):
     // result.text vem pronto, sem risco do modelo tentar chamar send_message.
   });

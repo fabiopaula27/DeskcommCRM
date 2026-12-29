@@ -66,6 +66,7 @@ import { chaveDeOrcamentoDaInstalacao } from '../../../instalacao/comportamento'
 import { cobrancaLigadaComMemo } from '../../../instalacao/modulos';
 import { aoEsgotarTokens, conferirSaldoDeTokens, TokensEsgotadosError } from '../../../cobranca/gate-de-tokens';
 import { LlmBudgetExceededError } from './erros-de-orcamento';
+import { avisarIaPadraoAusente, IaPadraoNaoConfiguradaError, lerIaPadraoPeloPool } from '../../../ai/ia-padrao';
 import { createDefaultRegistry, type ProviderRegistry } from './providers';
 import { buildStablePrefix } from './stable-prefix';
 import {
@@ -85,6 +86,7 @@ export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 /** Teto mensal da org esgotado — runs recusados ANTES do provider (zero tokens). */
 export { LlmBudgetExceededError } from './erros-de-orcamento';
 export { TokensEsgotadosError } from '../../../cobranca/gate-de-tokens';
+export { IaPadraoNaoConfiguradaError } from '../../../ai/ia-padrao';
 
 /** Provider da config sem entrada no registry — erro de config, nunca fallback. */
 export class LlmProviderUnknownError extends Error {
@@ -734,6 +736,41 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
 
   // A config da org é lida ANTES da decisão porque o resolvedor precisa dela
   // como último degrau da precedência (o padrão, quando ninguém mais opinou).
+  // ═══ IA PADRÃO DA ORGANIZAÇÃO (spec 2026-12-29, migration 9139) ═══
+  // Agente no "Padrão da organização": provider e modelo saem da INSTALAÇÃO,
+  // lidos AGORA (trocar o padrão vale no próximo turno), com a chave da
+  // instalação — então o gate de tokens do plano se aplica. Sem padrão: recusa
+  // antes de qualquer provedor, nunca um modelo de reserva.
+  if (input.llmOverride?.iaPadrao === true) {
+    const iaPadrao = await lerIaPadraoPeloPool(db);
+    if (iaPadrao === null) {
+      const erro = new IaPadraoNaoConfiguradaError();
+      await avisarIaPadraoAusente(db, input.tenantId);
+      await registrarFalha(db, {
+        input,
+        purpose,
+        provider: input.llmOverride.provider ?? 'desconhecido',
+        model: input.model ?? 'desconhecido',
+        origem: 'ia_padrao',
+        latencyMs: 0,
+        erro,
+        chaveDaInstalacao: true,
+      }).catch(() => {
+        // Gravar a recusa não pode impedir a recusa.
+      });
+      deps.log?.warn('llm: chamada recusada — IA padrão da instalação não configurada', {
+        organization_id: input.tenantId,
+        purpose,
+      });
+      throw erro;
+    }
+    input = {
+      ...input,
+      model: iaPadrao.model,
+      llmOverride: { provider: iaPadrao.provider, credentialId: null, chaveDaInstalacao: true },
+    };
+  }
+
   const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, input.llmOverride);
 
   // O painel de provedores entra AQUI, e é o que faz `purpose` deixar de ser
@@ -776,6 +813,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     ? await resolveOrgLlmConfig(db, cfg, input.tenantId, {
         provider: decisao.provider,
         credentialId: decisao.credentialId,
+        ...(input.llmOverride?.chaveDaInstalacao === true ? { chaveDaInstalacao: true } : {}),
       })
     : padrao;
 
@@ -1422,6 +1460,9 @@ export function normalizarErro(err: unknown): {
   // grafias de fornecedor para reconciliar — há um objeto que nós mesmos
   // construímos. Sem este ramo a tela de Execuções mostraria "Não conseguimos
   // classificar esta falha" no caso mais bem explicado do produto.
+  if (err instanceof IaPadraoNaoConfiguradaError) {
+    return { error_code: 'ia_padrao_nao_configurada', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
+  }
   if (err instanceof TokensEsgotadosError) {
     return { error_code: 'tokens_esgotados', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
   }

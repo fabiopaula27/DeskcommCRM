@@ -64,6 +64,7 @@ import { insertInboxItem } from "../db/repository";
 import { buildMcpTurnTools } from "../edge/crm/mcp-tools";
 import { corpoDaMensagem, type LeadContextMessage } from "../edge/crm/get-lead-context";
 import { LlmBudgetExceededError, runModelCall } from "../edge/llm/run-model-call";
+import { lerIaPadraoPeloPool } from "@/lib/ai/ia-padrao";
 import { resolveOrgLlmConfig } from "../edge/llm/credentials";
 import type { PublishedAgentConfig } from "./agent-config";
 import { fusoDaOrganizacao } from "./fuso-da-org";
@@ -108,6 +109,8 @@ export interface AgenteDoTurno {
   instructions: string;
   credential_id: string | null;
   model: string | null;
+  /** "Padrão da organização" (9139): provedor/modelo/chave da INSTALAÇÃO, resolvidos no seam. */
+  usa_ia_padrao?: boolean;
   pipeline_ids: string[];
   permissions: Permissoes;
   read_media: boolean;
@@ -648,9 +651,9 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
              from system_agents where organization_id = $1 and id = $2`,
           [orgId, id],
         );
-      // Banco sem a 9135 (`kind`) ou sem a 9133 (`media_settings`): lê sem a coluna ausente.
+      // Banco sem a 9139 (`usa_ia_padrao`), sem a 9135 (`kind`) ou sem a 9133 (`media_settings`): lê sem a coluna ausente.
       let rows: (AgenteDoTurno & { permissions: unknown; media_settings?: unknown; kind?: string | null })[] = [];
-      const tentativas = [", media_settings, kind", ", media_settings", ""];
+      const tentativas = [", media_settings, kind, usa_ia_padrao", ", media_settings, kind", ", media_settings", ""];
       for (let i = 0; i < tentativas.length; i++) {
         try {
           ({ rows } = await ler(tentativas[i]!));
@@ -757,6 +760,10 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
     },
     async resolverModelo(orgId, agente) {
       try {
+        if (agente.usa_ia_padrao === true) {
+          // A mídia segue o par da instalação; sem ele, o próprio turno será recusado no seam.
+          return await lerIaPadraoPeloPool(pool);
+        }
         const provider = agente.credential_id ? await credencial(orgId, agente.credential_id) : null;
         const override = agente.credential_id
           ? { ...(provider ? { provider } : {}), credentialId: agente.credential_id }
@@ -1054,9 +1061,12 @@ export function criarPortasDoTurno(pool: pg.Pool, deps: InboundTurnDeps): Portas
           tools,
           maxSteps: MAX_STEPS,
           ...(agente.model ? { model: agente.model } : {}),
-          ...(agente.credential_id && provider
-            ? { llmOverride: { provider, credentialId: agente.credential_id } }
-            : {}),
+          ...(agente.usa_ia_padrao === true
+            ? // Provider/modelo/chave saem da IA padrão da instalação, no seam (9139).
+              { llmOverride: { iaPadrao: true } }
+            : agente.credential_id && provider
+              ? { llmOverride: { provider, credentialId: agente.credential_id } }
+              : {}),
         },
         { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log },
       );

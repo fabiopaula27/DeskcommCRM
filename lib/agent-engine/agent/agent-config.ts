@@ -15,6 +15,8 @@
  */
 import type pg from 'pg';
 
+export { llmOverrideDoAgente } from './llm-override-do-agente';
+
 import { lerJanelaDeAtendimento, type JanelaDeAtendimento } from './janela-de-atendimento';
 import { lerTextoDoAvisoForaDoHorario } from './aviso-fora-do-horario';
 import { lerFiltroDePalavraChave } from './palavra-chave-do-gatilho';
@@ -36,6 +38,14 @@ export interface PublishedAgentConfig {
   provider: string;
   model: string;
   credentialId: string | null;
+  /**
+   * Versão no "Padrão da organização" (migration 9139). Com a IA padrão da
+   * instalação configurada, `provider`/`model` acima JÁ são os dela (lidos nesta
+   * mesma consulta) e `credentialId` é null; o seam re-resolve na chamada com
+   * a chave da instalação. Sem IA padrão, o seam recusa o turno. Opcional
+   * porque nasce depois das fixtures que montam este tipo à mão.
+   */
+  usaIaPadrao?: boolean;
   maxSteps: number;
   historyMessageWindow: number;
   historyTokenWindow: number;
@@ -158,6 +168,9 @@ interface Row {
   provider: string;
   model: string;
   credential_id: string | null;
+  usa_ia_padrao?: boolean | null;
+  ia_padrao_provider?: string | null;
+  ia_padrao_model?: string | null;
   max_steps: number;
   history_message_window: number;
   history_token_window: number;
@@ -194,6 +207,11 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.provider,
             v.model,
             v.credential_id,
+            v.usa_ia_padrao,
+            (select pc.valor from platform_config pc
+              where pc.chave = 'IA_PADRAO_PROVEDOR' and not pc.eh_segredo) as ia_padrao_provider,
+            (select pc.valor from platform_config pc
+              where pc.chave = 'IA_PADRAO_MODELO' and not pc.eh_segredo) as ia_padrao_model,
             v.max_steps,
             v.history_message_window,
             v.history_token_window,
@@ -247,6 +265,14 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
         // O banco moveu o default; estes tres sitios de codigo ficaram para tras e venciam o banco, porque quem corta pelo limiar e o TypeScript.
         0.4;
 
+  // IA padrão (9139): com o par da instalação configurado, o agente passa a
+  // "ser" dele para todo leitor do turno (mídia, preço, operador); sem o par,
+  // fica o retrato da versão e o seam recusa pela flag.
+  const usaIaPadrao = r.usa_ia_padrao === true;
+  const padraoProvider = r.ia_padrao_provider?.trim() || null;
+  const padraoModel = r.ia_padrao_model?.trim() || null;
+  const comPadrao = usaIaPadrao && padraoProvider !== null && padraoModel !== null;
+
   return {
     operationMode: r.operation_mode,
     pausedAt: r.paused_at,
@@ -255,9 +281,10 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     versionId: r.version_id,
     agentName: r.agent_name,
     systemPrompt: r.system_prompt,
-    provider: r.provider,
-    model: r.model,
-    credentialId: r.credential_id,
+    provider: comPadrao ? (padraoProvider ?? r.provider) : r.provider,
+    model: comPadrao ? (padraoModel ?? r.model) : r.model,
+    credentialId: usaIaPadrao ? null : r.credential_id,
+    usaIaPadrao,
     maxSteps: r.max_steps,
     historyMessageWindow: r.history_message_window,
     historyTokenWindow: r.history_token_window,

@@ -288,6 +288,17 @@ function causaDoBanco(err: unknown): string {
 export interface LlmResolveOverride {
   provider?: string;
   credentialId?: string | null;
+  /**
+   * Agente no "Padrão da organização" (`usa_ia_padrao`, migration 9139). Quem
+   * resolve é `runModelCall`: troca provider/modelo pelos da IA padrão da
+   * INSTALAÇÃO e liga `chaveDaInstalacao`; sem IA padrão, recusa o turno.
+   */
+  iaPadrao?: boolean;
+  /**
+   * Só a chave da INSTALAÇÃO (o `.env`): a credencial da organização é
+   * ignorada mesmo que exista. É o que faz a IA padrão contar nos tokens do plano.
+   */
+  chaveDaInstalacao?: boolean;
 }
 
 export async function resolveOrgLlmConfig(
@@ -386,7 +397,9 @@ export async function resolveOrgLlmConfig(
   // Credencial: a ESCOLHIDA na versão publicada quando houver (ainda exigindo
   // ativa+validada — publish valida, mas a credencial pode ser revogada depois);
   // senão a mais recente ativa/validada do provider. Sempre escopada pela org.
-  const { rows: credRows } = override?.credentialId
+  const { rows: credRows } = override?.chaveDaInstalacao === true
+    ? { rows: [] as Array<{ id: string; api_key_encrypted: unknown; api_key_iv: unknown; api_key_tag: unknown }> }
+    : override?.credentialId
     ? await db.query<{
         id: string;
         api_key_encrypted: unknown;

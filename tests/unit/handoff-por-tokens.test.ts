@@ -12,9 +12,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   comHandoffSeOrcamentoAcabar,
   RESUMO_DO_HANDOFF_POR_TOKENS,
+  RESUMO_DO_HANDOFF_SEM_IA_PADRAO,
   TITULO_DO_HANDOFF_POR_TOKENS,
+  TITULO_DO_HANDOFF_SEM_IA_PADRAO,
 } from "@/lib/agent-engine/agent/inbound-turn";
 import type { DesfechoDoAviso } from "@/lib/agent-engine/agent/aviso-de-escalacao";
+import { IaPadraoNaoConfiguradaError } from "@/lib/ai/ia-padrao";
 import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { montarBriefingDaPassagem } from "@/lib/escalacao/briefing-da-passagem";
 
@@ -84,5 +87,32 @@ describe("escolta do turno com tokens esgotados", () => {
 
     expect(avisarLead).not.toHaveBeenCalled();
     expect(chamadas, "follow-up sem tokens não muda a conversa de mãos").toEqual([]);
+  });
+});
+
+describe("escolta do turno sem IA padrão configurada (spec 2026-12-29)", () => {
+  it("turno de resposta: passa a conversa a humano, sem avisar o cliente, com o título próprio", async () => {
+    const { pool, chamadas } = poolFalso();
+    const { ctx, avisarLead } = contexto(pool);
+    const erro = new IaPadraoNaoConfiguradaError();
+
+    await expect(
+      comHandoffSeOrcamentoAcabar(ctx, async () => {
+        throw erro;
+      }),
+    ).rejects.toBe(erro);
+
+    expect(avisarLead).not.toHaveBeenCalled();
+    expect(chamadas.find((c) => c.sql.includes("set force_human = true"))).toBeDefined();
+    expect(chamadas.find((c) => c.sql.includes("agent_inbox_items"))?.params).toContain(TITULO_DO_HANDOFF_SEM_IA_PADRAO);
+    expect(JSON.stringify(chamadas.map((c) => c.params))).toContain(RESUMO_DO_HANDOFF_SEM_IA_PADRAO.slice(0, 40));
+  });
+
+  it("turno de follow-up: pula sem mudar a conversa de mãos", async () => {
+    const { pool, chamadas } = poolFalso();
+    const { ctx } = contexto(pool, { turnoDeFollowup: true });
+    const erro = new IaPadraoNaoConfiguradaError();
+    await expect(comHandoffSeOrcamentoAcabar(ctx, async () => { throw erro; })).rejects.toBe(erro);
+    expect(chamadas).toEqual([]);
   });
 });

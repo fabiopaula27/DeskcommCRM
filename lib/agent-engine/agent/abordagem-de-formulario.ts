@@ -41,6 +41,7 @@ import type pg from 'pg';
 import type { ModelMessage } from 'ai';
 
 import { loadPublishedAgentConfigById } from './agent-config';
+import { llmOverrideDoAgente } from './llm-override-do-agente';
 import { formatarParaWhatsApp } from './formato-whatsapp';
 import { runModelCall, type LlmEdgeConfig } from '../edge/llm/run-model-call';
 
@@ -271,7 +272,7 @@ export async function gerarAbordagemDeFormulario(
     system,
     messages,
     model: agent.model,
-    llmOverride: { provider: agent.provider, credentialId: agent.credentialId },
+    llmOverride: llmOverrideDoAgente(agent),
     // SEM tools e SEM maxSteps: o SDK para no 1º step e `result.text` vem
     // pronto. Quem envia é a ação da automação, com janela e opt-out.
   });

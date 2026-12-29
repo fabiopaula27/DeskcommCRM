@@ -20,8 +20,7 @@ import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/erros-de-orc
 export const CHAVE_IA_PADRAO_PROVEDOR = "IA_PADRAO_PROVEDOR";
 export const CHAVE_IA_PADRAO_MODELO = "IA_PADRAO_MODELO";
 
-/** Valor-sentinela da TELA (seletor de empresa de IA) para "Padrão da organização". */
-export const OPCAO_IA_PADRAO = "__ia_padrao__";
+export { OPCAO_IA_PADRAO } from "./ia-padrao-tela";
 
 export interface IaPadrao {
   provider: string;
@@ -116,3 +115,20 @@ export async function avisarIaPadraoAusente(db: Pick<pg.Pool, "query">, orgId: s
     // O aviso é informação; a recusa do turno segue sem ele.
   }
 }
+
+/**
+ * Antes de gravar uma versão de agente marcada "Padrão da organização": o
+ * retrato de provider/model vira o par EM VIGOR e a credencial da org sai.
+ * `null` = a versão pede o padrão e ele não está configurado (quem chama recusa).
+ * Versão fora do padrão volta intacta.
+ */
+export async function aplicarIaPadraoNaVersao<
+  T extends { usa_ia_padrao?: boolean; provider?: string; model?: string; credential_id?: string | null },
+>(admin: unknown, v: T): Promise<T | null> {
+  if (v.usa_ia_padrao !== true) return v;
+  const iaPadrao = await lerIaPadrao(admin);
+  if (iaPadrao === null) return null;
+  return { ...v, provider: iaPadrao.provider, model: iaPadrao.model, credential_id: null };
+}
+
+export const MENSAGEM_IA_PADRAO_AUSENTE = "A IA padrão não está configurada — fale com o suporte.";

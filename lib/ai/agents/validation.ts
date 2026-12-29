@@ -164,6 +164,12 @@ const versionShapeSchema = z
      * mora na rota de versões, que é quem conhece o `process.env` do servidor.
      */
     credential_id: UUID.nullable(),
+    /**
+     * "Padrão da organização" (migration 9139): a versão usa a IA padrão da
+     * INSTALAÇÃO. A rota de versões troca provider/model pelo par em vigor e
+     * zera `credential_id`; o motor resolve o par de novo a cada turno.
+     */
+    usa_ia_padrao: z.boolean().default(false),
     tool_ids: z
       .array(z.string().min(1).max(120))
       // O mesmo teto que a tela mostra ("13 de 20") é o que o servidor recusa —
@@ -305,6 +311,7 @@ export const versionCreateSchema = versionShapeSchema;
 export const versionPatchSchema = versionShapeSchema
   .extend({
     tool_ids: versionShapeSchema.shape.tool_ids.removeDefault(),
+    usa_ia_padrao: versionShapeSchema.shape.usa_ia_padrao.removeDefault(),
     max_steps: versionShapeSchema.shape.max_steps.removeDefault(),
     token_budget: versionShapeSchema.shape.token_budget.removeDefault(),
     cost_budget_cents: versionShapeSchema.shape.cost_budget_cents.removeDefault(),

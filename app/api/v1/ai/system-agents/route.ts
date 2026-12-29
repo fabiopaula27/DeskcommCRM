@@ -9,6 +9,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * cobrado pelo `requireRole`.
  */
 import { randomUUID } from "node:crypto";
+
+import { lerIaPadrao, MENSAGEM_IA_PADRAO_AUSENTE } from "@/lib/ai/ia-padrao";
 import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
@@ -92,6 +94,15 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
+  // "Padrão da organização" (9139): pedido explícito exige a IA padrão; sem
+  // escolha nenhuma (nem chave, nem modelo), o agente novo nasce nela quando ela existe.
+  const iaPadrao = await lerIaPadrao(admin);
+  if (input.usa_ia_padrao === true && iaPadrao === null) {
+    return fail("validation_failed", MENSAGEM_IA_PADRAO_AUSENTE, 422, { requestId });
+  }
+  const usaIaPadrao =
+    input.usa_ia_padrao ?? (iaPadrao !== null && !input.credential_id && !input.model ? true : undefined);
+
   const grava9135 = input.kind !== "padrao" || input.evaluation_settings !== undefined;
   const { data: created, error } = await admin
     .from("system_agents")
@@ -106,6 +117,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       enabled: input.enabled,
       credential_id: input.credential_id ?? null,
       model: input.model ?? null,
+      ...(usaIaPadrao !== undefined ? { usa_ia_padrao: usaIaPadrao } : {}),
       media_settings: input.media_settings,
       // Só quando o operador pede: sem isto um banco sem a 9135 segue criando agente padrão.
       ...(grava9135 ? { kind: input.kind, evaluation_settings: input.evaluation_settings ?? {} } : {}),
