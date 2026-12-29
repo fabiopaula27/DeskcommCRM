@@ -69,6 +69,17 @@ describe("PATCH roteador — Padrão da organização", () => {
     expect(gravado).toBeNull();
   });
 
+  it("escolher modelo próprio pela API desliga o Padrão da organização no servidor", async () => {
+    const q = vi.mocked(createAdminClient)().from("ai_routers") as unknown as { maybeSingle: () => Promise<unknown> };
+    q.maybeSingle = async () => ({
+      data: { id: ID, config: { classifier_ia_padrao: true }, fallback_agent_id: null },
+      error: null,
+    });
+    const r = await patch({ classifier_model: "gpt-5-mini", classifier_provider: "openai" });
+    expect(r.status).toBe(200);
+    expect(gravado?.config).toMatchObject({ classifier_ia_padrao: false, classifier_model: "gpt-5-mini" });
+  });
+
   it("flag não booleana é 422", async () => {
     expect((await patch({ classifier_ia_padrao: "sim" })).status).toBe(422);
   });

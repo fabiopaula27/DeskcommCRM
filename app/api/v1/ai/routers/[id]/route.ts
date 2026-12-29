@@ -177,6 +177,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
         return fail("validation_failed", t(MENSAGEM_IA_PADRAO_AUSENTE), 422, { requestId });
       update.config = { ...(update.config as Record<string, unknown>), classifier_model: null, classifier_provider: null };
     }
+    // Modelo próprio escolhido (pela tela ou pela API): o Padrão sai, senão o
+    // modelo gravado seria ignorado em silêncio pelo classificador.
+    else if (typeof patch.config.classifier_model === "string" && patch.config.classifier_model.trim() !== "") {
+      update.config = { ...(update.config as Record<string, unknown>), classifier_ia_padrao: false };
+    }
   }
 
   const mergedConfig = (update.config ?? existing.config ?? {}) as Record<string, unknown>;

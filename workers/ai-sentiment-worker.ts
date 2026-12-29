@@ -506,7 +506,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
         } catch (err) {
           erroDaIa = err;
           // A recusa por tokens já deixou a própria linha em `llm_calls`.
-          if (!(err instanceof TokensEsgotadosError))
+          if (!(err instanceof TokensEsgotadosError)) {
           // A FALHA também vira linha em `llm_calls`. A 0128 fez isso para o seam do
           // agent-engine, e este worker não passa por lá — então, até aqui, escolher
           // no painel um modelo que não existe fazia toda classificação falhar sem
@@ -534,6 +534,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
             error_payload: { message: err instanceof Error ? err.message : String(err) },
             chave_da_instalacao: daInstalacao,
           });
+          }
         }
         if (medido !== null) {
           const latenciaMs = Date.now() - inicio;
