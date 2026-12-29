@@ -20,15 +20,25 @@ const PEDIDO = {
 
 const iniciar = vi.fn<AdaptadorDeCobranca["iniciarPagamentoAvulso"]>();
 const garantir = vi.fn<AdaptadorDeCobranca["garantirCliente"]>();
-const ad = { iniciarPagamentoAvulso: iniciar, garantirCliente: garantir } as unknown as AdaptadorDeCobranca;
+const expirar = vi.fn<AdaptadorDeCobranca["expirarSessao"]>();
+const ad = { iniciarPagamentoAvulso: iniciar, garantirCliente: garantir, expirarSessao: expirar } as unknown as AdaptadorDeCobranca;
 
 let servico: Record<string, unknown> | null;
 let jaTem: number;
+let corrida: boolean;
+let pagamentoFalha: boolean;
 function montar(provedor: "stripe" | "asaas" | null = "stripe") {
   const banco = bancoFalso((c: Cadeia): Resposta => {
     if (c.tabela === "cobranca_servicos") return { data: servico };
-    if (c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "select") return { count: jaTem };
-    if (c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "insert") return { data: { id: "c-novo" } };
+    if (c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "select") {
+      if (c.passos.some((p) => p.metodo === "maybeSingle")) return { data: { id: "c-viva" } };
+      return { count: jaTem };
+    }
+    if (c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "insert") {
+      return corrida ? { error: { code: "23505", message: "dup" } } : { data: { id: "c-novo" } };
+    }
+    if (c.tabela === "cobranca_servicos_pagamentos" && operacao(c) === "select") return { data: { url: "https://pay/viva" } };
+    if (c.tabela === "cobranca_servicos_pagamentos" && operacao(c) === "insert" && pagamentoFalha) return { error: { code: "XX000", message: "caiu" } };
     if (c.tabela === "cobranca_assinaturas") return { data: { provedor: "stripe", provedor_cliente_id: "cus_1" } };
     if (c.tabela === "organizations") return { data: { legal_name: "Empresa", display_name: "Empresa" } };
     return {};
@@ -41,6 +51,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   servico = { ...SERVICO };
   jaTem = 0;
+  corrida = false;
+  pagamentoFalha = false;
+  expirar.mockResolvedValue(undefined);
   iniciar.mockResolvedValue({ pagamentoRef: "cs_1", url: "https://pay/1" });
   garantir.mockResolvedValue("cus_novo");
 });
@@ -84,7 +97,7 @@ describe("contratarServico", () => {
   it("mensal já ativo → ja_contratado; única pode ser contratada de novo", async () => {
     servico = { ...SERVICO, cobranca: "mensal", parcelas_max: 1 };
     jaTem = 1;
-    expect(await montar().rodar({ ...PEDIDO, parcelas: 1 })).toEqual({ ok: false, codigo: "ja_contratado" });
+    expect(await montar().rodar({ ...PEDIDO, parcelas: 1 })).toEqual({ ok: false, codigo: "ja_contratado", url: "https://pay/viva" });
     servico = { ...SERVICO };
     expect(await montar().rodar()).toMatchObject({ ok: true });
   });
@@ -93,6 +106,21 @@ describe("contratarServico", () => {
     iniciar.mockRejectedValueOnce(new Error("provedor fora"));
     const { banco, rodar } = montar();
     await expect(rodar()).rejects.toThrow("provedor fora");
+    expect(banco.cadeias.some((c) => c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "delete")).toBe(true);
+  });
+
+  it("duas abas: o unique da mensalidade viva (23505) vira ja_contratado com o link da que ficou", async () => {
+    servico = { ...SERVICO, cobranca: "mensal", parcelas_max: 1 };
+    corrida = true;
+    expect(await montar().rodar({ ...PEDIDO, parcelas: 1 })).toEqual({ ok: false, codigo: "ja_contratado", url: "https://pay/viva" });
+    expect(iniciar).not.toHaveBeenCalled();
+  });
+
+  it("provedor criou a cobrança e o banco não gravou: expira no provedor antes de apagar a contratação", async () => {
+    pagamentoFalha = true;
+    const { banco, rodar } = montar();
+    await expect(rodar()).rejects.toThrow("pagamento não gravado");
+    expect(expirar).toHaveBeenCalledWith("cs_1");
     expect(banco.cadeias.some((c) => c.tabela === "cobranca_servicos_contratacoes" && operacao(c) === "delete")).toBe(true);
   });
 });

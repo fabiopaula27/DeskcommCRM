@@ -31,7 +31,35 @@ export type CodigoDaRecusa =
   | "ja_contratado"
   | "parcelas_invalidas";
 
-export type ResultadoDaContratacao = { ok: true; contratacaoId: string; url: string } | { ok: false; codigo: CodigoDaRecusa };
+export type ResultadoDaContratacao =
+  | { ok: true; contratacaoId: string; url: string }
+  /** `ja_contratado` traz o link da cobrança viva, quando há (a outra aba já abriu). */
+  | { ok: false; codigo: "ja_contratado"; url: string | null }
+  | { ok: false; codigo: Exclude<CodigoDaRecusa, "ja_contratado"> };
+
+/** O link da cobrança pendente da mensalidade viva deste serviço, se houver. */
+async function linkDaViva(admin: SupabaseClient, orgId: string, servicoId: string): Promise<string | null> {
+  const { data: viva } = await admin
+    .from("cobranca_servicos_contratacoes")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("servico_id", servicoId)
+    .eq("cobranca", "mensal")
+    .in("situacao", ["aguardando_pagamento", "ativa", "suspensa"])
+    .limit(1)
+    .maybeSingle();
+  const id = (viva as { id: string } | null)?.id;
+  if (!id) return null;
+  const { data: pg } = await admin
+    .from("cobranca_servicos_pagamentos")
+    .select("url")
+    .eq("contratacao_id", id)
+    .eq("situacao", "pendente")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return (pg as { url: string | null } | null)?.url ?? null;
+}
 
 export interface DependenciasDaContratacao {
   adaptadorDe?: (id: ProvedorDeCobranca) => AdaptadorDeCobranca;
@@ -91,7 +119,7 @@ export async function contratarServico(
       .eq("servico_id", servico.id)
       .in("situacao", ["aguardando_pagamento", "ativa", "suspensa"]);
     if (error) throw new Error(`servicos: contratações ilegíveis (${error.code ?? "?"})`);
-    if ((count ?? 0) > 0) return { ok: false, codigo: "ja_contratado" };
+    if ((count ?? 0) > 0) return { ok: false, codigo: "ja_contratado", url: await linkDaViva(admin, p.orgId, servico.id) };
   }
 
   // O cliente no provedor: o da assinatura, se for do MESMO provedor; senão garantir.
@@ -139,10 +167,15 @@ export async function contratarServico(
     })
     .select("id")
     .single();
+  // Duas abas ao mesmo tempo: o unique da mensalidade viva decide quem fica.
+  if (erroDaCriacao?.code === "23505" && servico.cobranca === "mensal") {
+    return { ok: false, codigo: "ja_contratado", url: await linkDaViva(admin, p.orgId, servico.id) };
+  }
   if (erroDaCriacao || !criada) throw new Error(`servicos: contratação não criada (${erroDaCriacao?.code ?? "?"})`);
   const contratacaoId = (criada as { id: string }).id;
   const vencimento = hojeEmSaoPaulo(agora());
 
+  let criadaNoProvedor: string | null = null;
   try {
     const volta = new URL(p.urlDeVolta);
     volta.searchParams.set("servico", contratacaoId);
@@ -157,6 +190,7 @@ export async function contratarServico(
       urlDeVolta: volta.toString(),
       metadados: { contratacao_id: contratacaoId, organization_id: p.orgId, tipo: "servico" },
     });
+    criadaNoProvedor = cobranca.pagamentoRef;
     const { error: erroDoPagamento } = await admin.from("cobranca_servicos_pagamentos").insert({
       organization_id: p.orgId,
       contratacao_id: contratacaoId,
@@ -171,6 +205,20 @@ export async function contratarServico(
     if (erroDoPagamento) throw new Error(`servicos: pagamento não gravado (${erroDoPagamento.code ?? "?"})`);
     return { ok: true, contratacaoId, url: cobranca.url };
   } catch (e) {
+    // A cobrança existe no provedor mas não no banco: sem a linha, um pagamento
+    // nela nunca seria reconciliado. Expira lá antes de apagar aqui.
+    if (criadaNoProvedor !== null) {
+      try {
+        await ad.expirarSessao(criadaNoProvedor);
+      } catch (erroAoExpirar) {
+        logger.error("cobranca.servico_cobranca_orfa", {
+          organization_id: p.orgId,
+          contratacao_id: contratacaoId,
+          pagamento_ref: criadaNoProvedor,
+          erro: erroAoExpirar instanceof Error ? erroAoExpirar.name : "desconhecido",
+        });
+      }
+    }
     // Sem cobrança não há contratação: a linha sai (nada foi pago nem prometido).
     const { error } = await admin.from("cobranca_servicos_contratacoes").delete().eq("id", contratacaoId);
     if (error) logger.error("cobranca.servico_contratacao_orfa", { organization_id: p.orgId, contratacao_id: contratacaoId, codigo: error.code ?? null });

@@ -104,4 +104,21 @@ describe("POST /api/v1/cobranca/servicos/[id]/contratar", () => {
     expect(r.status).toBe(429);
     expect(r.headers.get("Retry-After")).toBe("60");
   });
+
+  it("falha interna → 500 SEM recibo: a mesma chave tenta de novo (não força chave nova e 2ª cobrança)", async () => {
+    h.contratar.mockRejectedValueOnce(new Error("banco caiu"));
+    expect((await contratar()).status).toBe(500);
+    const r = await contratar();
+    expect(r.status).toBe(201);
+    expect(h.contratar).toHaveBeenCalledTimes(2);
+  });
+
+  it("já contratado → 409 com o link da cobrança viva", async () => {
+    h.contratar.mockResolvedValueOnce({ ok: false, codigo: "ja_contratado", url: "https://pay/viva" });
+    const r = await contratar();
+    expect(r.status).toBe(409);
+    const corpo = await r.json();
+    expect(corpo.error.code).toBe("ja_contratado");
+    expect(corpo.error.details).toEqual({ url: "https://pay/viva" });
+  });
 });

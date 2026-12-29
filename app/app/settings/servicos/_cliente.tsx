@@ -38,9 +38,13 @@ function novaChave(): string {
 }
 
 /**
- * O menu Serviços da empresa. "Contratar" gera uma `Idempotency-Key` POR
- * CLIQUE (o clique duplo devolve a mesma cobrança) e leva ao pagamento no
- * provedor. Na volta (`?servico=<id>`), relê o pagamento — o estado vem do
+ * O menu Serviços da empresa. "Contratar" gera uma `Idempotency-Key` por
+ * clique — a chave não protege contra o clique duplo. Quem protege é o botão
+ * desabilitado enquanto o pedido corre e, no servidor, o unique da mensalidade
+ * viva (duas abas recebem 409 `ja_contratado`, com o link da cobrança aberta).
+ * Uma chave fixa por serviço não serviria: o recibo de uma recusa (ex.: falta
+ * o CPF) seria repetido, e o corpo corrigido daria conflito. Leva ao pagamento
+ * no provedor. Na volta (`?servico=<id>`), relê o pagamento — o estado vem do
  * provedor, nunca da URL.
  */
 export function ServicosDoCliente() {

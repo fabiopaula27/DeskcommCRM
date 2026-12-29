@@ -9,7 +9,10 @@ Stripe ou pelo Asaas já configurados na instalação.
 Cria, edita e arquiva serviços. Campos:
 - Nome, descrição, preço (centavos, BRL).
 - Cobrança: **única** (com nº máximo de parcelas, 1 = à vista; parcelas só no
-  Asaas/cartão; na Stripe é sempre à vista) ou **mensal**.
+  Asaas/cartão; na Stripe é sempre à vista) ou **mensal**. **Decisão:** no
+  parcelado, o efeito (tokens, vaga) sai inteiro com a confirmação da **1ª
+  parcela**, e parcela seguinte não paga não reverte nada — o cartão parcelado
+  do Asaas é autorizado pelo total, e quem cobra o resto é o provedor.
 - Visibilidade: **todos** os clientes ou **um cliente** (organização escolhida).
 - Efeito ao pagar:
   - `tokens` — quantidade de tokens; credita `cobranca_tokens_extras` com origem
