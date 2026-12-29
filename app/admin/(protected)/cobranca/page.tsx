@@ -17,6 +17,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { lerAmbienteDaInstalacao, resumoDasChavesDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
+import { listarContratacoesDoPainel, listarServicosDoPainel } from "@/lib/cobranca/servicos/catalogo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { AbasDaCobranca } from "./_abas";
@@ -25,6 +26,7 @@ import { ConexaoDaCobranca } from "./_conexao";
 import { ChavesDeIaDaInstalacao, IaPadraoDasEmpresas, type ChaveDeIaNaTela, type ProvedorDaIa } from "./_ia";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
+import { ServicosDaInstalacao, type ContratacaoDaTela } from "./_servicos";
 import { FaixaDoModoDeTeste, VisaoGeral } from "./_visao-geral";
 
 export const metadata = { title: "Cobrança — Admin Plataforma" };
@@ -50,7 +52,7 @@ interface ClienteDaTela {
 
 /**
  * /admin/cobranca (spec da cobrança do revendedor §9), em abas: Visão geral
- * (checklist, saúde, problemas), Conexão, Régua, Planos, IA e Clientes. Chave
+ * (checklist, saúde, problemas), Conexão, Régua, Planos, IA, Serviços e Clientes. Chave
  * desligada → 404. Dar prazo, isentar e trocar plano moram no card do tenant
  * (o "Abrir" leva lá, Divergência 45); a lista tem o que recupera receita já:
  * "Em atraso desde" e "Copiar link de pagamento". Leitura que falha LANÇA.
@@ -73,7 +75,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
     rotulo: PROVEDORES.find((p) => p.id === c.provider)?.rotulo ?? c.provider,
   }));
   const comChave = PROVEDORES.filter((p) => ambiente.chavesDeProvedor[p.id] === true);
-  const [planos, clientes, visao, tolerancia, modelosDaIa, iaPadrao] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, modelosDaIa, iaPadrao, servicos, contratacoes, organizacoes] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     admin
       .from("organizations")
@@ -93,6 +95,9 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
           .order("is_default_for_provider", { ascending: false })
           .order("input_price_per_million_cents", { ascending: true }),
     lerIaPadrao(admin),
+    listarServicosDoPainel(admin, { incluirArquivados: true }),
+    listarContratacoesDoPainel(admin, {}),
+    admin.from("organizations").select("id, display_name").order("display_name").limit(1000),
   ]);
   const provedoresDaIa: ProvedorDaIa[] = comChave.map((p) => ({
     id: p.id,
@@ -197,6 +202,13 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
               <ChavesDeIaDaInstalacao chaves={chavesDeIa} providerDaIaPadrao={iaPadrao?.provider ?? null} />
               <IaPadraoDasEmpresas provedores={provedoresDaIa} atual={iaPadrao} />
             </div>
+          ),
+          servicos: (
+            <ServicosDaInstalacao
+              servicos={servicos}
+              contratacoes={contratacoes.itens as ContratacaoDaTela[]}
+              organizacoes={(organizacoes.data ?? []) as Array<{ id: string; display_name: string }>}
+            />
           ),
           clientes: clientesDaTela,
         }}

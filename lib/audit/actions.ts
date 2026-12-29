@@ -1268,6 +1268,16 @@ export const AUDIT_ACTIONS = [
   // a assinatura). Detecção, não correção — o preço de quem já assinou é
   // decisão de quem administra, e o audit é o lugar de vê-la.
   "cobranca.preco_divergente",
+  // Menu Serviços (9141): catálogo do revendedor (criado/editado/arquivado,
+  // metadata sem a descrição livre), contratação e cancelamento pela empresa
+  // ou pelo painel, entrega manual marcada e o pagamento que aplicou o efeito.
+  "cobranca.servico_criado",
+  "cobranca.servico_editado",
+  "cobranca.servico_arquivado",
+  "cobranca.servico_contratado",
+  "cobranca.servico_cancelado",
+  "cobranca.servico_entregue",
+  "cobranca.servico_pago",
   // O servidor MCP externo registrado pela instalação (#2147): gravado (ou
   // apagado, com `registrado: false` no metadata) em
   // `organizations.settings.mcp_externo`. É mutação de TENANT — o endereço que
