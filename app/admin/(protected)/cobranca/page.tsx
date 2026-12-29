@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
 import { CreditarTokens } from "@/components/admin/cobranca/CreditarTokens";
+import { ehVarianteEmLote } from "@/lib/ai/catalogo/variante-em-lote";
+import { lerIaPadrao } from "@/lib/ai/ia-padrao";
+import { PROVEDORES } from "@/lib/ai/pontos/provedores";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { lerSaldoDeTokensSoLeitura, tokensParaMilhoes } from "@/lib/cobranca/tokens";
@@ -11,6 +14,7 @@ import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
+import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,6 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AbasDaCobranca } from "./_abas";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
+import { IaPadraoDasEmpresas, type ProvedorDaIa } from "./_ia";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
 import { FaixaDoModoDeTeste, VisaoGeral } from "./_visao-geral";
@@ -45,7 +50,7 @@ interface ClienteDaTela {
 
 /**
  * /admin/cobranca (spec da cobrança do revendedor §9), em abas: Visão geral
- * (checklist, saúde, problemas), Conexão, Régua, Planos e Clientes. Chave
+ * (checklist, saúde, problemas), Conexão, Régua, Planos, IA e Clientes. Chave
  * desligada → 404. Dar prazo, isentar e trocar plano moram no card do tenant
  * (o "Abrir" leva lá, Divergência 45); a lista tem o que recupera receita já:
  * "Em atraso desde" e "Copiar link de pagamento". Leitura que falha LANÇA.
@@ -59,7 +64,10 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
   const { aba } = await searchParams;
   const inicial: AbaDaCobranca = ABAS_DA_COBRANCA.find((a) => a === aba) ?? "visao-geral";
 
-  const [planos, clientes, visao, tolerancia] = await Promise.all([
+  // Aba IA: só provedores com chave NA INSTALAÇÃO, e o mesmo catálogo `ai_models`
+  // que o seletor de modelo do agente lista (com tools, sem variante em lote).
+  const comChave = PROVEDORES.filter((p) => lerAmbiente().chavesDeProvedor[p.id] === true);
+  const [planos, clientes, visao, tolerancia, modelosDaIa, iaPadrao] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     admin
       .from("organizations")
@@ -69,7 +77,24 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
       .order("display_name"),
     lerVisaoGeral(admin),
     toleranciaDias(),
+    comChave.length === 0
+      ? Promise.resolve({ data: [] as Array<{ provider: string; model_id: string; display_name: string; supports_tools: boolean | null }> })
+      : admin
+          .from("ai_models")
+          .select("provider, model_id, display_name, supports_tools")
+          .in("provider", comChave.map((p) => p.id))
+          .is("deprecated_at", null)
+          .order("is_default_for_provider", { ascending: false })
+          .order("input_price_per_million_cents", { ascending: true }),
+    lerIaPadrao(admin),
   ]);
+  const provedoresDaIa: ProvedorDaIa[] = comChave.map((p) => ({
+    id: p.id,
+    rotulo: p.rotulo,
+    modelos: (modelosDaIa.data ?? [])
+      .filter((m) => m.provider === p.id && m.supports_tools === true && !ehVarianteEmLote(m.model_id))
+      .map((m) => ({ model_id: m.model_id, display_name: m.display_name })),
+  }));
   if (planos.error || clientes.error) {
     throw new Error(`cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})`);
   }
@@ -161,6 +186,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
           conexao: <ConexaoDaCobranca provedor={visao.provedor} modo={visao.modo} last4={visao.chaveLast4} urlDoWebhook={visao.urlDoWebhook} />,
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
           planos: <PlanosDaInstalacao planos={lista} />,
+          ia: <IaPadraoDasEmpresas provedores={provedoresDaIa} atual={iaPadrao} />,
           clientes: clientesDaTela,
         }}
       />

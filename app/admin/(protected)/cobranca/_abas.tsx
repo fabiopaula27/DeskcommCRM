@@ -12,6 +12,7 @@ const ROTULO: Record<AbaDaCobranca, string> = {
   conexao: "Conexão",
   regua: "Régua",
   planos: "Planos",
+  ia: "IA",
   clientes: "Clientes",
 };
 
