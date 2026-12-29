@@ -14,7 +14,7 @@ import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
-import { lerAmbienteDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
+import { lerAmbienteDaInstalacao, resumoDasChavesDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -22,7 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AbasDaCobranca } from "./_abas";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
-import { IaPadraoDasEmpresas, type ProvedorDaIa } from "./_ia";
+import { ChavesDeIaDaInstalacao, IaPadraoDasEmpresas, type ChaveDeIaNaTela, type ProvedorDaIa } from "./_ia";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
 import { FaixaDoModoDeTeste, VisaoGeral } from "./_visao-geral";
@@ -67,6 +67,11 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
   // Aba IA: só provedores com chave NA INSTALAÇÃO, e o mesmo catálogo `ai_models`
   // que o seletor de modelo do agente lista (com tools, sem variante em lote).
   const ambiente = await lerAmbienteDaInstalacao();
+  // Só os 4 últimos e a origem saem para o browser — nunca a chave.
+  const chavesDeIa: ChaveDeIaNaTela[] = (await resumoDasChavesDaInstalacao()).map((c) => ({
+    ...c,
+    rotulo: PROVEDORES.find((p) => p.id === c.provider)?.rotulo ?? c.provider,
+  }));
   const comChave = PROVEDORES.filter((p) => ambiente.chavesDeProvedor[p.id] === true);
   const [planos, clientes, visao, tolerancia, modelosDaIa, iaPadrao] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
@@ -187,7 +192,12 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
           conexao: <ConexaoDaCobranca provedor={visao.provedor} modo={visao.modo} last4={visao.chaveLast4} urlDoWebhook={visao.urlDoWebhook} />,
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
           planos: <PlanosDaInstalacao planos={lista} />,
-          ia: <IaPadraoDasEmpresas provedores={provedoresDaIa} atual={iaPadrao} />,
+          ia: (
+            <div className="space-y-6">
+              <ChavesDeIaDaInstalacao chaves={chavesDeIa} providerDaIaPadrao={iaPadrao?.provider ?? null} />
+              <IaPadraoDasEmpresas provedores={provedoresDaIa} atual={iaPadrao} />
+            </div>
+          ),
           clientes: clientesDaTela,
         }}
       />
