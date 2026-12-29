@@ -5,6 +5,7 @@
  * prompt opcional; a IA resume só as mensagens do período. O resultado pode
  * ser copiado ou salvo como anotação do contato. Nada vai para o cliente.
  */
+import { mensagemDeErroDaIa } from "@/lib/cobranca/tokens-esgotados-tela";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -53,9 +54,10 @@ export function ResumoDaConversa({ conversationId, contactId }: { conversationId
       });
       const json = (await res.json().catch(() => null)) as {
         data?: { texto: string; semMensagens: boolean };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       } | null;
-      if (!res.ok || !json?.data) throw new Error(json?.error?.message ?? t("Não foi possível gerar o resumo."));
+      if (!res.ok || !json?.data)
+        throw new Error(mensagemDeErroDaIa(json?.error?.code, json?.error?.message ?? t("Não foi possível gerar o resumo."), t));
       setResumo(json.data);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("Não foi possível gerar o resumo."));

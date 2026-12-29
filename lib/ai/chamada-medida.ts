@@ -159,8 +159,7 @@ export async function chamarModeloMedido<T>(
 }
 
 /** O que a tela diz quando a chamada fora do seam é recusada pela cota. */
-export const MENSAGEM_TOKENS_ESGOTADOS =
-  "Os tokens de IA do plano acabaram. Aguarde a virada do ciclo ou peça tokens extras a quem vende o plano.";
+export { MENSAGEM_TOKENS_ESGOTADOS_TELA as MENSAGEM_TOKENS_ESGOTADOS } from "@/lib/cobranca/tokens-esgotados-tela";
 
 /**
  * O rastro a partir do que `resolverModeloDoPonto` devolveu: origem `padrao` é

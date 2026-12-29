@@ -8,19 +8,21 @@
 import { useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
+import { mensagemDeErroDaIa, MENSAGEM_TOKENS_ESGOTADOS_TELA } from "@/lib/cobranca/tokens-esgotados-tela";
 import type { RascunhoDeAgendamento, RascunhoDeTarefa, TipoDeRascunho } from "@/lib/contatos/rascunho-por-audio";
 
 import { Gravador } from "./Gravador";
 
-type Resposta<T> = { transcricao: string; campos: T; iaPreencheu: boolean };
+type Resposta<T> = { transcricao: string; campos: T; iaPreencheu: boolean; motivo?: string };
 
 export async function pedirRascunho<T>(contactId: string, tipo: TipoDeRascunho, audio: Blob): Promise<Resposta<T>> {
   const form = new FormData();
   form.append("audio", audio, "ditado");
   form.append("tipo", tipo);
   const res = await fetch(`/api/v1/contacts/${contactId}/rascunho-por-audio`, { method: "POST", body: form });
-  const json = (await res.json().catch(() => null)) as { data?: Resposta<T>; error?: { message?: string } } | null;
-  if (!res.ok || !json?.data) throw new Error(json?.error?.message ?? "Não consegui processar o áudio.");
+  const json = (await res.json().catch(() => null)) as { data?: Resposta<T>; error?: { code?: string; message?: string } } | null;
+  if (!res.ok || !json?.data)
+    throw new Error(mensagemDeErroDaIa(json?.error?.code, json?.error?.message ?? "Não consegui processar o áudio.", (x) => x));
   return json.data;
 }
 
@@ -47,11 +49,13 @@ export function DitarPorAudio<T extends TipoDeRascunho>({
       setMensagem(
         r.iaPreencheu
           ? `${t("Ouvi")}: “${r.transcricao}”. ${t("Confira os campos antes de salvar.")}`
-          : `${t("Ouvi")}: “${r.transcricao}”. ${t("A IA não preencheu os campos; complete à mão.")}`,
+          : r.motivo === "tokens_esgotados"
+            ? `${t("Ouvi")}: “${r.transcricao}”. ${t(MENSAGEM_TOKENS_ESGOTADOS_TELA)}`
+            : `${t("Ouvi")}: “${r.transcricao}”. ${t("A IA não preencheu os campos; complete à mão.")}`,
       );
     } catch (e) {
       setEstado("erro");
-      setMensagem(e instanceof Error ? e.message : t("Não consegui processar o áudio."));
+      setMensagem(e instanceof Error ? t(e.message) : t("Não consegui processar o áudio."));
     }
   }
 

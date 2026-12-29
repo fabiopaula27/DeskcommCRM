@@ -25,6 +25,11 @@ type Variant = "error" | "warning" | "info";
  * vocabulário duplicado, do lado da tradução.
  */
 const COPY: Record<string, { variant: Variant; msg?: string }> = {
+  // 402 de chamada de IA recusada pela cota do plano (lib/ai/chamada-medida.ts).
+  tokens_esgotados: {
+    variant: "error",
+    msg: "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.",
+  },
   body_malformed: {
     variant: "error",
     msg: "Requisição inválida. Recarregue e tente de novo.",

@@ -11,6 +11,7 @@
  * que zera rolagem e foco: histórico e rascunho ficam em estado React, e a
  * rolagem volta ao fim sempre que o nó é (re)conectado.
  */
+import { CODIGO_TOKENS_ESGOTADOS, MENSAGEM_TOKENS_ESGOTADOS_TELA } from "@/lib/cobranca/tokens-esgotados-tela";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -19,7 +20,7 @@ import { useT } from "@/hooks/i18n/useT";
 import type { ContextoDoRelatorio } from "./RelatorioDeAtendimentoClient";
 
 type Mensagem = { role: "user" | "assistant"; content: string; falhou?: boolean };
-type Erro = "sem_credencial" | "limite" | "invalido" | "proibido" | "falha";
+type Erro = "sem_credencial" | "tokens" | "limite" | "invalido" | "proibido" | "falha";
 
 const MAX_MENSAGENS = 20;
 const MAX_HISTORICO = 12_000;
@@ -115,6 +116,7 @@ export function PainelDoChat({ filtros }: ContextoDoRelatorio) {
         }
         setErro(
           res.status === 409 && code === "ia_sem_credencial" ? "sem_credencial"
+          : code === CODIGO_TOKENS_ESGOTADOS ? "tokens"
           : res.status === 429 ? "limite"
           : res.status === 400 ? "invalido"
           : res.status === 403 ? "proibido"
@@ -268,7 +270,8 @@ function AvisoDeErro({ erro }: { erro: Erro }) {
     );
   }
   const texto =
-    erro === "limite" ? t("Muitas perguntas seguidas. Espere um minuto e tente de novo.")
+    erro === "tokens" ? t(MENSAGEM_TOKENS_ESGOTADOS_TELA)
+    : erro === "limite" ? t("Muitas perguntas seguidas. Espere um minuto e tente de novo.")
     : erro === "invalido" ? t("A conversa ficou longa demais ou o período é inválido. Ajuste e tente de novo.")
     : erro === "proibido" ? t("Seu papel não permite usar o chat deste relatório.")
     : t("Não consegui responder agora. Tente de novo.");
