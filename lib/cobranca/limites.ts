@@ -51,15 +51,22 @@ const FRASE_DO_LIMITE: Record<RecursoComLimite, { um: string; varios: string }> 
   },
 };
 
+// Menu Serviços (9141): a vaga a mais se contrata, sem trocar de plano.
+export const FRASE_DOS_SERVICOS = "Contrate usuários adicionais em Configurações › Serviços.";
+export const HREF_DOS_SERVICOS = "/app/settings/servicos";
+
 export function mensagemDoLimite(recurso: RecursoComLimite, limite: number, idioma: Idioma): string {
   const frase = FRASE_DO_LIMITE[recurso];
-  return traduzir(limite === 1 ? frase.um : frase.varios, idioma).replace("{n}", String(limite));
+  const base = traduzir(limite === 1 ? frase.um : frase.varios, idioma).replace("{n}", String(limite));
+  return recurso === "assentos" ? `${base} ${traduzir(FRASE_DOS_SERVICOS, idioma)}` : base;
 }
 
 export interface LimiteDoPlanoTraduzido {
   code: "plan_limit_reached";
   message: string;
   details: { recurso: RecursoComLimite; limite: number };
+  /** Só em assentos: o caminho para contratar a vaga a mais. */
+  acao?: { href: string };
 }
 
 export function traduzirLimiteDoPlano(erro: unknown, idioma: Idioma): LimiteDoPlanoTraduzido | null {
@@ -69,6 +76,7 @@ export function traduzirLimiteDoPlano(erro: unknown, idioma: Idioma): LimiteDoPl
     code: "plan_limit_reached",
     message: mensagemDoLimite(estourado.recurso, estourado.limite, idioma),
     details: estourado,
+    ...(estourado.recurso === "assentos" ? { acao: { href: HREF_DOS_SERVICOS } } : {}),
   };
 }
 

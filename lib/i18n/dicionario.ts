@@ -20498,6 +20498,7 @@ export const DICIONARIO: Traducoes = {
   "em até {n}x no cartão": { es: "en hasta {n} cuotas con tarjeta" },
   "Única": { es: "Única" },
   "à vista": { es: "al contado" },
+  "Contrate usuários adicionais em Configurações › Serviços.": { es: "Contrata usuarios adicionales en Configuración › Servicios." },
 };
 
 /**
