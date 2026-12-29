@@ -5705,6 +5705,7 @@ export type Database = {
       };
       cobranca_servicos_pagamentos: {
         Row: {
+          cliente_ref: string | null;
           contratacao_id: string;
           created_at: string;
           efeito_aplicado_em: string | null;
@@ -5720,6 +5721,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          cliente_ref?: string | null;
           contratacao_id: string;
           created_at?: string;
           efeito_aplicado_em?: string | null;
@@ -5734,6 +5736,7 @@ export type Database = {
           vencimento: string;
         };
         Update: {
+          cliente_ref?: string | null;
           contratacao_id?: string;
           created_at?: string;
           efeito_aplicado_em?: string | null;

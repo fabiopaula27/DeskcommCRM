@@ -4,6 +4,9 @@ import { bancoFalso, valorDoFiltro, type BancoFalso, type Cadeia, type Resposta 
 
 const h = vi.hoisted(() => ({ sincronizar: vi.fn(), aplicarRegua: vi.fn() }));
 vi.mock("./sincronizar", () => ({ sincronizar: h.sincronizar, aplicarRegua: h.aplicarRegua }));
+const CICLO_VAZIO = { cobrancasGeradas: 0, suspensas: 0, reativadas: 0, encerradas: 0, falhas: 0 };
+const ciclo = vi.hoisted(() => vi.fn());
+vi.mock("./servicos/ciclo", () => ({ rodarCicloDeServicos: ciclo, cicloVazio: () => ({ cobrancasGeradas: 0, suspensas: 0, reativadas: 0, encerradas: 0, falhas: 0 }) }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { LIMITE_DA_RECONCILIACAO, rodadaDaCobranca } from "./rodada";
@@ -37,6 +40,7 @@ beforeEach(() => {
   banco = bancoFalso(responder, rpc);
   h.sincronizar.mockResolvedValue({ tipo: "aplicada", estado: "ativa", mudou: false, acao: "nada" });
   h.aplicarRegua.mockResolvedValue("nada");
+  ciclo.mockResolvedValue({ ...CICLO_VAZIO });
 });
 
 const rodar = () => rodadaDaCobranca(banco.cliente as never);
@@ -71,7 +75,7 @@ describe("rodadaDaCobranca", () => {
     m.todas = ["A", "B", "C", "D"];
     h.sincronizar.mockResolvedValue({ tipo: "aplicada", estado: "em_atraso", mudou: false, acao: "suspender" });
     h.aplicarRegua.mockImplementation(async (_db: unknown, org: string) => ({ B: "avisar", C: "reativar", D: "cancelar_no_provedor" })[org] ?? "nada");
-    expect(await rodar()).toEqual({ relidas: 1, falhas: 0, avisos: 1, suspensas: 1, reativadas: 1, canceladas: 1, avisosDeIa: 0, avisosDeTokens: 0 });
+    expect(await rodar()).toEqual({ relidas: 1, falhas: 0, avisos: 1, suspensas: 1, reativadas: 1, canceladas: 1, avisosDeIa: 0, avisosDeTokens: 0, servicos: CICLO_VAZIO });
   });
 
   it("⭐ empresa sem provedor na fila: a ação da régua que sincronizar já executou entra no resumo", async () => {
@@ -107,5 +111,17 @@ describe("rodadaDaCobranca", () => {
     expect(avisos.map((a) => a.args.p_org)).toEqual(["A"]);
     expect(String(avisos[0]?.args.p_corpo)).toContain("US$ 8.50 de US$ 10.00");
     expect(r.avisosDeIa).toBe(1);
+  });
+});
+
+describe("rodadaDaCobranca — serviços", () => {
+  it("o resumo inclui o ciclo dos serviços", async () => {
+    ciclo.mockResolvedValueOnce({ ...CICLO_VAZIO, cobrancasGeradas: 2 });
+    expect((await rodar()).servicos).toEqual({ ...CICLO_VAZIO, cobrancasGeradas: 2 });
+  });
+
+  it("o ciclo que lança não derruba a rodada: vira uma falha de serviços", async () => {
+    ciclo.mockRejectedValueOnce(new Error("banco"));
+    expect((await rodar()).servicos).toEqual({ ...CICLO_VAZIO, falhas: 1 });
   });
 });

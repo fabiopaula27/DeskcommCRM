@@ -93,6 +93,8 @@ create table if not exists public.cobranca_servicos_pagamentos (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   contratacao_id uuid not null references public.cobranca_servicos_contratacoes(id) on delete cascade,
   provedor text not null,
+  -- O cliente no provedor: o ciclo mensal cobra de novo sem pedir o documento.
+  cliente_ref text,
   pagamento_ref text not null,
   url text,
   valor_cents integer not null check (valor_cents > 0),

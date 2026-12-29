@@ -28,7 +28,8 @@ async function handle(req: NextRequest) {
   if (!(await moduloLigado(admin, "cobranca"))) return ok({ pulado: "modulo_desligado" }, { requestId });
 
   const resumo = await rodadaDaCobranca(admin);
-  const efeito = resumo.relidas + resumo.avisos + resumo.suspensas + resumo.reativadas + resumo.canceladas + resumo.avisosDeIa + resumo.avisosDeTokens;
+  const efeito = resumo.relidas + resumo.avisos + resumo.suspensas + resumo.reativadas + resumo.canceladas + resumo.avisosDeIa + resumo.avisosDeTokens +
+    resumo.servicos.cobrancasGeradas + resumo.servicos.suspensas + resumo.servicos.reativadas + resumo.servicos.encerradas;
   if (efeito > 0) {
     await audit({
       action: "cobranca.rodada",
@@ -39,7 +40,9 @@ async function handle(req: NextRequest) {
       metadata: { ...resumo },
     });
   }
-  if (resumo.falhas > 0) logger.warn("cobranca.rodada_com_falhas", { falhas: resumo.falhas });
+  if (resumo.falhas > 0 || resumo.servicos.falhas > 0) {
+    logger.warn("cobranca.rodada_com_falhas", { falhas: resumo.falhas, falhas_de_servicos: resumo.servicos.falhas });
+  }
   return ok(resumo, { requestId });
 }
 

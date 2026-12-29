@@ -10,7 +10,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 import { GET } from "./route";
 
-const VAZIA = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0, avisosDeTokens: 0 };
+const VAZIA = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0, avisosDeTokens: 0,
+  servicos: { cobrancasGeradas: 0, suspensas: 0, reativadas: 0, encerradas: 0, falhas: 0 } };
 const chamar = () => GET(new NextRequest("http://localhost/api/v1/cron/cobranca"));
 
 beforeEach(() => {
@@ -47,5 +48,14 @@ describe("cron da cobrança", () => {
     h.rodada.mockResolvedValue({ ...VAZIA, falhas: 2 });
     await chamar();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("serviços: cobrança gerada é efeito e audita; só falha de serviço não audita", async () => {
+    h.rodada.mockResolvedValue({ ...VAZIA, servicos: { ...VAZIA.servicos, falhas: 3 } });
+    await chamar();
+    expect(h.audit).not.toHaveBeenCalled();
+    h.rodada.mockResolvedValue({ ...VAZIA, servicos: { ...VAZIA.servicos, cobrancasGeradas: 1 } });
+    await chamar();
+    expect(h.audit).toHaveBeenCalledOnce();
   });
 });

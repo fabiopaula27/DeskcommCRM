@@ -2,6 +2,11 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ sincronizar: vi.fn(), aplicarRegua: vi.fn() }));
+// O ciclo dos serviços (9141) tem leituras próprias, fora do que este arquivo mede.
+vi.mock("./servicos/ciclo", () => {
+  const vazio = () => ({ cobrancasGeradas: 0, suspensas: 0, reativadas: 0, encerradas: 0, falhas: 0 });
+  return { rodarCicloDeServicos: async () => vazio(), cicloVazio: vazio };
+});
 vi.mock("./sincronizar", () => ({ sincronizar: h.sincronizar, aplicarRegua: h.aplicarRegua }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 

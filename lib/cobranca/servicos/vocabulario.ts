@@ -62,6 +62,7 @@ export interface PagamentoDeServico {
   organization_id: string;
   contratacao_id: string;
   provedor: string;
+  cliente_ref: string | null;
   pagamento_ref: string;
   url: string | null;
   valor_cents: number;
@@ -75,7 +76,7 @@ export const COLUNAS_DO_SERVICO =
 export const COLUNAS_DA_CONTRATACAO =
   "id, organization_id, servico_id, situacao, cobranca, efeito, nome_snapshot, preco_cents_snapshot, tokens_snapshot, parcelas, proximo_vencimento, cancelar_no_fim, entregue_em, created_at";
 export const COLUNAS_DO_PAGAMENTO =
-  "id, organization_id, contratacao_id, provedor, pagamento_ref, url, valor_cents, vencimento, situacao, efeito_aplicado_em";
+  "id, organization_id, contratacao_id, provedor, cliente_ref, pagamento_ref, url, valor_cents, vencimento, situacao, efeito_aplicado_em";
 
 const camposDoServico = z.object({
   nome: z.string().trim().min(1).max(120),

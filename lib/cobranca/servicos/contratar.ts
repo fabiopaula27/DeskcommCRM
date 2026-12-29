@@ -161,6 +161,7 @@ export async function contratarServico(
       organization_id: p.orgId,
       contratacao_id: contratacaoId,
       provedor,
+      cliente_ref: clienteRef,
       pagamento_ref: cobranca.pagamentoRef,
       url: cobranca.url,
       valor_cents: servico.preco_cents,
