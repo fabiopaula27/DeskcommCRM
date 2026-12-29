@@ -6,7 +6,12 @@
  * sobre linhas que tentaram sair e não saíram (`ehReenviavel`). Cada linha passa
  * pelo MESMO caminho do reenvio por linha — `fn_solicitar_reenvio_conversao` —,
  * com o mesmo papel (admin) e a mesma auditoria por agendamento. Nunca cria
- * evento para lead que não tem linha no livro-razão.
+ * evento para lead que não tem linha no livro-razão — com UMA exceção nomeada:
+ * o negócio que NASCEU numa etapa com regra antes do conserto que passou a
+ * enviar o nascimento (`nascimentos-nao-enviados.ts`). Esse vem junto no mesmo
+ * clique, depois das linhas comuns, dentro do mesmo teto, e só sai pelo
+ * `ad_conversion.birth_backfill_requested` (o consumidor relê o livro-razão e o
+ * `event_id` é o de sempre — a plataforma deduplica o que já tiver).
  *
  * `confirmar: false` é a prévia ("X eventos serão reenviados"): só conta.
  * A organização vem da sessão (`requireRole`), nunca do corpo.
@@ -18,7 +23,18 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { lerFiltros, listarReenviaveis } from "@/lib/conversoes/historico";
+import {
+  inicioDoPeriodo,
+  LIMITE_DO_LOTE,
+  lerFiltros,
+  listarReenviaveis,
+} from "@/lib/conversoes/historico";
+import {
+  EVENTO_DE_NASCIMENTO_PENDENTE,
+  listarNascimentosNaoEnviados,
+  negociosDosNascimentos,
+  type NascimentoNaoEnviado,
+} from "@/lib/conversoes/nascimentos-nao-enviados";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -78,6 +94,35 @@ export async function POST(req: Request) {
   } catch {
     return fail("internal_error", "Não foi possível ler os envios a reenviar.", 500, { requestId });
   }
+  // Nascimentos que nunca saíram: só quando o filtro não exclui "não enviado"
+  // e não há busca por texto (a busca é sobre linhas do livro-razão).
+  let nascimentos: NascimentoNaoEnviado[] = [];
+  const foraDoPrazo = new Set<string>();
+  if ((filtros.situacao === "todas" || filtros.situacao === "nao_enviado") && !filtros.busca) {
+    try {
+      const de = inicioDoPeriodo(filtros.periodo);
+      nascimentos = negociosDosNascimentos(
+        await listarNascimentosNaoEnviados(
+          admin,
+          orgId,
+          { from: de ? new Date(de) : new Date(0), to: new Date() },
+          { plataforma: filtros.plataforma, evento: filtros.evento },
+          { aoFicarForaDoPrazo: (n) => foraDoPrazo.add(n.leadId) },
+        ),
+      );
+    } catch {
+      return fail("internal_error", "Não foi possível ler os envios a reenviar.", 500, { requestId });
+    }
+  }
+  const vagas = Math.max(0, LIMITE_DO_LOTE - selecao.itens.length);
+  const nascimentosDoClique = nascimentos.slice(0, vagas);
+  const resumoNascimentos = {
+    nunca_enviados: nascimentos.length,
+    nunca_enviados_a_enviar: nascimentosDoClique.length,
+    // Negócios cujo nascimento já passou do prazo da plataforma (Meta 7 dias,
+    // Google 90): não são enviados — virariam falha permanente.
+    fora_do_prazo: [...foraDoPrazo].filter((id) => !nascimentos.some((n) => n.leadId === id)).length,
+  };
   if (!corpo.data.confirmar)
     return ok(
       {
@@ -85,6 +130,7 @@ export async function POST(req: Request) {
         no_minimo: selecao.noMinimo,
         a_reenviar: selecao.itens.length,
         agendados: 0,
+        ...resumoNascimentos,
       },
       { requestId },
     );
@@ -127,14 +173,48 @@ export async function POST(req: Request) {
       }),
     );
   }
+  let nascimentosAgendados = 0;
+  for (const n of nascimentosDoClique) {
+    const { error } = await admin.rpc("emit_event", {
+      p_organization_id: orgId,
+      p_event_type: EVENTO_DE_NASCIMENTO_PENDENTE,
+      p_entity_kind: "crm_lead",
+      p_entity_id: n.leadId,
+      p_payload: { stage_id: n.stageId, occurred_at: n.ocorridoEm },
+      p_metadata: { request_id: requestId },
+    });
+    if (error) {
+      falhas++;
+      continue;
+    }
+    nascimentosAgendados++;
+    void Promise.resolve(
+      audit({
+        action: "ad_conversion.birth_backfill_requested",
+        actorUserId: authz.user.id,
+        organizationId: orgId,
+        resourceType: "crm_leads",
+        resourceId: n.leadId,
+        requestId,
+        metadata: { stage_id: n.stageId, occurred_at: n.ocorridoEm, bulk: true },
+      }),
+    ).catch((erro: unknown) =>
+      logger.error("[conversions.retry-bulk] auditoria falhou", {
+        requestId,
+        detalhe: erro instanceof Error ? erro.message : String(erro),
+      }),
+    );
+  }
   return ok(
     {
       elegiveis: selecao.elegiveis,
       no_minimo: selecao.noMinimo,
       a_reenviar: selecao.itens.length,
-      agendados,
+      agendados: agendados + nascimentosAgendados,
+      nunca_enviados_agendados: nascimentosAgendados,
       recusados,
       falhas,
+      ...resumoNascimentos,
     },
     { requestId },
   );

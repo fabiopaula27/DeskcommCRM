@@ -390,3 +390,37 @@ describe("LeadSubmitted na etapa de nascimento não duplica o envio de lead novo
     expect(enviados(spy)[0]?.event_name).toBe("LeadSubmitted");
   });
 });
+
+describe("o nascimento que nunca saiu, pedido pelo Reenviar não enviados", () => {
+  it("vai como o lead.created original: etapa e MOMENTO do nascimento, event_id de sempre", async () => {
+    base(daPaginaComUtmMeta);
+    const spy = aceito();
+    const nascimento = new Date(Date.now() - 5 * 86_400_000).toISOString();
+
+    const r = await conversaoDeEtapaMetaHandler.handle(
+      mudouDeEtapa({
+        event_type: "ad_conversion.birth_backfill_requested",
+        payload: { stage_id: ORCAMENTO, occurred_at: nascimento },
+      }),
+    );
+
+    expect(r).toMatchObject({ consumer_key: "conversoes.etapa_meta", status: "ok" });
+    expect(enviados(spy)[0]).toMatchObject({ event_name: "InitiateCheckout", event_id: `${LEAD}:${CHAVE}` });
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({ status: "sent", event_occurred_at: nascimento });
+  });
+
+  it("já enviado não sai de novo", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.ad_conversion_dispatches = { status: "sent" };
+    const spy = aceito();
+    const r = await conversaoDeEtapaMetaHandler.handle(
+      mudouDeEtapa({
+        event_type: "ad_conversion.birth_backfill_requested",
+        payload: { stage_id: ORCAMENTO, occurred_at: new Date().toISOString() },
+      }),
+    );
+    expect(r).toMatchObject({ status: "skipped", detail: "ja_enviada" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+

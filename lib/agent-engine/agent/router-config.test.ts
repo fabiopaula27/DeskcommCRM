@@ -46,6 +46,19 @@ describe('loadActiveRouter', () => {
 });
 
 describe('loadActiveRouter — provedor do classificador', () => {
+  it('classifier_ia_padrao true vira classifierIaPadrao; ausente não aparece', async () => {
+    const com = await loadActiveRouter(poolSeq([
+      { rows: [{ id: 'r1', name: 'X', config: { classifier_ia_padrao: true }, fallback_agent_id: null }] },
+      { rows: [] },
+    ]), 'org1', 'cs1');
+    expect(com?.classifierIaPadrao).toBe(true);
+    const sem = await loadActiveRouter(poolSeq([
+      { rows: [{ id: 'r1', name: 'X', config: { classifier_ia_padrao: 'sim' }, fallback_agent_id: null }] },
+      { rows: [] },
+    ]), 'org1', 'cs1');
+    expect(sem).not.toHaveProperty('classifierIaPadrao');
+  });
+
   it('lê classifier_provider da config', async () => {
     const pool = poolSeq([
       { rows: [{ id: 'r1', name: 'X', config: { classifier_model: 'gpt-5-mini', classifier_provider: 'openai' }, fallback_agent_id: null }] },

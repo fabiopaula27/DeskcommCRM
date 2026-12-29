@@ -547,8 +547,14 @@ export async function temIaDeSempre(
   cfg: LlmEdgeConfig,
   organizationId: string,
   provider?: string | null,
+  /** Classificador no "Padrão da organização": a IA de sempre é a da instalação. */
+  iaPadrao?: boolean,
 ): Promise<boolean> {
   try {
+    if (iaPadrao === true) {
+      const { lerIaPadraoPeloPool } = await import('../../../ai/ia-padrao');
+      return (await lerIaPadraoPeloPool(db)) !== null;
+    }
     await resolveOrgLlmConfig(db, cfg, organizationId, provider ? { provider } : undefined);
     return true;
   } catch {

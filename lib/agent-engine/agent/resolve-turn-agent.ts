@@ -509,7 +509,7 @@ export async function resolveTurnAgent(
     // é feita aqui, por roteador e com o provedor dele, porque a chave pode sumir
     // depois de o modo ser escolhido na tela.
     const independente = modo === 'sob_demanda' && estadoLido === 'decidindo' &&
-      await (deps.temIaDeSempre ?? temIaDeSempre)(db, llmCfg, input.tenantId, router.classifierProvider);
+      await (deps.temIaDeSempre ?? temIaDeSempre)(db, llmCfg, input.tenantId, router.classifierProvider, router.classifierIaPadrao === true);
     const comparacao = independente ? null : classificar();
     const escolhaIndependente = independente ? await jev.escolha : null;
     const jevConfiavel = vereditoConfiavelDoRoteador(router, escolhaIndependente?.veredito ?? null);

@@ -45,6 +45,7 @@ import {
   type RouterTestResult,
 } from "@/hooks/ai/useRouters";
 import type { ClassifierModelOption } from "@/lib/ai/classifier-models";
+import { OPCAO_IA_PADRAO, rotuloDaIaPadrao } from "@/lib/ai/ia-padrao-tela";
 import type { ChannelSessionLite } from "../../agents/[id]/_components/AgentForm";
 import { useFollowupFlows } from "@/hooks/followup/useFollowupFlows";
 // #2155 — funil/etapa de DESTINO da intenção: o card vai para o funil do produto.
@@ -63,6 +64,8 @@ interface Props {
   channelSessions: ChannelSessionLite[];
   /** Só os modelos que esta organização consegue usar — ver lib/ai/classifier-models. */
   classifierModels: ClassifierModelOption[];
+  /** A IA padrão da instalação (`lerIaPadrao`), ou null quando não configurada. */
+  iaPadrao?: { provider: string; model: string } | null;
 }
 
 interface DraftMember extends RouterMemberInput {
@@ -81,6 +84,7 @@ const AUTO = "__auto__";
  */
 function classifierKeyFrom(config: Record<string, unknown> | null | undefined): string {
   const cfg = config ?? {};
+  if (cfg["classifier_ia_padrao"] === true) return OPCAO_IA_PADRAO;
   const model = cfg["classifier_model"];
   const provider = cfg["classifier_provider"];
   if (typeof model !== "string" || model.trim() === "") return AUTO;
@@ -120,6 +124,7 @@ export function RouterEditorClient({
   agents,
   channelSessions,
   classifierModels,
+  iaPadrao = null,
 }: Props) {
   const t = useT();
   const nextRouter = useNextRouter();
@@ -288,9 +293,11 @@ export function RouterEditorClient({
           // O PATCH mescla `config` com a existente, então mandar só estes dois
           // campos preserva sticky/min_confidence.
           config: {
-            ...(classifier === AUTO
-              ? { classifier_model: null, classifier_provider: null }
-              : { classifier_model: modelId, classifier_provider: provider }),
+            ...(classifier === OPCAO_IA_PADRAO
+              ? { classifier_ia_padrao: true }
+              : classifier === AUTO
+                ? { classifier_ia_padrao: false, classifier_model: null, classifier_provider: null }
+                : { classifier_ia_padrao: false, classifier_model: modelId, classifier_provider: provider }),
             context_message_count: contextMessageCount,
             sender_routes: senderRoutes,
           },
@@ -463,12 +470,16 @@ export function RouterEditorClient({
               <Select
                 value={classifier}
                 onValueChange={setClassifier}
-                disabled={!canManage || classifierModels.length === 0}
+                disabled={!canManage || (classifierModels.length === 0 && !iaPadrao && classifier !== OPCAO_IA_PADRAO)}
               >
                 <SelectTrigger id="router-classifier">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {/* Como no agente: só com IA padrão configurada, ou quando o roteador já está nela. */}
+                  {iaPadrao || classifier === OPCAO_IA_PADRAO ? (
+                    <SelectItem value={OPCAO_IA_PADRAO}>{t("Padrão da organização")}</SelectItem>
+                  ) : null}
                   <SelectItem value={AUTO}>
                     {t("Automático — usa o provedor da organização")}
                   </SelectItem>
@@ -483,6 +494,17 @@ export function RouterEditorClient({
                   ))}
                 </SelectContent>
               </Select>
+              {classifier === OPCAO_IA_PADRAO ? (
+                iaPadrao ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("IA fornecida pelo seu plano:")} {rotuloDaIaPadrao(iaPadrao)}
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    {t("A IA padrão não está configurada — fale com o suporte.")}
+                  </p>
+                )
+              ) : null}
               <p className="text-xs text-muted-foreground">
                 {classifierModels.length === 0
                   ? t(

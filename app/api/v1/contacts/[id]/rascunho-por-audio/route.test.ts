@@ -67,6 +67,13 @@ describe("POST rascunho-por-audio", () => {
     expect(j.data.campos).toMatchObject({ titulo: "reunião online amanhã às 15h para fechar a proposta", data: null, hora: null });
   });
 
+  it("tokens do plano esgotados: rascunho à mão, com o motivo para a tela explicar", async () => {
+    const { TokensEsgotadosError } = await import("@/lib/cobranca/gate-de-tokens");
+    respostaDaIa = new TokensEsgotadosError();
+    const j = (await (await pedido("tarefa")).json()) as { data: { iaPreencheu: boolean; motivo?: string } };
+    expect(j.data).toMatchObject({ iaPreencheu: false, motivo: "tokens_esgotados" });
+  });
+
   it("tipo inválido é 400", async () => {
     expect((await pedido("outro")).status).toBe(400);
   });

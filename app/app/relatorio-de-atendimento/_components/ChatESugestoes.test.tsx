@@ -58,6 +58,15 @@ describe("PainelDoChat", () => {
     expect(screen.getByRole("link", { name: "Abrir Credenciais" }).getAttribute("href")).toBe(ROTA_DAS_CREDENCIAIS);
   });
 
+  it("402 tokens_esgotados diz que os tokens do plano acabaram, não 'tente de novo'", async () => {
+    fetchMock.mockResolvedValue(json(402, { error: { code: "tokens_esgotados", message: "x" } }));
+    render(<PainelDoChat {...ctx} />);
+    fireEvent.click(screen.getByRole("button", { name: "Onde estamos perdendo tempo?" }));
+    expect(
+      await screen.findByText("Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços."),
+    ).toBeTruthy();
+  });
+
   it("resposta vazia vira 'tente de novo'", async () => {
     fetchMock.mockResolvedValue(texto());
     render(<PainelDoChat {...ctx} />);

@@ -886,6 +886,16 @@ export const DICIONARIO: Traducoes = {
   "Elegíveis: pelo menos": { es: "Elegibles: al menos" },
   "Elegíveis:": { es: "Elegibles:" },
   "O resto fica para o próximo clique.": { es: "El resto queda para el próximo clic." },
+  "negócio(s) nascido(s) em etapa com regra nunca foram enviados e irão agora.": {
+    es: "negocio(s) creado(s) en etapa con regla nunca se enviaron y se enviarán ahora.",
+  },
+  "nascimento(s) agendado(s).": { es: "creación(es) programada(s)." },
+  "negócio(s) fora do prazo da plataforma (Meta 7 dias, Google 90) não serão enviados.": {
+    es: "negocio(s) fuera del plazo de la plataforma (Meta 7 días, Google 90) no se enviarán.",
+  },
+  "Os tokens de IA do seu plano acabaram. Contrate mais em Configurações › Serviços.": {
+    es: "Los tokens de IA de su plan se agotaron. Contrate más en Configuración › Servicios.",
+  },
   "Compra de outra origem": { es: "Compra de otro origen" },
   "Compra sem clique (telefone)": { es: "Compra sin clic (teléfono)" },
   "Contatos que chegaram no período, com ou sem rastreio de anúncio.": { es: "Contactos que llegaron en el período, con o sin seguimiento de anuncio." },

@@ -34,3 +34,22 @@ export async function etapaDoEvento(
   const id = z.uuid().safeParse((data as { stage_id?: unknown } | null)?.stage_id);
   return id.success ? id.data : null;
 }
+
+/**
+ * O pedido de envio de nascimento que nunca saiu
+ * (`ad_conversion.birth_backfill_requested`, `nascimentos-nao-enviados.ts`)
+ * vira o `lead.created` original: etapa e momento do NASCIMENTO, do payload.
+ * Qualquer outro evento passa intacto. Payload sem etapa/momento válidos vira
+ * `lead.created` sem data — o consumidor ignora (`sem_etapa_ou_data`).
+ */
+export function comoNascimento(row: EventRow): EventRow {
+  if (row.event_type !== "ad_conversion.birth_backfill_requested") return row;
+  const etapa = z.uuid().safeParse(row.payload.stage_id);
+  const quando = z.iso.datetime({ offset: true }).safeParse(row.payload.occurred_at);
+  return {
+    ...row,
+    event_type: "lead.created",
+    payload: etapa.success ? { stage_id: etapa.data } : {},
+    created_at: quando.success ? quando.data : undefined,
+  };
+}

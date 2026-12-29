@@ -10,6 +10,9 @@ import { generateText } from "ai";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { chamarModeloMedido, MENSAGEM_TOKENS_ESGOTADOS, rastroDoModeloResolvido } from "@/lib/ai/chamada-medida";
+import { getSkillsPool } from "@/lib/ai/skills/db";
+import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -87,12 +90,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const pedido = p.data.prompt?.trim();
   try {
-    const r = await generateText({
-      model: modelo.model,
-      system: INSTRUCOES_DO_RESUMO_DA_CONVERSA,
-      prompt: `${pedido ? `Instrução da pessoa: ${pedido}\n\n` : ""}Conversa:\n${transcricao}`,
-      maxOutputTokens: 900,
-    });
+    const r = await chamarModeloMedido(
+      rastroDoModeloResolvido(getSkillsPool(), modelo, {
+        organizationId: orgId,
+        purpose: "draft_suggestion",
+        contactId: (conversa.contact_id as string | null) ?? null,
+      }),
+      () =>
+        generateText({
+          model: modelo.model,
+          system: INSTRUCOES_DO_RESUMO_DA_CONVERSA,
+          prompt: `${pedido ? `Instrução da pessoa: ${pedido}\n\n` : ""}Conversa:\n${transcricao}`,
+          maxOutputTokens: 900,
+        }),
+    );
     const texto = r.text.trim();
     if (!texto) return fail("ai_empty", "A IA não devolveu resumo. Tente de novo.", 502, { requestId });
     await audit({
@@ -106,6 +117,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     });
     return ok({ texto, semMensagens: false, contactId: conversa.contact_id ?? null }, { requestId });
   } catch (err) {
+    if (err instanceof TokensEsgotadosError)
+      return fail("tokens_esgotados", MENSAGEM_TOKENS_ESGOTADOS, 402, { requestId });
     logger.warn("[resumo-da-conversa] falhou", { organization_id: orgId, error: err instanceof Error ? err.message : String(err) });
     return fail("ai_failed", "A IA não respondeu agora. Tente de novo em instantes.", 502, { requestId });
   }

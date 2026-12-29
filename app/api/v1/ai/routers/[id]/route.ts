@@ -18,6 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { senderRoutesSchema } from "@/lib/ai/agents/sender-routes";
 import { MAX_CLASSIFIER_CONTEXT_MESSAGES } from "@/lib/ai/classifier-context";
+import { lerIaPadrao, MENSAGEM_IA_PADRAO_AUSENTE } from "@/lib/ai/ia-padrao";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,10 @@ const patchRouterSchema = z.object({
           c.context_message_count >= 0 &&
           c.context_message_count <= MAX_CLASSIFIER_CONTEXT_MESSAGES),
       "context_message_count deve ser inteiro entre 0 e 16",
+    )
+    .refine(
+      (c) => c?.classifier_ia_padrao === undefined || typeof c.classifier_ia_padrao === "boolean",
+      "classifier_ia_padrao deve ser booleano",
     ),
 });
 
@@ -164,6 +169,19 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (patch.config !== undefined) {
     const currentConfig = (existing.config ?? {}) as Record<string, unknown>;
     update.config = { ...currentConfig, ...patch.config };
+    // "Padrão da organização" no classificador: mesma régua do agente — só com
+    // a IA padrão da instalação configurada, e o par próprio sai (quem manda é
+    // o da instalação, lido a cada chamada).
+    if (patch.config.classifier_ia_padrao === true) {
+      if ((await lerIaPadrao(admin)) === null)
+        return fail("validation_failed", t(MENSAGEM_IA_PADRAO_AUSENTE), 422, { requestId });
+      update.config = { ...(update.config as Record<string, unknown>), classifier_model: null, classifier_provider: null };
+    }
+    // Modelo próprio escolhido (pela tela ou pela API): o Padrão sai, senão o
+    // modelo gravado seria ignorado em silêncio pelo classificador.
+    else if (typeof patch.config.classifier_model === "string" && patch.config.classifier_model.trim() !== "") {
+      update.config = { ...(update.config as Record<string, unknown>), classifier_ia_padrao: false };
+    }
   }
 
   const mergedConfig = (update.config ?? existing.config ?? {}) as Record<string, unknown>;

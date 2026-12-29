@@ -13,6 +13,9 @@ import { generateText } from "ai";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { chamarModeloMedido, rastroDoModeloResolvido } from "@/lib/ai/chamada-medida";
+import { getSkillsPool } from "@/lib/ai/skills/db";
+import { TokensEsgotadosError } from "@/lib/cobranca/gate-de-tokens";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { LIMITE_DO_AUDIO_BYTES, mimeBase, recusaDoAudio } from "@/lib/contatos/anotacoes";
@@ -77,16 +80,34 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (!modelo) return ok({ transcricao, campos: { ...vazio, titulo: transcricao.slice(0, 200) }, iaPreencheu: false }, { requestId });
 
   try {
-    const r = await generateText({
-      model: modelo.model,
-      system: instrucoesDoRascunho(tipo, agoraNoFuso(new Date(), fuso)),
-      prompt: transcricao,
-      maxOutputTokens: 400,
-    });
+    // Tokens esgotados caem no mesmo catch: o rascunho volta sem IA, à mão.
+    const r = await chamarModeloMedido(
+      rastroDoModeloResolvido(getSkillsPool(), modelo, {
+        organizationId: c.orgId,
+        purpose: "draft_suggestion",
+        contactId: c.contatoId,
+      }),
+      () =>
+        generateText({
+          model: modelo.model,
+          system: instrucoesDoRascunho(tipo, agoraNoFuso(new Date(), fuso)),
+          prompt: transcricao,
+          maxOutputTokens: 400,
+        }),
+    );
     const campos = lerRascunho(r.text, schema);
     return ok({ transcricao, campos: { ...campos, titulo: campos.titulo || transcricao.slice(0, 200) }, iaPreencheu: Boolean(campos.titulo) }, { requestId });
   } catch (err) {
     logger.warn("[rascunho-por-audio] IA falhou", { organization_id: c.orgId, error: err instanceof Error ? err.message : String(err) });
-    return ok({ transcricao, campos: { ...vazio, titulo: transcricao.slice(0, 200) }, iaPreencheu: false }, { requestId });
+    return ok(
+      {
+        transcricao,
+        campos: { ...vazio, titulo: transcricao.slice(0, 200) },
+        iaPreencheu: false,
+        // A tela explica que a cota do plano acabou, em vez de "a IA não preencheu".
+        ...(err instanceof TokensEsgotadosError ? { motivo: "tokens_esgotados" as const } : {}),
+      },
+      { requestId },
+    );
   }
 }
