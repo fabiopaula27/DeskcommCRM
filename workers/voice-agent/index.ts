@@ -51,6 +51,7 @@ import {
 import { AudioSocketCallBridge } from "./audioSocketBridge";
 import { idsDaLinhaDoCanal, uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { chaveDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { getActiveVoiceAgent } from "@/lib/ai/agents";
 import { resolveOrCreateCallerContact, type ContatoDaChamada } from "@/lib/voip/resolve-caller";
 import {
@@ -483,8 +484,10 @@ function startAudioSocketServer() {
 
 // ---------- bootstrap ----------
 
-function assertEnv() {
-  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD", "OPENAI_API_KEY"];
+// A chave da OpenAI não entra aqui: ela pode estar só na tela (ou na
+// credencial da organização), e o boot não pode cair por isso.
+export function assertEnv() {
+  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD"];
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(`[voice-agent] env faltando: ${missing.join(", ")}`);
@@ -534,6 +537,13 @@ export async function handleChannelDestroyed(event: AriEvent) {
 
 function main() {
   assertEnv();
+  void chaveDaInstalacao("openai").then((chave) => {
+    if (chave) return;
+    console.warn(
+      "[voice-agent] sem chave da OpenAI na instalação — cadastre em Admin › Cobrança › IA, " +
+        "em IA › Credenciais da organização ou em OPENAI_API_KEY.",
+    );
+  });
   console.info("[voice-agent] worker iniciado, conectando ao ARI...");
   connectAriEvents(async (event) => {
     try {

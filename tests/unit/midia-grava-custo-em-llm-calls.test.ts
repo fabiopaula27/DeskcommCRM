@@ -23,6 +23,16 @@ const transcribeMedindoDoSvcMock = vi.fn(async () => ({
 const atualizacoesDaMensagem = vi.fn();
 
 const dns = vi.hoisted(() => ({ resposta: [] as Array<{ address: string; family: number }> }));
+// O dublê do Supabase deste arquivo não resolve a leitura de `platform_ai_keys`:
+// sem chave na tela, o resolvedor devolve a do ambiente.
+vi.mock("@/lib/instalacao/chaves-de-ia", () => ({
+  chavesDaInstalacao: async () => ({
+    anthropic: process.env.ANTHROPIC_API_KEY ?? null,
+    openai: process.env.OPENAI_API_KEY ?? null,
+    openrouter: process.env.OPENROUTER_API_KEY ?? null,
+  }),
+}));
+
 vi.mock("node:dns/promises", () => {
   const lookup = vi.fn(async () => dns.resposta);
   return { lookup, default: { lookup } };

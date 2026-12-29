@@ -116,11 +116,20 @@ describe("provedores e resumo", () => {
     mocks.linhas = [{ provider: "openai", api_key_encrypted: "\\xab", ultimos4: "3f9a" }];
     const r = await resumoDasChavesDaInstalacao(ENV);
     expect(r).toEqual([
-      { provider: "anthropic", naTela: false, ultimos4: null, noServidor: false },
-      { provider: "openai", naTela: true, ultimos4: "3f9a", noServidor: true },
-      { provider: "openrouter", naTela: false, ultimos4: null, noServidor: false },
+      { provider: "anthropic", naTela: false, ultimos4: null, noServidor: false, ilegivel: false },
+      { provider: "openai", naTela: true, ultimos4: "3f9a", noServidor: true, ilegivel: false },
+      { provider: "openrouter", naTela: false, ultimos4: null, noServidor: false, ilegivel: false },
     ]);
     expect(JSON.stringify(r)).not.toContain("plain");
+  });
+});
+
+describe("chave salva que não decifra", () => {
+  it("o resumo marca ilegivel em vez de dar a chave como válida", async () => {
+    mocks.linhas = [{ provider: "openai", api_key_encrypted: "\\xab", ultimos4: "3f9a" }];
+    mocks.decrypt.mockResolvedValueOnce(null as unknown as string);
+    const r = await resumoDasChavesDaInstalacao({});
+    expect(r.find((c) => c.provider === "openai")).toMatchObject({ naTela: true, ilegivel: true });
   });
 });
 

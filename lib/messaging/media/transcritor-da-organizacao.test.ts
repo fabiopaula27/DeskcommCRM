@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/instalacao/chaves-de-ia", () => ({
+  chavesDaInstalacao: vi.fn(async () => ({ anthropic: null, openai: "sk-da-tela", openrouter: null })),
+}));
+
 import { transcritorDaOrganizacao, type DepsDoTranscritor } from "./transcritor-da-organizacao";
 
 const transcriber = { transcribe: vi.fn() } as never;
@@ -51,5 +55,15 @@ describe("transcritorDaOrganizacao", () => {
   it("escada que lança vira motivo, não exceção", async () => {
     const r = await transcritorDaOrganizacao("org", deps({ decidir: vi.fn(async () => { throw new Error("boom"); }) as never }));
     expect(r).toEqual({ transcriber: null, motivo: "boom" });
+  });
+
+  it("a chave cadastrada pela tela chega ao resolvedor mesmo sem env", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const d = deps();
+    await transcritorDaOrganizacao("org", d);
+    const cfg = vi.mocked(d.resolver).mock.calls[0]![1];
+    expect(cfg.openaiApiKey).toBe("sk-da-tela");
+    expect(cfg.anthropicApiKey).toBeUndefined();
+    vi.unstubAllEnvs();
   });
 });

@@ -761,8 +761,9 @@ if (
   console.warn(
     "[env] Nenhuma chave de IA configurada no ambiente " +
       "(AI_GATEWAY_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY ou OPENAI_API_KEY). " +
-      "Isto não prova que o agente está sem credencial: cada organização pode ter uma chave " +
-      "cadastrada em IA › Credenciais. A falta real só é conhecida quando a resolução completa " +
+      "Isto não prova que o agente está sem credencial: a chave da instalação pode estar " +
+      "cadastrada pela tela (Admin › Cobrança › IA), e cada organização pode ter a sua em " +
+      "IA › Credenciais. A falta real só é conhecida quando a resolução completa " +
       "do turno não encontra chave em nenhum degrau.",
   );
 }
@@ -783,9 +784,10 @@ if (
 if (!env.OPENAI_API_KEY) {
   console.warn(
     "[env] OPENAI_API_KEY ausente — ela é o ÚLTIMO degrau da escada de chave da OpenAI " +
-      "(preparo de material do acervo e transcrição de áudio). Se alguma organização já " +
-      "cadastrou a chave em IA › Credenciais, os dois seguem funcionando por ela; se não " +
-      "cadastrou nenhuma, ambos ficam parados até que alguém cadastre — pela tela ou aqui.",
+      "(preparo de material do acervo e transcrição de áudio). Ela também pode ser cadastrada " +
+      "pela tela (Admin › Cobrança › IA). Se alguma organização já cadastrou a chave em " +
+      "IA › Credenciais, os dois seguem funcionando por ela; se não há chave em lugar nenhum, " +
+      "ambos ficam parados até que alguém cadastre — pela tela ou aqui.",
   );
 }
 if (!env.IMPERSONATE_COOKIE_SECRET || env.IMPERSONATE_COOKIE_SECRET.length < 32) {

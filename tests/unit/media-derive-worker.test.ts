@@ -117,6 +117,10 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
   })),
 }));
 
+vi.mock("@/lib/instalacao/chaves-de-ia", () => ({
+  chavesDaInstalacao: vi.fn(async () => ({ anthropic: null, openai: "sk-da-tela", openrouter: null })),
+}));
+
 import { deriveMessageMedia, MARCADOR_NAO_LIDA } from "@/workers/media-derive-worker";
 import { deriveMediaText } from "@/lib/messaging/media/derive";
 import { DETALHE_TECNICO } from "@/lib/event-log/aviso-de-evento-morto";
@@ -201,6 +205,13 @@ describe("deriveMessageMedia", () => {
       "image/jpeg",
       expect.anything(),
     );
+  });
+
+  it("a chave cadastrada pela tela chega ao resolvedor mesmo sem env", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    await deriveMessageMedia({ organization_id: "org1", payload: { message_id: "msg1" } } as never);
+    expect(vi.mocked(resolveOrgLlmConfig).mock.calls[0]?.[1]).toMatchObject({ openaiApiKey: "sk-da-tela" });
+    vi.unstubAllEnvs();
   });
 
   it("baixa a mídia, deriva e grava ready", async () => {

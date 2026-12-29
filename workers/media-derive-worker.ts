@@ -18,6 +18,7 @@ import {
   normalizarErro,
 } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { normalizarChaveDeOrcamento } from "@/lib/agent-engine/edge/llm/orcamento";
+import { chavesDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { chaveDeOrcamentoDaInstalacao } from "@/lib/instalacao/comportamento";
 import {
   resolveOrgLlmConfig,
@@ -250,15 +251,16 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     const buffer = Buffer.from(await dl.data.arrayBuffer());
 
     // Credencial BYOK da org p/ visão (imagem).
+    const chaves = await chavesDaInstalacao();
     const llmCfg: LlmEdgeConfig = {
-      anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-      openaiApiKey: process.env.OPENAI_API_KEY,
+      anthropicApiKey: chaves.anthropic ?? undefined,
+      openaiApiKey: chaves.openai ?? undefined,
       // Sem esta linha, a instalação que escolheu OpenRouter no install.sh (a
       // primeira opção do menu) não tem chave nenhuma que este seam aceite:
       // toda derivação de mídia lança LlmNotConfiguredError ANTES de chegar ao
       // aviso, e o desfecho é 5 tentativas, media_derived_status='failed' e
       // ZERO avisos na Central — só um logger.error no log do contêiner.
-      openrouterApiKey: process.env.OPENROUTER_API_KEY,
+      openrouterApiKey: chaves.openrouter ?? undefined,
       cacheTtl: "1h",
     };
 

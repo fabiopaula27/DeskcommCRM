@@ -144,6 +144,7 @@ export interface ChaveDeIaNaTela {
   naTela: boolean;
   ultimos4: string | null;
   noServidor: boolean;
+  ilegivel: boolean;
 }
 
 /**
@@ -264,6 +265,9 @@ function LinhaDaChave({ chave, ehDaIaPadrao }: { chave: ChaveDeIaNaTela; ehDaIaP
             </Button>
           )}
         </div>
+      )}
+      {chave.ilegivel && (
+        <p className="text-xs text-destructive">{t("Não foi possível ler a chave salva — salve de novo.")}</p>
       )}
       {!chave.naTela && chave.noServidor && (
         <p className="text-xs text-muted-foreground">{t("Hoje vale a chave do servidor. A colada aqui passa a valer no lugar dela.")}</p>

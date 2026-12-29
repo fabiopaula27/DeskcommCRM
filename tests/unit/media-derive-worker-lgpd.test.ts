@@ -53,6 +53,16 @@ let gravacoesEfetivas: Record<string, unknown>[];
 /** Emula o corpo sentinela que a anonimização grava na mensagem. */
 const BODY_ANONIMIZADO = "[mensagem anonimizada]";
 
+// O dublê do Supabase deste arquivo não resolve a leitura de `platform_ai_keys`:
+// sem chave na tela, o resolvedor devolve a do ambiente.
+vi.mock("@/lib/instalacao/chaves-de-ia", () => ({
+  chavesDaInstalacao: async () => ({
+    anthropic: process.env.ANTHROPIC_API_KEY ?? null,
+    openai: process.env.OPENAI_API_KEY ?? null,
+    openrouter: process.env.OPENROUTER_API_KEY ?? null,
+  }),
+}));
+
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: string) => {

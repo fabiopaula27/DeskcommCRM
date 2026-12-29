@@ -20467,6 +20467,7 @@ export const DICIONARIO: Traducoes = {
   "Tempos": { es: "Tiempos" },
   "h": { es: "h" },
   "s": { es: "s" },
+  "Não foi possível ler a chave salva — salve de novo.": { es: "No se pudo leer la clave guardada: guárdela de nuevo." },
 };
 
 /**

@@ -192,6 +192,8 @@ export interface ResumoDaChaveDeIa {
   ultimos4: string | null;
   /** Há variável de ambiente para o provedor. */
   noServidor: boolean;
+  /** Há chave salva pela tela, mas ela não decifrou — não está em uso. */
+  ilegivel: boolean;
 }
 
 /** O que a tela pode mostrar: nunca a chave, só os 4 últimos e a origem. */
@@ -206,6 +208,7 @@ export async function resumoDasChavesDaInstalacao(
       naTela: t !== undefined,
       ultimos4: t?.ultimos4 ?? null,
       noServidor: daEnv(provider, fonte) !== null,
+      ilegivel: t !== undefined && t.chave === null,
     };
   });
 }

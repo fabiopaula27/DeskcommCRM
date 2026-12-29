@@ -28,6 +28,7 @@
 
 import WebSocket from "ws";
 import type { Socket } from "node:net";
+import { chaveDaInstalacaoSync } from "@/lib/instalacao/chaves-de-ia";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
 import { esperaDaVez } from "./espera-da-vez";
@@ -193,7 +194,9 @@ export class AudioSocketCallBridge {
     private ctx: AudioSocketCallContext,
   ) {
     this.realtimeModel = ctx.voiceModel ?? REALTIME_MODEL_FALLBACK;
-    const apiKey = ctx.apiKey || process.env.OPENAI_API_KEY!;
+    // Síncrona porque é o construtor; o cache já foi aquecido por quem montou o
+    // agente (`getActiveVoiceAgent`, lib/ai/agents.ts).
+    const apiKey = ctx.apiKey || (chaveDaInstalacaoSync("openai") ?? "");
     const realtimeUrl = `wss://api.openai.com/v1/realtime?model=${this.realtimeModel}`;
     this.realtimeWs = new WebSocket(realtimeUrl, {
       headers: { Authorization: `Bearer ${apiKey}` },

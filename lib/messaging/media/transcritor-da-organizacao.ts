@@ -8,6 +8,7 @@
 import type pg from "pg";
 
 import { resolveOrgLlmConfig, type LlmEdgeConfig } from "@/lib/agent-engine/edge/llm/credentials";
+import { chavesDaInstalacao } from "@/lib/instalacao/chaves-de-ia";
 import { decidirTranscricao } from "@/lib/messaging/media/escada-de-transcricao";
 import type { TranscriptionProvider } from "@/lib/messaging/media/transcription";
 
@@ -22,17 +23,18 @@ export interface DepsDoTranscritor {
   pool: () => pg.Pool;
 }
 
-export function llmCfgDoAmbiente(): LlmEdgeConfig {
+export async function llmCfgDaInstalacao(): Promise<LlmEdgeConfig> {
+  const chaves = await chavesDaInstalacao();
   return {
-    anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-    openaiApiKey: process.env.OPENAI_API_KEY,
-    openrouterApiKey: process.env.OPENROUTER_API_KEY,
+    anthropicApiKey: chaves.anthropic ?? undefined,
+    openaiApiKey: chaves.openai ?? undefined,
+    openrouterApiKey: chaves.openrouter ?? undefined,
     cacheTtl: "1h",
   };
 }
 
 export async function transcritorDaOrganizacao(orgId: string, deps: DepsDoTranscritor): Promise<Transcritor> {
-  const cfg = llmCfgDoAmbiente();
+  const cfg = await llmCfgDaInstalacao();
   try {
     let conversa: Awaited<ReturnType<typeof resolveOrgLlmConfig>> | null = null;
     try {

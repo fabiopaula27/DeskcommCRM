@@ -48,7 +48,7 @@ describe("a chave da OpenRouter chega ao seam", () => {
     // decifragem AES — está coberto no invariante com Postgres real. Aqui o
     // alvo é a existência do RAMO, que é o que faltava.
     const fonte = readFileSync("lib/agent-engine/edge/llm/credentials.ts", "utf8");
-    expect(fonte).toMatch(/provider === 'openrouter' && cfg\.openrouterApiKey/);
+    expect(fonte).toMatch(/OPENROUTER_API_KEY: cfg\.openrouterApiKey/);
   });
 });
 
@@ -111,7 +111,7 @@ describe("o worker de mídia obedece ao painel", () => {
 
   it("a chave da OpenRouter é passada ao seam da derivação", () => {
     const fonte = readFileSync("workers/media-derive-worker.ts", "utf8");
-    expect(fonte).toMatch(/openrouterApiKey: process\.env\.OPENROUTER_API_KEY/);
+    expect(fonte).toMatch(/openrouterApiKey: chaves\.openrouter\b/);
   });
 });
 
