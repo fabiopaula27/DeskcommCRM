@@ -244,7 +244,7 @@ export function ServicosDaInstalacao({
           </p>
           {servicos.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {t("Nenhum serviço ainda. Crie o primeiro no formulário: as empresas o veem em Configurações › Serviços.")}
+              {t("Nenhum serviço ainda. Crie o primeiro no formulário: as empresas o veem em Serviços › Contratar serviços.")}
             </p>
           ) : (
             <ul className="space-y-2">

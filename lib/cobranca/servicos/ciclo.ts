@@ -178,7 +178,7 @@ export async function rodarCicloDeServicos(admin: SupabaseClient, deps: Dependen
         kind: "cobranca",
         severity: "warn",
         title: `Serviço suspenso por falta de pagamento: ${linha.nome_snapshot}`,
-        body: "A mensalidade deste serviço venceu há mais de 7 dias. Pague em Configurações › Serviços para reativar.",
+        body: "A mensalidade deste serviço venceu há mais de 7 dias. Pague em Serviços › Contratar serviços para reativar.",
         ref_kind: "servico_suspenso",
         ref_id: linha.id,
       });

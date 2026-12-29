@@ -11,7 +11,7 @@ import { ServicosDoCliente } from "./_cliente";
 export const dynamic = "force-dynamic";
 
 /**
- * Configurações › Serviços (migration 9141): o catálogo que o revendedor
+ * Serviços › Contratar serviços (migration 9141): o catálogo que o revendedor
  * cadastrou em Cobrança › Serviços e as contratações da empresa. Admin da
  * organização, como Plano e cobrança. Com a cobrança desligada na instalação,
  * a tela diz que não há serviços — sem 404, porque a porta é fixa no menu.

@@ -46,7 +46,7 @@ describe("traduzirLimiteDoPlano", () => {
 
   it("as duas frases têm espanhol", () => {
     expect(mensagemDoLimite("assentos", 5, "es")).toBe(
-      "Tu plan permite 5 personas y todas las plazas están ocupadas. Revoca el acceso de alguien en Equipo o cambia de plan en Configuración › Plan y facturación. Contrata usuarios adicionales en Configuración › Servicios.",
+      "Tu plan permite 5 personas y todas las plazas están ocupadas. Revoca el acceso de alguien en Equipo o cambia de plan en Configuración › Plan y facturación. Contrata usuarios adicionales en Servicios › Contratar servicios.",
     );
     expect(mensagemDoLimite("canais", 1, "es")).toBe(
       "Tu plan permite 1 número conectado. Elimina un número en Conexiones o cambia de plan en Configuración › Plan y facturación.",
@@ -55,7 +55,7 @@ describe("traduzirLimiteDoPlano", () => {
 
   it("teto 1 fala no singular — plano de uma pessoa só é comum, e '1 pessoas' é a tela dizendo que ninguém a leu", () => {
     expect(mensagemDoLimite("assentos", 1, "pt-BR")).toBe(
-      "Seu plano permite 1 pessoa e a vaga está ocupada. Revogue o acesso de alguém em Equipe ou troque de plano em Configurações › Plano e cobrança. Contrate usuários adicionais em Configurações › Serviços.",
+      "Seu plano permite 1 pessoa e a vaga está ocupada. Revogue o acesso de alguém em Equipe ou troque de plano em Configurações › Plano e cobrança. Contrate usuários adicionais em Serviços › Contratar serviços.",
     );
     expect(mensagemDoLimite("canais", 1, "pt-BR")).toBe(
       "Seu plano permite 1 número conectado. Exclua um número em Conexões ou troque de plano em Configurações › Plano e cobrança.",
@@ -65,8 +65,8 @@ describe("traduzirLimiteDoPlano", () => {
 
 describe("menu Serviços (9141)", () => {
   it("mensagem de assentos aponta para Serviços (pt e es) e a ação leva à tela", () => {
-    expect(mensagemDoLimite("assentos", 3, "pt-BR")).toMatch(/Contrate usuários adicionais em Configurações › Serviços\.$/);
-    expect(mensagemDoLimite("assentos", 3, "es")).toMatch(/Contrata usuarios adicionales en Configuración › Servicios\.$/);
+    expect(mensagemDoLimite("assentos", 3, "pt-BR")).toMatch(/Contrate usuários adicionais em Serviços › Contratar serviços\.$/);
+    expect(mensagemDoLimite("assentos", 3, "es")).toMatch(/Contrata usuarios adicionales en Servicios › Contratar servicios\.$/);
     expect(traduzirLimiteDoPlano("limite_do_plano:assentos:3", "pt-BR")?.acao).toEqual({ href: "/app/settings/servicos" });
   });
 

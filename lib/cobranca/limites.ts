@@ -52,7 +52,7 @@ const FRASE_DO_LIMITE: Record<RecursoComLimite, { um: string; varios: string }> 
 };
 
 // Menu Serviços (9141): a vaga a mais se contrata, sem trocar de plano.
-export const FRASE_DOS_SERVICOS = "Contrate usuários adicionais em Configurações › Serviços.";
+export const FRASE_DOS_SERVICOS = "Contrate usuários adicionais em Serviços › Contratar serviços.";
 export const HREF_DOS_SERVICOS = "/app/settings/servicos";
 
 export function mensagemDoLimite(recurso: RecursoComLimite, limite: number, idioma: Idioma): string {

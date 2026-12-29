@@ -18,7 +18,7 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
  * Doutrina: docs/doctrine/sistema-vivo.md — "por qual porta se chega até mim?"
  */
 
-export type NavGroupId = "atendimento" | "crm" | "ia" | "canais" | "analise" | "organizacao";
+export type NavGroupId = "atendimento" | "crm" | "ia" | "canais" | "analise" | "servicos" | "organizacao";
 
 export interface NavGroup {
   id: NavGroupId;
@@ -95,6 +95,8 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "ia", label: "Agente de IA", hub: { href: "/app/ai", label: "Ver tudo em IA" } },
   { id: "canais", label: "Canais" },
   { id: "analise", label: "Análise", hub: { href: "/app/analise", label: "Ver tudo em Análise" } },
+  // Um destino só, sempre no sidebar: o cliente contrata tokens, vagas e serviços sem abrir Configurações.
+  { id: "servicos", label: "Serviços" },
   {
     id: "organizacao",
     label: "Organização",
@@ -1196,15 +1198,16 @@ export const NAV_CATALOG = [
     minRole: "admin",
   },
   {
-    // Menu Serviços (9141): a mensagem do limite de assentos manda para
-    // "Configurações › Serviços" — o item precisa ter esse nome.
+    // Menu Serviços (9141): as mensagens de limite e de suspensão mandam para
+    // "Serviços › Contratar serviços" — o grupo e o item precisam ter esses nomes.
     href: "/app/settings/servicos",
-    label: "Serviços",
+    label: "Contratar serviços",
     description: "Contrate tokens, usuários adicionais e serviços do seu fornecedor.",
     icon: "ShoppingBag",
-    group: "organizacao",
-    section: "Sua empresa",
+    group: "servicos",
     minRole: "admin",
+    sidebar: true,
+    modulo: "cobranca",
   },
   {
     href: "/app/lgpd/requests",
