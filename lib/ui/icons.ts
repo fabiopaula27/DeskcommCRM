@@ -119,6 +119,7 @@ export {
   Lock,
   LockOpen,
   Receipt,
+  ShoppingBag,
   Tag,
   Question,
   Keyboard,

@@ -1196,6 +1196,17 @@ export const NAV_CATALOG = [
     minRole: "admin",
   },
   {
+    // Menu Serviços (9141): a mensagem do limite de assentos manda para
+    // "Configurações › Serviços" — o item precisa ter esse nome.
+    href: "/app/settings/servicos",
+    label: "Serviços",
+    description: "Contrate tokens, usuários adicionais e serviços do seu fornecedor.",
+    icon: "ShoppingBag",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     href: "/app/lgpd/requests",
     label: "LGPD",
     description: "Pedidos de exportação e exclusão de dados feitos por clientes.",

@@ -4332,3 +4332,15 @@ funções copiáveis com `credential_id` nulo — regra única em `lib/ai/molde-
 
 Não provado: que a primeira chamada de IA da empresa nova sai com a chave da instalação (o
 painel mostra modelo e origem, não faz chamada paga).
+
+## J69 — Contratar um serviço do revendedor pelo menu Serviços `[P1]` (2026-12-29)
+
+| # | Passo | Esperado | Status |
+|---|---|---|---|
+| J69.1 | Admin da empresa abre Configurações › Serviços | vê os serviços para todas as empresas e os só dela; não vê o de outra empresa nem o arquivado | **não medido pela tela localmente** — `tests/e2e/servicos-contratar.spec.ts` (em `FORA_DO_CI`: o dublê da Stripe não aceita `price_data.product_data`) |
+| J69.2 | "Contratar" abre o pagamento do provedor com `Idempotency-Key` própria | duplo clique não cria duas contratações | **PASS (unit)** — `app/app/settings/servicos/_cliente.test.tsx`, rotas em `app/api/v1/cobranca/servicos/` |
+| J69.3 | Pagamento confirmado aplica o efeito uma vez (tokens, assento, outro) | o assento soma no limite do plano; repetir a reconciliação não aplica de novo | **PASS (unit)** — `lib/cobranca/servicos/reconciliar.test.ts`; **CI `invariants`** — `tests/invariants/cobranca-servicos.test.ts` |
+| J69.4 | Serviço mensal gera a cobrança do ciclo seguinte e cancela no fim | sem cobrança nova depois de `cancelar_no_fim` | **PASS (unit)** — `lib/cobranca/servicos/ciclo.test.ts` |
+| J69.5 | Limite de assentos estourado aponta para Serviços | a recusa leva link para `/app/settings/servicos` | **PASS (unit)** — `lib/cobranca/limites.test.ts` |
+
+Não provado: o pagamento de ponta a ponta pela tela com provedor real ou dublê.

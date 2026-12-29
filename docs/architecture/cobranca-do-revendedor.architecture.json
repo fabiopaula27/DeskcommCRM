@@ -64,7 +64,12 @@
     { "id": "cronCobranca", "lane": "app", "col": 7, "type": "api", "label": "cron api/v1/cron/cobranca (43 * * * *, scheduler)", "sublabel": "reconciliação de 6 h; régua; 80% da IA; audit cobranca.rodada só com efeito" },
     { "id": "rotasCliente", "lane": "app", "col": 4, "type": "api", "label": "api/v1/cobranca/assinatura/{checkout,sincronizar,plano,cancelar,gerenciar}", "sublabel": "admin da org; permiteOrgSuspensa; checkout em 3 fases" },
     { "id": "hub", "lane": "cliente", "col": 5, "type": "ui", "label": "/account-suspended › Pagar agora · Já paguei", "sublabel": "PainelDaAssinatura no hub do suspenso por cobrança" },
-    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" }
+    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" },
+    {"id": "telaServicos", "lane": "cliente", "col": 3, "type": "ui", "label": "/app/settings/servicos", "sublabel": "app/app/settings/servicos/_cliente.tsx — menu Serviços (9141)"},
+    {"id": "servicos", "lane": "app", "col": 4, "type": "service", "label": "lib/cobranca/servicos", "sublabel": "contratar · reconciliar (efeito uma vez) · ciclo mensal"},
+    {"id": "tabelasServicos", "lane": "db", "col": 4, "type": "table", "label": "cobranca_servicos[_contratacoes|_pagamentos]", "sublabel": "migration 9141; escrita só service_role"},
+    {"id": "tokensExtras", "lane": "db", "col": 5, "type": "table", "label": "cobranca_tokens_extras", "sublabel": "crédito origem='servico'"}
+
   ],
   "edges": [
     { "id": "e1", "from": "acaoModulo", "to": "platformConfig", "label": "gravarModulo" },
@@ -160,7 +165,19 @@
     { "id": "e91", "from": "billing", "to": "asaas", "label": "Assinar com CPF/CNPJ (vai ao Asaas, não ao banco); Pagar agora abre a fatura (invoiceUrl)" },
     { "id": "e92", "from": "hub", "to": "asaas", "label": "Pagar agora abre a fatura do Asaas" },
     { "id": "e93", "from": "telaConexao", "to": "asaas", "label": "webhook manual: passo a passo copiável, token mostrado uma vez" },
-    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" }
+    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" },
+    {"id": "es1", "from": "telaServicos", "to": "servicos", "label": "contratar / sincronizar"},
+    {"id": "es2", "from": "itens", "to": "telaServicos", "label": "aviso leva ao menu Serviços"},
+    {"id": "es3", "from": "telaCobranca", "to": "tabelasServicos", "label": "aba Serviços: catálogo"},
+    {"id": "es4", "from": "servicos", "to": "tabelasServicos", "label": "contratação + pagamento"},
+    {"id": "es5", "from": "servicos", "to": "adaptador", "label": "iniciar/lerPagamentoAvulso"},
+    {"id": "es6", "from": "sinalHandler", "to": "servicos", "label": "reconciliarPagamentosDaOrg"},
+    {"id": "es7", "from": "cronCobranca", "to": "servicos", "label": "rodarCicloDeServicos"},
+    {"id": "es8", "from": "servicos", "to": "tokensExtras", "label": "efeito tokens"},
+    {"id": "es9", "from": "tokensExtras", "to": "runModel", "label": "saldo de tokens"},
+    {"id": "es10", "from": "tabelasServicos", "to": "fnLimite", "label": "assentos + usuario_adicional ativo"},
+    {"id": "es11", "from": "servicos", "to": "itens", "label": "aviso servico_contratado/suspenso"}
+
   ],
   "cards": [
     {

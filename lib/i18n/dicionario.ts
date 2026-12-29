@@ -20499,6 +20499,18 @@ export const DICIONARIO: Traducoes = {
   "Única": { es: "Única" },
   "à vista": { es: "al contado" },
   "Contrate usuários adicionais em Configurações › Serviços.": { es: "Contrata usuarios adicionales en Configuración › Servicios." },
+  "Contrate tokens, usuários adicionais e serviços do seu fornecedor.": { es: "Contrata tokens, usuarios adicionales y servicios de tu proveedor." },
+  "Nenhum serviço disponível nesta instalação.": { es: "No hay servicios disponibles en esta instalación." },
+  "Cancelamento registrado.": { es: "Cancelación registrada." },
+  "Não foi possível carregar os serviços.": { es: "No se pudieron cargar los servicios." },
+  "O pagamento ainda não foi configurado pelo seu fornecedor. Os serviços aparecem aqui, mas a contratação fica disponível quando ele terminar.": { es: "Tu proveedor todavía no configuró el pago. Los servicios aparecen aquí, pero la contratación estará disponible cuando termine." },
+  "O provedor de pagamento exige para emitir a cobrança. Não guardamos este número.": { es: "El proveedor de pago lo exige para emitir el cobro. No guardamos este número." },
+  "Nenhum serviço disponível no momento.": { es: "No hay servicios disponibles por el momento." },
+  "Abrindo pagamento…": { es: "Abriendo el pago…" },
+  "Contratar": { es: "Contratar" },
+  "Meus serviços": { es: "Mis servicios" },
+  "Você ainda não contratou nenhum serviço.": { es: "Todavía no contrataste ningún servicio." },
+  "Continua ativo até {data}.": { es: "Sigue activo hasta el {data}." },
 };
 
 /**
