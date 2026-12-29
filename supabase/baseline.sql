@@ -77169,6 +77169,188 @@ create trigger trg_platform_ai_keys_updated_at
 notify pgrst, 'reload schema';
 -- ---- fim chaves de IA da instalação pela tela (migration 9140) ----
 
+-- ---- menu de serviços (migration 9141) ----
+-- ANTES da varredura de anon: cria função.
+-- Catálogo do revendedor (escopo de INSTALAÇÃO, com visibilidade opcional por
+-- organização), contratações e pagamentos avulsos por organização. Escrita só
+-- service_role; leitura pela sessão filtrada por RLS. O efeito do pagamento é
+-- aplicado uma vez, guardado por `efeito_aplicado_em` (lib/cobranca/servicos/).
+create table if not exists public.cobranca_servicos (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (char_length(nome) between 1 and 120),
+  descricao text check (descricao is null or char_length(descricao) <= 2000),
+  preco_cents integer not null check (preco_cents > 0),
+  currency text not null default 'BRL' check (currency = 'BRL'),
+  cobranca text not null check (cobranca in ('unica', 'mensal')),
+  parcelas_max smallint not null default 1 check (parcelas_max between 1 and 12),
+  efeito text not null check (efeito in ('tokens', 'usuario_adicional', 'outro')),
+  tokens_quantidade bigint,
+  organizacao_alvo uuid references public.organizations(id) on delete cascade,
+  arquivado_em timestamptz,
+  criado_por uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.cobranca_servicos drop constraint if exists cobranca_servicos_tokens_coerente;
+alter table public.cobranca_servicos add constraint cobranca_servicos_tokens_coerente
+  check ((efeito = 'tokens') = (tokens_quantidade is not null and tokens_quantidade > 0));
+alter table public.cobranca_servicos drop constraint if exists cobranca_servicos_parcelas_so_unica;
+alter table public.cobranca_servicos add constraint cobranca_servicos_parcelas_so_unica
+  check (cobranca = 'unica' or parcelas_max = 1);
+comment on table public.cobranca_servicos is
+  'Catálogo de serviços do revendedor (migration 9141). organizacao_alvo null = todas as empresas. Arquivar é lógico e não cancela contratações. Escrita só service_role.';
+
+alter table public.cobranca_servicos enable row level security;
+drop policy if exists cobranca_servicos_select_visiveis on public.cobranca_servicos;
+create policy cobranca_servicos_select_visiveis on public.cobranca_servicos
+  for select to authenticated
+  using (arquivado_em is null
+         and (organizacao_alvo is null or organizacao_alvo in (select public.fn_user_org_ids())));
+revoke all on public.cobranca_servicos from anon, authenticated;
+grant select on public.cobranca_servicos to authenticated;
+grant select, insert, update, delete on public.cobranca_servicos to service_role;
+
+drop trigger if exists trg_cobranca_servicos_touch on public.cobranca_servicos;
+create trigger trg_cobranca_servicos_touch
+  before update on public.cobranca_servicos
+  for each row execute function public.fn_touch_updated_at();
+
+create table if not exists public.cobranca_servicos_contratacoes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  servico_id uuid not null references public.cobranca_servicos(id) on delete restrict,
+  situacao text not null default 'aguardando_pagamento'
+    check (situacao in ('aguardando_pagamento', 'ativa', 'suspensa', 'cancelada', 'concluida')),
+  cobranca text not null check (cobranca in ('unica', 'mensal')),
+  efeito text not null check (efeito in ('tokens', 'usuario_adicional', 'outro')),
+  nome_snapshot text not null,
+  preco_cents_snapshot integer not null check (preco_cents_snapshot > 0),
+  tokens_snapshot bigint,
+  parcelas smallint not null default 1 check (parcelas between 1 and 12),
+  proximo_vencimento date,
+  cancelar_no_fim boolean not null default false,
+  entregue_em timestamptz,
+  criado_por uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists idx_cobranca_servicos_contratacoes_org_situacao
+  on public.cobranca_servicos_contratacoes (organization_id, situacao);
+create index if not exists idx_cobranca_servicos_contratacoes_servico
+  on public.cobranca_servicos_contratacoes (servico_id);
+comment on table public.cobranca_servicos_contratacoes is
+  'Contratação de um serviço por uma empresa (migration 9141). Snapshots de nome/preço/tokens: o ciclo mensal cobra o snapshot. Escrita só service_role.';
+
+alter table public.cobranca_servicos_contratacoes enable row level security;
+drop policy if exists tenant_isolation_cobranca_servicos_contratacoes_select on public.cobranca_servicos_contratacoes;
+create policy tenant_isolation_cobranca_servicos_contratacoes_select on public.cobranca_servicos_contratacoes
+  for select to authenticated using (organization_id in (select public.fn_user_org_ids()));
+revoke all on public.cobranca_servicos_contratacoes from anon, authenticated;
+grant select on public.cobranca_servicos_contratacoes to authenticated;
+grant select, insert, update, delete on public.cobranca_servicos_contratacoes to service_role;
+
+drop trigger if exists trg_cobranca_servicos_contratacoes_touch on public.cobranca_servicos_contratacoes;
+create trigger trg_cobranca_servicos_contratacoes_touch
+  before update on public.cobranca_servicos_contratacoes
+  for each row execute function public.fn_touch_updated_at();
+
+create table if not exists public.cobranca_servicos_pagamentos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contratacao_id uuid not null references public.cobranca_servicos_contratacoes(id) on delete cascade,
+  provedor text not null,
+  pagamento_ref text not null,
+  url text,
+  valor_cents integer not null check (valor_cents > 0),
+  vencimento date not null,
+  situacao text not null default 'pendente' check (situacao in ('pendente', 'pago', 'encerrado')),
+  efeito_aplicado_em timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists cobranca_servicos_pagamentos_ref
+  on public.cobranca_servicos_pagamentos (provedor, pagamento_ref);
+create unique index if not exists cobranca_servicos_pagamentos_ciclo
+  on public.cobranca_servicos_pagamentos (contratacao_id, vencimento);
+create index if not exists idx_cobranca_servicos_pagamentos_pendentes
+  on public.cobranca_servicos_pagamentos (organization_id) where situacao = 'pendente';
+comment on table public.cobranca_servicos_pagamentos is
+  'Cobrança avulsa de um ciclo de contratação (migration 9141). situacao vem só da releitura no provedor; efeito_aplicado_em é a guarda de aplicação única. Escrita só service_role.';
+
+alter table public.cobranca_servicos_pagamentos enable row level security;
+drop policy if exists tenant_isolation_cobranca_servicos_pagamentos_select on public.cobranca_servicos_pagamentos;
+create policy tenant_isolation_cobranca_servicos_pagamentos_select on public.cobranca_servicos_pagamentos
+  for select to authenticated using (organization_id in (select public.fn_user_org_ids()));
+revoke all on public.cobranca_servicos_pagamentos from anon, authenticated;
+grant select on public.cobranca_servicos_pagamentos to authenticated;
+grant select, insert, update, delete on public.cobranca_servicos_pagamentos to service_role;
+
+drop trigger if exists trg_cobranca_servicos_pagamentos_touch on public.cobranca_servicos_pagamentos;
+create trigger trg_cobranca_servicos_pagamentos_touch
+  before update on public.cobranca_servicos_pagamentos
+  for each row execute function public.fn_touch_updated_at();
+
+-- Assentos adicionais: uma vaga por contratação `usuario_adicional` ativa.
+-- Só service_role (como fn_limite_do_plano): com authenticated, qualquer sessão
+-- contaria os assentos de uma org alheia passando o uuid.
+create or replace function public.fn_assentos_adicionais(p_org uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::integer
+    from public.cobranca_servicos_contratacoes c
+   where c.organization_id = p_org
+     and c.efeito = 'usuario_adicional'
+     and c.situacao = 'ativa';
+$$;
+revoke execute on function public.fn_assentos_adicionais(uuid) from public, anon, authenticated;
+grant execute on function public.fn_assentos_adicionais(uuid) to service_role;
+
+-- fn_limite_do_plano: a última definição (0583) + os assentos adicionais quando o
+-- plano tem teto de pessoas. Tela (lerLimiteDoPlano) e trigger leem o mesmo número.
+create or replace function public.fn_limite_do_plano(p_org uuid, p_recurso text)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_plano public.cobranca_planos%rowtype;
+begin
+  if p_recurso is null or p_recurso not in ('assentos', 'canais', 'ia_usd_cents') then
+    raise exception 'recurso_do_plano_invalido' using errcode = '22023';
+  end if;
+  if not public.fn_cobranca_ligada() then
+    return null;
+  end if;
+  select p.* into v_plano
+    from public.cobranca_assinaturas a
+    join public.cobranca_planos p on p.id = a.plano_id
+   where a.organization_id = p_org;
+  if not found then
+    return null;
+  end if;
+  return case p_recurso
+    when 'assentos' then
+      case when v_plano.max_assentos is null then null
+           else v_plano.max_assentos + public.fn_assentos_adicionais(p_org) end
+    when 'canais' then v_plano.max_canais
+    else v_plano.teto_ia_usd_cents
+  end;
+end;
+$$;
+revoke execute on function public.fn_limite_do_plano(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_limite_do_plano(uuid, text) to service_role;
+
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+notify pgrst, 'reload schema';
+-- ---- fim menu de serviços (migration 9141) ----
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

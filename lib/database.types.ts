@@ -5570,6 +5570,200 @@ export type Database = {
         };
         Relationships: [];
       };
+      cobranca_servicos: {
+        Row: {
+          arquivado_em: string | null;
+          cobranca: string;
+          created_at: string;
+          criado_por: string | null;
+          currency: string;
+          descricao: string | null;
+          efeito: string;
+          id: string;
+          nome: string;
+          organizacao_alvo: string | null;
+          parcelas_max: number;
+          preco_cents: number;
+          tokens_quantidade: number | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          arquivado_em?: string | null;
+          cobranca: string;
+          created_at?: string;
+          criado_por?: string | null;
+          currency?: string;
+          descricao?: string | null;
+          efeito: string;
+          id?: string;
+          nome: string;
+          organizacao_alvo?: string | null;
+          parcelas_max?: number;
+          preco_cents: number;
+          tokens_quantidade?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          arquivado_em?: string | null;
+          cobranca?: string;
+          created_at?: string;
+          criado_por?: string | null;
+          currency?: string;
+          descricao?: string | null;
+          efeito?: string;
+          id?: string;
+          nome?: string;
+          organizacao_alvo?: string | null;
+          parcelas_max?: number;
+          preco_cents?: number;
+          tokens_quantidade?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cobranca_servicos_organizacao_alvo_fkey";
+            columns: ["organizacao_alvo"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cobranca_servicos_contratacoes: {
+        Row: {
+          cancelar_no_fim: boolean;
+          cobranca: string;
+          created_at: string;
+          criado_por: string | null;
+          efeito: string;
+          entregue_em: string | null;
+          id: string;
+          nome_snapshot: string;
+          organization_id: string;
+          parcelas: number;
+          preco_cents_snapshot: number;
+          proximo_vencimento: string | null;
+          servico_id: string;
+          situacao: string;
+          tokens_snapshot: number | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancelar_no_fim?: boolean;
+          cobranca: string;
+          created_at?: string;
+          criado_por?: string | null;
+          efeito: string;
+          entregue_em?: string | null;
+          id?: string;
+          nome_snapshot: string;
+          organization_id: string;
+          parcelas?: number;
+          preco_cents_snapshot: number;
+          proximo_vencimento?: string | null;
+          servico_id: string;
+          situacao?: string;
+          tokens_snapshot?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          cancelar_no_fim?: boolean;
+          cobranca?: string;
+          created_at?: string;
+          criado_por?: string | null;
+          efeito?: string;
+          entregue_em?: string | null;
+          id?: string;
+          nome_snapshot?: string;
+          organization_id?: string;
+          parcelas?: number;
+          preco_cents_snapshot?: number;
+          proximo_vencimento?: string | null;
+          servico_id?: string;
+          situacao?: string;
+          tokens_snapshot?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cobranca_servicos_contratacoes_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cobranca_servicos_contratacoes_servico_id_fkey";
+            columns: ["servico_id"];
+            isOneToOne: false;
+            referencedRelation: "cobranca_servicos";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cobranca_servicos_pagamentos: {
+        Row: {
+          contratacao_id: string;
+          created_at: string;
+          efeito_aplicado_em: string | null;
+          id: string;
+          organization_id: string;
+          pagamento_ref: string;
+          provedor: string;
+          situacao: string;
+          updated_at: string;
+          url: string | null;
+          valor_cents: number;
+          vencimento: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          contratacao_id: string;
+          created_at?: string;
+          efeito_aplicado_em?: string | null;
+          id?: string;
+          organization_id: string;
+          pagamento_ref: string;
+          provedor: string;
+          situacao?: string;
+          updated_at?: string;
+          url?: string | null;
+          valor_cents: number;
+          vencimento: string;
+        };
+        Update: {
+          contratacao_id?: string;
+          created_at?: string;
+          efeito_aplicado_em?: string | null;
+          id?: string;
+          organization_id?: string;
+          pagamento_ref?: string;
+          provedor?: string;
+          situacao?: string;
+          updated_at?: string;
+          url?: string | null;
+          valor_cents?: number;
+          vencimento?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cobranca_servicos_pagamentos_contratacao_id_fkey";
+            columns: ["contratacao_id"];
+            isOneToOne: false;
+            referencedRelation: "cobranca_servicos_contratacoes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cobranca_servicos_pagamentos_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       cobranca_tokens_ciclos: {
         Row: {
           cota: number | null;
@@ -16187,6 +16381,7 @@ export type Database = {
       };
       fn_lgpd_redigir_tool_calls: { Args: { p_tool_calls: Json }; Returns: Json };
       fn_lgpd_rotulo_anonimizado: { Args: { p_contact_id: string }; Returns: string };
+      fn_assentos_adicionais: { Args: { p_org: string }; Returns: number };
       fn_limite_do_plano: { Args: { p_org: string; p_recurso: string }; Returns: number };
       fn_log_event: {
         Args: { p_event_type: string; p_organization_id: string; p_payload?: Json };
