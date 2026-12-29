@@ -94,7 +94,7 @@ export interface CredentialLite {
   created_at: string;
 }
 
-/** "Padrão da organização": nem empresa, nem modelo, nem chave — o turno usa o que a organização já escolheu. */
+/** "Configuração de IA da organização": nem empresa, nem modelo, nem chave — o turno usa o que a organização já escolheu. */
 const EMPRESA_PADRAO = "__padrao__";
 
 const SEM_A_ASSINATURA: readonly string[] = PROVEDORES.map((p) => p.id).filter(
@@ -104,7 +104,7 @@ const SEM_A_ASSINATURA: readonly string[] = PROVEDORES.map((p) => p.id).filter(
 /**
  * A empresa com que a tela abre. Não há coluna de provedor no agente do sistema:
  * ela é derivada — primeiro da chave gravada (a que o runtime de fato usa), depois
- * do prefixo `empresa/modelo` do modelo gravado, senão "Padrão da organização".
+ * do prefixo `empresa/modelo` do modelo gravado, senão "Configuração de IA da organização".
  * Só vale id que `PROVEDORES` conhece; o resto abriria o campo em branco.
  */
 export function empresaInicial(
@@ -517,9 +517,8 @@ export function SystemAgentForm({
                   {iaPadrao || usaIaPadrao ? (
                     <SelectItem value={OPCAO_IA_PADRAO}>{t("Padrão da organização")}</SelectItem>
                   ) : null}
-                  <SelectItem value={EMPRESA_PADRAO}>
-                    {iaPadrao || usaIaPadrao ? t("Configuração de IA da organização") : t("Padrão da organização")}
-                  </SelectItem>
+                  {/* "Padrão da organização" agora é a IA do plano; esta é a config de IA da própria org. */}
+                  <SelectItem value={EMPRESA_PADRAO}>{t("Configuração de IA da organização")}</SelectItem>
                   {PROVEDORES.filter(
                     (p) =>
                       (provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) || p.id === empresa,

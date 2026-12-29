@@ -227,11 +227,11 @@ describe("SystemAgentForm", () => {
       { id: "c-oai", label: "Minha OpenAI", provider: "openai", api_key_last4: "2222", validated_at: "2026-01-01T00:00:00Z", validation_error: null, is_active: true, created_at: "2026-01-01T00:00:00Z" },
     ];
 
-    it("mostra empresa, modelo e chave; sem escolha abre em Padrão da organização", () => {
+    it("mostra empresa, modelo e chave; sem escolha abre em Configuração de IA da organização", () => {
       renderizar({ credentials: CREDS });
       expect(screen.getByText("Empresa de inteligência artificial")).toBeTruthy();
       expect(screen.getByRole("combobox", { name: "Empresa de inteligência artificial" }).textContent).toContain(
-        "Padrão da organização",
+        "Configuração de IA da organização",
       );
     });
 
@@ -248,16 +248,34 @@ describe("SystemAgentForm", () => {
       expect(screen.getByTestId("model-picker").getAttribute("data-provider")).toBe("anthropic");
     });
 
-    it("Padrão da organização grava credential_id null e model null", async () => {
+    it("Configuração de IA da organização grava credential_id null e model null", async () => {
       renderizar({ credentials: CREDS, agent: { ...AGENTE, credential_id: "c-oai", model: "gpt-x" } });
       const empresa = screen.getByRole("combobox", { name: "Empresa de inteligência artificial" });
       await userEvent.click(empresa);
-      await userEvent.click(await screen.findByRole("option", { name: "Padrão da organização" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Configuração de IA da organização" }));
       fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
       await waitFor(() => expect(patchMock).toHaveBeenCalled());
       const body = (patchMock.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
       expect(body.credential_id).toBeNull();
       expect(body.model).toBeNull();
+    });
+
+    it("sem IA padrão, \"Padrão da organização\" não é oferecido", async () => {
+      renderizar({ credentials: CREDS });
+      await userEvent.click(screen.getByRole("combobox", { name: "Empresa de inteligência artificial" }));
+      expect(await screen.findByRole("option", { name: "Configuração de IA da organização" })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: "Padrão da organização" })).toBeNull();
+    });
+
+    it("com IA padrão: \"Padrão da organização\" grava usa_ia_padrao e mostra o par", async () => {
+      renderizar({ credentials: CREDS, iaPadrao: { provider: "anthropic", model: "claude-do-plano" } });
+      await userEvent.click(screen.getByRole("combobox", { name: "Empresa de inteligência artificial" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Padrão da organização" }));
+      expect(screen.getByText(/IA fornecida pelo seu plano:/).textContent).toContain("Anthropic (Claude) · claude-do-plano");
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(patchMock).toHaveBeenCalled());
+      const body = (patchMock.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+      expect(body).toMatchObject({ usa_ia_padrao: true, credential_id: null, model: null });
     });
 
     it("trocar a empresa limpa modelo e chave", async () => {
