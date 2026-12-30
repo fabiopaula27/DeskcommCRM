@@ -161,6 +161,14 @@ describe("importarLoteReceita", () => {
     expect(chaves).toEqual(["cnpj:00000000000001", "cnpj:00000000000003", "cnpj:00000000000004"]);
   });
 
+  it("o lote não apaga a contagem que o botão gravou enquanto ele rodava", async () => {
+    const { db, sqls } = dublê();
+    const c = cliente([{ empresas: [empresa("00000000000001")], proximo: null }]);
+    await importarLoteReceita(db, ORG, campanha(busca()), c, AGORA);
+    const u = sqls.filter((q) => q.sql.includes("update prospecting_campaigns set search")).at(-1)!;
+    expect(u.sql).toContain("search->'contagem'");
+  });
+
   it("no mesmo dia com o limite cheio não chama a API", async () => {
     const { db } = dublê();
     const c = cliente([]);

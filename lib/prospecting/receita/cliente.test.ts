@@ -153,3 +153,24 @@ describe("cliente da Receita", () => {
     expect(auth.kind).toBe("auth");
   });
 });
+
+describe("contarEmpresas", () => {
+  it("chama /v1/empresas/contagem com os mesmos filtros, sem limite nem cursor", async () => {
+    const fn = vi.fn(async () => json({ total: 3420 }));
+    const total = await cli(fn as unknown as typeof fetch).contarEmpresas(f);
+    const [url] = fn.mock.calls[0] as unknown as [string];
+    expect(url).toContain("https://api.exemplo.com/v1/empresas/contagem?");
+    expect(url).toContain("cnae=4711302");
+    expect(url).toContain("uf=SP");
+    expect(url).not.toContain("limite=");
+    expect(url).not.toContain("lcn_segredo");
+    expect(total).toBe(3420);
+  });
+
+  it("404 (API antiga) e resposta torta viram erro tipado", async () => {
+    const e404 = await cli((async () => json({}, 404)) as unknown as typeof fetch).contarEmpresas(f).catch((x) => x);
+    expect(e404).toBeInstanceOf(ReceitaApiError);
+    const torta = await cli((async () => json({ total: "x" })) as unknown as typeof fetch).contarEmpresas(f).catch((x) => x);
+    expect(torta).toBeInstanceOf(ReceitaApiError);
+  });
+});

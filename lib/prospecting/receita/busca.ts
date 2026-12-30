@@ -178,7 +178,9 @@ export async function importarLoteReceita(
       esgotada: esgotou,
     };
     await db.query(
-      "update prospecting_campaigns set search=$3,result_count=coalesce(result_count,0)+$4,skipped_count=coalesce(skipped_count,0)+$5,updated_at=now() where organization_id=$1 and id=$2",
+      // A contagem (`search.contagem`) tem dono próprio (o botão/a criação): o valor do banco
+      // vence o que este lote leu no começo.
+      "update prospecting_campaigns set search=$3::jsonb || case when search ? 'contagem' then jsonb_build_object('contagem',search->'contagem') else '{}'::jsonb end,result_count=coalesce(result_count,0)+$4,skipped_count=coalesce(skipped_count,0)+$5,updated_at=now() where organization_id=$1 and id=$2",
       [org, campanha.id, novo, inseridos - insGravados, pulados - pulGravados],
     );
     insGravados = inseridos;

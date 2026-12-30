@@ -61,6 +61,8 @@ export type MunicipioReceita = z.infer<typeof municipiosSchema>["dados"][number]
 const cnaesSchema = z.object({ dados: z.array(z.object({ codigo: z.number(), descricao: z.string() })) });
 export type CnaeReceita = z.infer<typeof cnaesSchema>["dados"][number];
 
+const contagemSchema = z.object({ total: z.number().int().nonnegative() });
+
 const detalheSchema = empresaSchema.extend({ socios: z.array(socioApiSchema).default([]) });
 
 function validarBaseUrl(bruta: string): string {
@@ -174,6 +176,16 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
     async buscarCnaes(texto: string): Promise<CnaeReceita[]> {
       const q = new URLSearchParams({ q: texto.trim().slice(0, 100) });
       return (await pedir(`/v1/cnaes?${q.toString()}`, cnaesSchema)).dados;
+    },
+    /**
+     * Quantas empresas os filtros alcançam (`GET /v1/empresas/contagem`), sem consumir créditos.
+     * Usa o MESMO `filtrosParaQuery` da listagem; filtro que a API não conhece é ignorado por ela,
+     * então o número é APROXIMADO (≈). API antiga sem a rota responde 404 → `ReceitaApiError`.
+     */
+    async contarEmpresas(f: FiltrosReceita): Promise<number> {
+      const q = filtrosParaQuery(f);
+      const qs = q.toString();
+      return (await pedir(`/v1/empresas/contagem${qs ? `?${qs}` : ""}`, contagemSchema)).total;
     },
     /** Sonda barata: uma página de 1 empresa com os filtros padrão. */
     async testar(): Promise<{ creditosRestantes?: number }> {
