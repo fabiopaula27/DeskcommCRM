@@ -36,7 +36,7 @@ import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { instanteValido, LIMITE_DO_TEXTO, ROTULO_DO_STATUS, STATUS_AGENDADA } from "@/lib/mensagem-agendada/tipos";
 import { CalendarPlus, Trash } from "@/lib/ui/icons";
 
-const ACEITA = "image/*,application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip";
+const ACEITA = "image/*,video/*,application/pdf,audio/*,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip";
 
 interface Props {
   conversationId: string;
