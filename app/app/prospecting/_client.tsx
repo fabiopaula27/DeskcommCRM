@@ -1485,9 +1485,18 @@ export function ProspectingClient({
               </Card>
               {campaign.status === "draft" &&
                 campaign.search_status === "succeeded" &&
-                candidates.length > 0 && (
+                // A Receita só importa empresas DEPOIS de iniciada (o cron só roda campanha
+                // `running`): exigir empresas aqui travava toda busca em "0 empresas".
+                (candidates.length > 0 || ehReceita(campaign.search?.origem)) && (
                   <Card className="p-5">
                     <h2 className="text-lg font-semibold">{t("2. Preparar a abordagem")}</h2>
+                    {ehReceita(campaign.search?.origem) && candidates.length === 0 && (
+                      <p className="mt-1 text-sm font-medium">
+                        {t(
+                          "As empresas são importadas da Receita depois que você iniciar a campanha, aos poucos, nos dias e horários do agendamento. A prévia da busca só confere os filtros e não salva empresas.",
+                        )}
+                      </p>
+                    )}
                     <p className="mt-1 text-sm text-muted-foreground">
                       {t(
                         "A IA usa o agente escolhido para abrir a conversa e atender as respostas. As proteções do canal continuam valendo.",

@@ -214,8 +214,9 @@ describe("Regras e erros", () => {
   it("prévia exige CNAE e UF, como o salvar", async () => {
     renderizar();
     abrirAba("Filtros");
-    const previa = () => screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" });
+    const previa = () => screen.getByRole("button", { name: "Pré-visualizar (amostra)" });
     expect(previa()).toBeDisabled();
+    expect(screen.getByText(/consome créditos da API e não salva empresas/)).toBeVisible();
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     expect(previa()).toBeDisabled();
     await adicionarCnae();
@@ -228,7 +229,7 @@ describe("Regras e erros", () => {
     abrirAba("Filtros");
     fireEvent.click(screen.getByRole("checkbox", { name: "SP" }));
     await adicionarCnae();
-    fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar (amostra + contagem)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar (amostra)" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível pré-visualizar. Confira a conexão e tente de novo.",
     );

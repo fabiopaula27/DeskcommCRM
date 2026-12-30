@@ -608,8 +608,13 @@ export function NovaBuscaReceita({
               disabled={busy || !filtrosFocados}
               onClick={() => void preVisualizar()}
             >
-              {t("Pré-visualizar (amostra + contagem)")}
+              {t("Pré-visualizar (amostra)")}
             </Button>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Cada pré-visualização consome créditos da API e não salva empresas. As empresas só são importadas depois de salvar a busca e iniciar a campanha.",
+              )}
+            </p>
             {previa && (
               <div className="rounded-lg border bg-muted/30 p-3 text-xs">
                 <p className="font-medium">

@@ -750,3 +750,44 @@ describe("Origem e seleção", () => {
     expect(screen.queryByRole("heading", { name: "Imobiliária parcial" })).toBeNull();
   });
 });
+
+describe("Busca na Receita recém-salva (0 empresas)", () => {
+  // A Receita só importa DEPOIS de iniciada (o cron só roda `status='running'`).
+  // Exigir empresas para mostrar o preparo travava toda busca em "Preparar campanha · 0".
+  function receitaVazia() {
+    const f = fixture();
+    f.campaigns = [
+      {
+        ...f.campaigns[1]!,
+        id: COMPLETA,
+        name: "clinica medica",
+        search: { origem: "receita" } as never,
+        config: { funnel_entry: "on_send" } as never,
+        result_count: 0,
+      },
+    ];
+    f.candidates = [];
+    return f;
+  }
+
+  it("mostra o preparo e explica que as empresas chegam depois de iniciar", async () => {
+    api.get.mockImplementation(async () => ({ data: receitaVazia() }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ProspectingClient origem="receita" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "2. Preparar a abordagem" })).toBeVisible();
+    expect(screen.getByText(/importadas da Receita depois que você iniciar/)).toBeVisible();
+  });
+
+  it("busca comum sem empresas continua sem o preparo", async () => {
+    const f = receitaVazia();
+    f.campaigns[0]!.search = BUSCA_NOVA as never;
+    api.get.mockImplementation(async () => ({ data: f }));
+    openPage();
+    expect(await screen.findByRole("heading", { name: "clinica medica" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "2. Preparar a abordagem" })).toBeNull();
+  });
+});
