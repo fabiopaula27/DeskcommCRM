@@ -19,6 +19,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { criarBuscaReceita } from "@/lib/prospecting/receita/busca";
+import { criarClienteReceita } from "@/lib/prospecting/receita/cliente";
+import { atualizarContagemReceita, type ContagemReceita } from "@/lib/prospecting/receita/contagem";
 import { buscaReceitaInputSchema } from "@/lib/prospecting/receita/busca-schema";
 import { credencialOuFalha, headers } from "./_comum";
 
@@ -101,8 +103,26 @@ export async function POST(req: NextRequest) {
         enriquecimento: parsed.data.enriquecimento,
       },
     });
+    // Contagem aproximada: falha (API antiga sem a rota, rede, prazo) vira null e nunca
+    // impede salvar — a campanha já está gravada.
+    let contagem: ContagemReceita | null = null;
+    try {
+      contagem = await atualizarContagemReceita(
+        getRequestPool(),
+        org,
+        campanha.id,
+        parsed.data.filtros,
+        criarClienteReceita(cred.cfg),
+      );
+    } catch (e) {
+      logger.warn("[prospecting.receita] gravar contagem falhou", {
+        error: e instanceof Error ? e.message : String(e),
+        requestId,
+      });
+    }
     return ok(
       {
+        contagem,
         campaign_id: campanha.id,
         name: campanha.name,
         status: campanha.status,
