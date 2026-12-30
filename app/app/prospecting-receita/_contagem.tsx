@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
-import { formatarContagem } from "@/lib/prospecting/receita/contagem";
+import { formatarContagem, pendenteRestanteMs } from "@/lib/prospecting/receita/contagem";
 
 type ComContagem = { contagem?: unknown } & Record<string, unknown>;
 
@@ -15,16 +15,27 @@ function lerContagem(search: ComContagem | null | undefined): { total: number; e
 
 /**
  * "≈ 3.420 empresas com esses filtros". Aproximada: filtro que a API da Receita não conhece é
- * ignorado na contagem. Sem contagem (API antiga ou fora do ar), não mostra nada.
+ * ignorado na contagem. Contando em segundo plano: "contando…". Sem contagem (API antiga
+ * ou fora do ar), não mostra nada.
  */
 export function ContagemDaBusca({ search, className }: { search: ComContagem | null | undefined; className?: string }) {
   const t = useT();
   const idioma = useTagDeIdioma();
   const c = lerContagem(search);
+  const [agora, setAgora] = useState(() => Date.now());
+  const restante = pendenteRestanteMs(search, agora);
+  // Sem resposta em 2 min a marca vence, mesmo que a lista não recarregue.
+  useEffect(() => {
+    if (!restante) return;
+    const relogio = setTimeout(() => setAgora(Date.now()), pendenteRestanteMs(search, Date.now()));
+    return () => clearTimeout(relogio);
+  }, [search, restante]);
+  const classe = className ?? "block text-xs text-muted-foreground tabular-nums";
+  if (restante) return <span className={classe}>{t("contando…")}</span>;
   if (!c) return null;
   return (
     <span
-      className={className ?? "block text-xs text-muted-foreground tabular-nums"}
+      className={classe}
       title={`${t("Contagem aproximada, atualizada em")} ${new Date(c.em).toLocaleString(idioma)}`}
     >
       {formatarContagem(c.total)} {t("empresas com esses filtros")}
@@ -42,10 +53,12 @@ export function AtualizarContagem({ campanhaId, onAtualizada }: { campanhaId: st
       variant="outline"
       size="sm"
       disabled={ocupado}
+      aria-busy={ocupado}
       onClick={async () => {
         setOcupado(true);
         try {
-          await apiClient.post(`/api/v1/prospecting/receita/${campanhaId}/contagem`, {});
+          // A rota espera a API por até 36s; o padrão do cliente (30s) desistiria antes.
+          await apiClient.post(`/api/v1/prospecting/receita/${campanhaId}/contagem`, {}, { timeoutMs: 45_000 });
           onAtualizada();
         } catch {
           // informativa: sem aviso
@@ -54,7 +67,14 @@ export function AtualizarContagem({ campanhaId, onAtualizada }: { campanhaId: st
         }
       }}
     >
-      {t("Atualizar contagem")}
+      {ocupado ? (
+        <>
+          <span aria-hidden className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          {t("contando…")}
+        </>
+      ) : (
+        t("Atualizar contagem")
+      )}
     </Button>
   );
 }

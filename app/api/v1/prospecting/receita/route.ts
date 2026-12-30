@@ -103,8 +103,8 @@ export async function POST(req: NextRequest) {
         enriquecimento: parsed.data.enriquecimento,
       },
     });
-    // Contagem aproximada: falha (API antiga sem a rota, rede, prazo) vira null e nunca
-    // impede salvar — a campanha já está gravada.
+    // Contagem aproximada: falha (API antiga sem a rota, rede) vira null e nunca impede
+    // salvar — a campanha já está gravada. Passou de 4s: segue em segundo plano.
     let contagem: ContagemReceita | null = null;
     try {
       contagem = await atualizarContagemReceita(

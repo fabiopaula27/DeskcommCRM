@@ -10,6 +10,9 @@ da busca: «≈ 3.420 empresas com esses filtros». O botão **Atualizar contage
 pergunta de novo. A contagem não consome créditos e é aproximada: filtro que a
 API não conhece é ignorado por ela.
 
+Filtro largo demora: salvar não espera, o cartão mostra «contando…» e o número
+aparece quando a API responder.
+
 Precisa do Sistema Receita com a rota `GET /v1/empresas/contagem`. Com uma
 versão anterior da API nada aparece, e salvar a busca continua funcionando.
 Nenhuma migration: a contagem mora no `search` da própria campanha.

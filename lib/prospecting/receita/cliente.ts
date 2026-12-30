@@ -19,6 +19,8 @@ export class ReceitaApiError extends ProspectingError {
 }
 
 const TIMEOUT_MS = 15_000;
+/** count(*) de filtro largo é lento (a API dá 30s ao banco). */
+const TIMEOUT_CONTAGEM_MS = 35_000;
 const RETRY_PADRAO_MS = 60_000;
 const RETRY_MAXIMO_MS = 15 * 60_000;
 
@@ -96,7 +98,7 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
   const base = validarBaseUrl(cfg.baseUrl);
   const doFetch = cfg.fetchImpl ?? fetch;
 
-  async function pedir<T>(caminho: string, schema: z.ZodType<T>): Promise<T> {
+  async function pedir<T>(caminho: string, schema: z.ZodType<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
     let res: Response;
     try {
       res = await doFetch(`${base}${caminho}`, {
@@ -104,7 +106,7 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
         headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: "application/json" },
         redirect: "error",
         cache: "no-store",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       throw new ReceitaApiError("A API da Receita não respondeu. Tente de novo em instantes.", "unavailable", 503);
@@ -185,7 +187,7 @@ export function criarClienteReceita(cfg: { baseUrl: string; apiKey: string; fetc
     async contarEmpresas(f: FiltrosReceita): Promise<number> {
       const q = filtrosParaQuery(f);
       const qs = q.toString();
-      return (await pedir(`/v1/empresas/contagem${qs ? `?${qs}` : ""}`, contagemSchema)).total;
+      return (await pedir(`/v1/empresas/contagem${qs ? `?${qs}` : ""}`, contagemSchema, TIMEOUT_CONTAGEM_MS)).total;
     },
     /** Sonda barata: uma página de 1 empresa com os filtros padrão. */
     async testar(): Promise<{ creditosRestantes?: number }> {

@@ -26,6 +26,7 @@ import {
   type Prospect,
 } from "@/lib/prospecting/schema";
 import { AtualizarContagem, ContagemDaBusca } from "../prospecting-receita/_contagem";
+import { pendenteRestanteMs } from "@/lib/prospecting/receita/contagem";
 import { ProspectingAgentBuilder, type CreatedProspectingAgent } from "./_create-agent";
 import { AuditoriaDoCandidato, type PreviaDaAbordagem } from "./_auditoria-site";
 import type { ProspectingAgentSetupInput } from "@/lib/prospecting/agent-setup-schema";
@@ -291,6 +292,8 @@ export function ProspectingClient({
       const estado = consulta.state.data as State | undefined;
       if (!estado) return false;
       return estado.campaigns.some(campanhaEmAndamento) ||
+        // Contagem da Receita ainda em segundo plano.
+        estado.campaigns.some((c) => pendenteRestanteMs(c.search, Date.now()) > 0) ||
         algoPorPreparar(estado, new Date().toISOString())
         ? 10000
         : false;

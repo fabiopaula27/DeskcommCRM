@@ -21,6 +21,15 @@ describe("ContagemDaBusca", () => {
     expect(screen.getByText("≈ 3.420 empresas com esses filtros")).toBeInTheDocument();
   });
 
+  it("pendente recente mostra contando…; vencido volta ao total anterior", () => {
+    const contagem = { total: 7, em: "2026-12-30T12:00:00Z", pendente: true, pendente_em: new Date().toISOString() };
+    render(<ContagemDaBusca search={{ contagem }} />);
+    expect(screen.getByText("contando…")).toBeInTheDocument();
+    cleanup();
+    render(<ContagemDaBusca search={{ contagem: { ...contagem, pendente_em: "2020-01-01T00:00:00Z" } }} />);
+    expect(screen.getByText("≈ 7 empresas com esses filtros")).toBeInTheDocument();
+  });
+
   it("sem contagem (API antiga) não mostra nada", () => {
     const { container } = render(<ContagemDaBusca search={{ origem: "receita" }} />);
     expect(container).toBeEmptyDOMElement();
@@ -34,7 +43,14 @@ describe("AtualizarContagem", () => {
     render(<AtualizarContagem campanhaId={CAMP} onAtualizada={onAtualizada} />);
     fireEvent.click(screen.getByRole("button", { name: "Atualizar contagem" }));
     await waitFor(() => expect(onAtualizada).toHaveBeenCalled());
-    expect(api.post).toHaveBeenCalledWith(`/api/v1/prospecting/receita/${CAMP}/contagem`, {});
+    expect(api.post).toHaveBeenCalledWith(`/api/v1/prospecting/receita/${CAMP}/contagem`, {}, { timeoutMs: 45_000 });
+  });
+
+  it("enquanto espera mostra contando…", () => {
+    api.post.mockReturnValue(new Promise(() => {}));
+    render(<AtualizarContagem campanhaId={CAMP} onAtualizada={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar contagem" }));
+    expect(screen.getByRole("button", { name: "contando…" })).toBeDisabled();
   });
 
   it("falha não mostra erro nem trava", async () => {

@@ -20484,6 +20484,7 @@ export const DICIONARIO: Traducoes = {
   "Comprar créditos e gerar chave": { es: "Comprar créditos y generar clave" },
   "empresas com esses filtros": { es: "empresas con esos filtros" },
   "Atualizar contagem": { es: "Actualizar recuento" },
+  "contando…": { es: "contando…" },
   "Contagem aproximada, atualizada em": { es: "Recuento aproximado, actualizado el" },
   "Créditos": { es: "Créditos" },
   "A URL da API é": { es: "La URL de la API es" },

@@ -20,6 +20,10 @@ import { filtrosReceitaSchema } from "@/lib/prospecting/receita/filtros";
 import { credencialOuFalha, headers } from "../../_comum";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/** Aqui a pessoa pediu o número: espera além dos 35s do cliente HTTP. */
+const PRAZO_DO_BOTAO_MS = 36_000;
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const support = await requireSupportWrite();
@@ -44,7 +48,15 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
     const cred = await credencialOuFalha(org, requestId);
     if (!cred.ok) return cred.falha;
-    const contagem = await atualizarContagemReceita(pool, org, id, filtros.data, criarClienteReceita(cred.cfg));
+    const contagem = await atualizarContagemReceita(
+      pool,
+      org,
+      id,
+      filtros.data,
+      criarClienteReceita(cred.cfg),
+      new Date(),
+      PRAZO_DO_BOTAO_MS,
+    );
     if (contagem)
       await audit({
         action: "prospecting.changed",
