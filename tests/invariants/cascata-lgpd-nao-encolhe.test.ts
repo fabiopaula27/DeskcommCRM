@@ -129,6 +129,9 @@ const TABELAS_NA_CASCATA = [
   // de cada um. A linha sai inteira (passo 1b): número de telefone não tem
   // versão anonimizada que ainda sirva para alguma coisa.
   "contact_phones",
+  // 9144 — mensagem agendada: a pendente é cancelada, texto e anexo saem (o
+  // caminho do anexo entra em media_paths para o Storage). A linha fica.
+  "scheduled_messages",
 ] as const;
 
 /**

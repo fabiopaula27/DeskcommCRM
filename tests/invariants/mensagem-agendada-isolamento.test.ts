@@ -113,3 +113,27 @@ describe("schema de scheduled_messages", () => {
     expect(() => sql(`set role anon; select count(*) from public.scheduled_messages;`)).toThrow();
   });
 });
+
+describe("cascata LGPD alcança as mensagens agendadas (9144)", () => {
+  it("cancela a pendente, apaga texto e anexo, e devolve o caminho do anexo em media_paths", () => {
+    const AG_ANEXO = "9144bbbb-5555-4000-8000-000000000003";
+    const caminho = `${ORG_B}/${CONV_B}/out-lgpd.pdf`;
+    sql(`insert into public.scheduled_messages
+           (id, organization_id, conversation_id, contact_id, created_by, body, send_at, attachment_path, attachment_mime)
+         values ('${AG_ANEXO}', '${ORG_B}', '${CONV_B}', '${CT_B}', '${USER_B}', 'texto do titular',
+                 now() + interval '2 days', '${caminho}', 'application/pdf')
+         on conflict (id) do nothing;
+         update public.scheduled_messages set status = 'scheduled' where id = '${AG_B}';`);
+    const r = sql(
+      `select (public.fn_lgpd_cascade_redact_contact('${ORG_B}', '${CT_B}', null) -> 'media_paths')::text;`,
+    );
+    expect(r).toContain(caminho);
+    const linhas = sql(
+      `select string_agg(status || '|' || body || '|' || coalesce(attachment_path, 'null'), ',' order by id)
+         from public.scheduled_messages where contact_id = '${CT_B}';`,
+    ).trim();
+    expect(linhas).not.toContain("texto do titular");
+    expect(linhas).not.toContain("scheduled|");
+    expect(linhas).toContain("cancelled|[mensagem anonimizada]|null");
+  });
+});

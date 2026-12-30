@@ -236,6 +236,11 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "0482 (grupos na inbox, #1647): subject é o NOME do grupo e vira null; contact_id aponta para o placeholder do grupo (contacts.kind = 'whatsapp_group'), e número, conversa e liga/desliga ficam. O que o TITULAR escreveu em grupo é redigido pelo gatilho fn_redigir_conversas_ao_anonimizar, em messages.",
   },
+  scheduled_messages: {
+    decidida: "redigir",
+    caminho: "cascata",
+    razao: "9144: a agendada pendente é cancelada (nada sai para quem pediu para ser esquecido); body vira '[mensagem anonimizada]', o anexo sai do Storage (media_paths) e as colunas dele viram null. Status e datas ficam.",
+  },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
   ai_reply_drafts: {
     decidida: "redigir",

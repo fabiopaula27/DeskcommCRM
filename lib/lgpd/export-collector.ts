@@ -211,6 +211,22 @@ export interface AcessoMcpRow {
   revogado_em?: string | null;
 }
 
+/**
+ * Mensagem agendada para o titular (migration 9144). A anonimização cancela a
+ * pendente e apaga texto e anexo; o acesso (Art. 18 II) entrega o que ela apagaria.
+ * O anexo vai pelo nome e tipo — o arquivo fica no Storage, como a mídia das mensagens.
+ */
+export interface MensagemAgendadaRow {
+  id: string;
+  conversation_id: string;
+  body: string;
+  attachment_name: string | null;
+  attachment_mime: string | null;
+  send_at: string;
+  status: string;
+  created_at: string;
+}
+
 export interface CheckpointRow {
   id: string;
   rolling_summary: string;
@@ -745,6 +761,8 @@ export interface ExportPayload {
   orders: OrderRow[];
   activities: ActivityRow[];
   checkpoints: CheckpointRow[];
+  /** Opcional: payload gerado antes da 9144 não o tem. */
+  mensagens_agendadas?: MensagemAgendadaRow[];
   /** Opcionais: payload gerado antes da 9095 não os tem. */
   mcp_pedidos_de_acesso?: AcessoMcpRow[];
   mcp_acessos?: AcessoMcpRow[];
@@ -1639,6 +1657,27 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     } else if (data) {
       conferirTeto("activities", data, 500);
       activities = data;
+    }
+  }
+
+  // Mensagens agendadas (9144) — contact_id direto em scheduled_messages.
+  let mensagensAgendadas: MensagemAgendadaRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("scheduled_messages")
+      .select("id, conversation_id, body, attachment_name, attachment_mime, send_at, status, created_at")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("send_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] scheduled_messages load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("mensagens_agendadas", data, 500);
+      mensagensAgendadas = data as MensagemAgendadaRow[];
     }
   }
 
@@ -2585,6 +2624,9 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     orders,
     activities,
     checkpoints,
+    // Só quando existe: a chave nova não muda o `data.json` de quem não tem
+    // agendada (os fixtures de tests/unit/lgpd-texto-segue-o-pais travam o payload).
+    ...(mensagensAgendadas.length > 0 ? { mensagens_agendadas: mensagensAgendadas } : {}),
     mcp_pedidos_de_acesso: mcpPedidos,
     mcp_acessos: mcpAcessos,
     appointments,
