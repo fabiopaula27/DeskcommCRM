@@ -41,10 +41,39 @@ create policy tenant_isolation_scheduled_messages_all on public.scheduled_messag
   for all using (organization_id in (select public.fn_user_org_ids()))
   with check (organization_id in (select public.fn_user_org_ids()));
 
+-- Sessão só LÊ: agendar e cancelar passam pelas rotas (papel agent+, org da
+-- sessão, cliente admin com filtro manual). Escrita direta pela REST deixaria
+-- qualquer membro reabrir uma linha enviada, trocar o autor ou apontar o anexo
+-- para arquivo de outra organização.
 revoke all on public.scheduled_messages from anon;
-grant select, insert, update on public.scheduled_messages to authenticated;
-revoke delete, truncate on public.scheduled_messages from authenticated;
+revoke insert, update, delete, truncate on public.scheduled_messages from authenticated;
+grant select on public.scheduled_messages to authenticated;
 grant select, insert, update, delete on public.scheduled_messages to service_role;
+
+-- O anexo mora SEMPRE sob {org}/{conversa}/ desta linha (o caminho que o
+-- upload `POST /conversations/[id]/media` grava), sem segmento `.`/`..`,
+-- barra invertida ou `%`. Linha que violar (clone antigo) perde o anexo antes
+-- da constraint — re-aplicável.
+update public.scheduled_messages
+   set attachment_path = null, attachment_mime = null, attachment_name = null, attachment_size_bytes = null
+ where attachment_path is not null
+   and not (
+     attachment_path like organization_id::text || '/' || conversation_id::text || '/%'
+     and attachment_path !~ '(^|/)\.\.?(/|$)'
+     and attachment_path !~ '[\\%?#]'
+     and attachment_path !~ '//'
+   );
+alter table public.scheduled_messages drop constraint if exists scheduled_messages_anexo_da_conversa;
+alter table public.scheduled_messages add constraint scheduled_messages_anexo_da_conversa
+  check (
+    attachment_path is null
+    or (
+      attachment_path like organization_id::text || '/' || conversation_id::text || '/%'
+      and attachment_path !~ '(^|/)\.\.?(/|$)'
+      and attachment_path !~ '[\\%?#]'
+      and attachment_path !~ '//'
+    )
+  );
 
 alter table public.agent_inbox_items
   drop constraint if exists agent_inbox_items_kind_check;
@@ -190,6 +219,10 @@ begin
      where sm.organization_id = p_organization_id
        and sm.contact_id = p_contact_id
        and sm.attachment_path is not null
+       -- Defesa em profundidade além do CHECK: só caminho sob a pasta da
+       -- própria conversa desta organização vai para a remoção do Storage.
+       and sm.attachment_path like sm.organization_id::text || '/' || sm.conversation_id::text || '/%'
+       and sm.attachment_path !~ '(^|/)\.\.?(/|$)'
   ), '{}');
 
   -- 1. contacts (irreversible)

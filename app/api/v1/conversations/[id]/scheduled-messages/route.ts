@@ -21,8 +21,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
 import { janelaDeEnvioAberta } from "@/lib/agent-engine/pacing/engine";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
-import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { conferirAnexo } from "@/lib/mensagem-agendada/anexo";
 import {
   COLUNAS_DA_AGENDADA,
   criarMensagemAgendadaSchema,
@@ -30,6 +29,7 @@ import {
   STATUS_AGENDADA,
   type MensagemAgendada,
 } from "@/lib/mensagem-agendada/tipos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -123,12 +123,6 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (!instanteValido(input.send_at)) {
     return fail("validation_failed", t("Escolha uma data e hora no futuro."), 422, { requestId });
   }
-  if (input.attachment_path && !isMediaPathOwnedBy(input.attachment_path, org.orgId, id)) {
-    return fail("validation_failed", t("O anexo não pertence a esta conversa."), 422, { requestId });
-  }
-  if (input.attachment_size_bytes && input.attachment_size_bytes > MAX_MEDIA_BYTES) {
-    return fail("validation_failed", t("O arquivo passa do tamanho permitido."), 422, { requestId });
-  }
 
   const supabase = await createClient();
   const { data: conversa } = await supabase
@@ -139,8 +133,21 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
     .maybeSingle();
   if (!conversa) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
 
+  // A sessão só LÊ a tabela (migration 9144): a escrita é daqui, com o cliente
+  // admin e a org da sessão — nunca do corpo.
+  const admin = createAdminClient();
+
+  // O anexo é conferido no Storage: caminho da conversa, objeto existente, mime e
+  // tamanho do PRÓPRIO objeto pela allowlist do upload (o corpo não decide).
+  let anexo: { mime: string; size: number } | null = null;
+  if (input.attachment_path) {
+    const conferido = await conferirAnexo(admin, input.attachment_path, org.orgId, id);
+    if (!conferido.ok) return fail("validation_failed", t(conferido.mensagem), 422, { requestId });
+    anexo = { mime: conferido.mime, size: conferido.size };
+  }
+
   const criar = async (): Promise<MensagemAgendada> => {
-    const { data, error } = await supabase
+    const { data, error } = await admin
       .from("scheduled_messages")
       .insert({
         organization_id: org.orgId,
@@ -149,9 +156,9 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
         created_by: user.id,
         body: input.body,
         attachment_path: input.attachment_path ?? null,
-        attachment_mime: input.attachment_mime ?? null,
-        attachment_name: input.attachment_name ?? null,
-        attachment_size_bytes: input.attachment_size_bytes ?? null,
+        attachment_mime: anexo?.mime ?? null,
+        attachment_name: input.attachment_path ? (input.attachment_name ?? null) : null,
+        attachment_size_bytes: anexo?.size ?? null,
         send_at: new Date(input.send_at).toISOString(),
         status: STATUS_AGENDADA.agendada,
       })

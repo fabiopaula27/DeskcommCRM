@@ -20540,12 +20540,14 @@ export const DICIONARIO: Traducoes = {
   "Ver anexo": { es: "Ver adjunto" },
   "Cancelar mensagem agendada": { es: "Cancelar mensaje programado" },
   "O anexo não pertence a esta conversa.": { es: "El adjunto no pertenece a esta conversación." },
-  "O arquivo passa do tamanho permitido.": { es: "El archivo supera el tamaño permitido." },
   "Mensagem agendada não encontrada.": { es: "Mensaje programado no encontrado." },
   "Esta mensagem já não está agendada.": { es: "Este mensaje ya no está programado." },
   "Não foi possível abrir o anexo.": { es: "No fue posible abrir el adjunto." },
   "Uma mensagem agendada não foi enviada": { es: "Un mensaje programado no se envió" },
   "Abra a conversa, veja o motivo na lista de mensagens agendadas e agende de novo se ainda fizer sentido.": { es: "Abre la conversación, revisa el motivo en la lista de mensajes programados y vuelve a programarlo si todavía tiene sentido." },
+  "O arquivo enviado não foi encontrado. Envie de novo.": { es: "No se encontró el archivo enviado. Envíalo de nuevo." },
+  "Arquivo vazio.": { es: "Archivo vacío." },
+  "Tipo de arquivo não suportado.": { es: "Tipo de archivo no compatible." },
 };
 
 /**

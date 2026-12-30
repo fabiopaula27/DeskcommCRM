@@ -11,6 +11,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -34,12 +35,17 @@ export async function GET(_req: NextRequest, { params }: RouteParams): Promise<R
   const supabase = await createClient();
   const { data } = await supabase
     .from("scheduled_messages")
-    .select("attachment_path")
+    .select("attachment_path, organization_id, conversation_id")
     .eq("id", id)
     .eq("organization_id", org.orgId)
     .maybeSingle();
-  const caminho = (data as { attachment_path?: string | null } | null)?.attachment_path;
-  if (!caminho) return fail("not_found", t("Anexo não encontrado."), 404, { requestId });
+  const linha = data as { attachment_path?: string | null; conversation_id?: string } | null;
+  const caminho = linha?.attachment_path;
+  // Reconfere a posse antes de assinar com o admin: o caminho tem de estar sob a
+  // pasta da conversa DESTA linha, desta organização (além do CHECK do banco).
+  if (!caminho || !linha?.conversation_id || !isMediaPathOwnedBy(caminho, org.orgId, linha.conversation_id)) {
+    return fail("not_found", t("Anexo não encontrado."), 404, { requestId });
+  }
 
   const { data: assinada, error } = await createAdminClient()
     .storage.from("whatsapp-media")

@@ -15,7 +15,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { STATUS_AGENDADA } from "@/lib/mensagem-agendada/tipos";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,9 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams): Promis
     return fail("not_found", t("Mensagem agendada não encontrada."), 404, { requestId });
   }
 
-  const supabase = await createClient();
+  // A sessão só LÊ a tabela (migration 9144); a escrita é daqui, com o cliente
+  // admin e o filtro manual da org da sessão.
+  const supabase = createAdminClient();
   const agora = new Date().toISOString();
   const { data, error } = await supabase
     .from("scheduled_messages")

@@ -69,27 +69,20 @@ describe("RLS de scheduled_messages", () => {
     expect(countAs(USER_B, `select count(*) from public.scheduled_messages where organization_id = '${ORG_A}';`)).toBe(0);
   });
 
-  it("usuário de A não cancela a agendada de B (UPDATE afeta zero linhas)", () => {
-    expect(
-      writeCountAs(USER_A, `update public.scheduled_messages set status = 'cancelled' where id = '${AG_B}'`),
-    ).toBe(0);
+  it("a sessão só LÊ: nem na própria organização ela agenda, altera ou apaga pela REST", () => {
+    const comandos = [
+      `update public.scheduled_messages set status = 'scheduled' where id = '${AG_A}'`,
+      `update public.scheduled_messages set created_by = '${USER_B}' where id = '${AG_A}'`,
+      `insert into public.scheduled_messages (organization_id, conversation_id, contact_id, body, send_at)
+         values ('${ORG_A}', '${CONV_A}', '${CT_A}', 'direto', now() - interval '1 hour')`,
+      `delete from public.scheduled_messages where id = '${AG_A}'`,
+      `update public.scheduled_messages set status = 'cancelled' where id = '${AG_B}'`,
+    ];
+    for (const comando of comandos) {
+      expect(() => writeCountAs(USER_A, comando), comando).toThrow(/permission denied/);
+    }
+    expect(sql(`select status from public.scheduled_messages where id = '${AG_A}';`).trim()).toContain("scheduled");
     expect(sql(`select status from public.scheduled_messages where id = '${AG_B}';`).trim()).toContain("scheduled");
-  });
-
-  it("usuário de A não agenda na organização B (WITH CHECK)", () => {
-    expect(
-      writeCountAs(
-        USER_A,
-        `insert into public.scheduled_messages (organization_id, conversation_id, contact_id, body, send_at)
-           values ('${ORG_B}', '${CONV_B}', '${CT_B}', 'intruso', now() + interval '1 hour')`,
-      ),
-    ).toBe(0);
-  });
-
-  it("controle: usuário de A cancela a PRÓPRIA (a policy deixa a escrita certa passar)", () => {
-    expect(
-      writeCountAs(USER_A, `update public.scheduled_messages set status = 'cancelled' where id = '${AG_A}'`),
-    ).toBe(1);
   });
 });
 
@@ -107,6 +100,26 @@ describe("schema de scheduled_messages", () => {
     expect(sql(`select (to_regclass('public.idx_scheduled_messages_vencidas') is not null)::text;`).trim()).toContain("true");
     sql(`insert into public.agent_inbox_items (organization_id, kind, severity, title, ref_kind, ref_id)
            values ('${ORG_A}', 'scheduled_message_failed', 'warn', 'probe', 'conversation', '${CONV_A}');`);
+  });
+
+  it("o anexo só pode apontar para a pasta da conversa desta linha, desta organização", () => {
+    for (const caminho of [
+      `${ORG_A}/${CONV_A}/out-x.pdf`,
+      `${ORG_B}/${CONV_A}/../${CONV_B}/out-x.pdf`,
+      `${ORG_B}/${CONV_B}/../../${ORG_A}/x.pdf`,
+      `${ORG_B}/${CONV_B}/a\\b.pdf`,
+    ]) {
+      expect(
+        () =>
+          sql(`update public.scheduled_messages set attachment_path = '${caminho}', attachment_mime = 'application/pdf'
+                 where id = '${AG_B}';`),
+        caminho,
+      ).toThrow(/scheduled_messages_anexo_da_conversa/);
+    }
+    // controle: o caminho certo passa
+    sql(`update public.scheduled_messages set attachment_path = '${ORG_B}/${CONV_B}/out-ok.pdf', attachment_mime = 'application/pdf'
+           where id = '${AG_B}';`);
+    sql(`update public.scheduled_messages set attachment_path = null, attachment_mime = null where id = '${AG_B}';`);
   });
 
   it("anon não alcança a tabela", () => {
