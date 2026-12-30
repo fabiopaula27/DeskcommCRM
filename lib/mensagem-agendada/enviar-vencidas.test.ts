@@ -21,6 +21,7 @@ function banco(tabelas: Record<string, Linha[]>) {
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       neq: (c: string, v: unknown) => (filtros.push((l) => l[c] !== v), q),
       lte: (c: string, v: string) => (filtros.push((l) => String(l[c]) <= v), q),
+      lt: (c: string, v: string) => (filtros.push((l) => l[c] != null && String(l[c]) < v), q),
       not: (c: string, _op: string, lista: string) => {
         const ids = lista.replace(/[()]/g, "").split(",");
         filtros.push((l) => !ids.includes(String(l[c])));
@@ -90,7 +91,7 @@ describe("enviarAgendadasVencidas", () => {
     const linha = agendada();
     const { deps, espacar, inseridos } = cenario([linha], enviar);
     const r = await enviarAgendadasVencidas(deps, "req");
-    expect(r).toEqual({ examinadas: 1, enviadas: 1, falhas: 0 });
+    expect(r).toEqual({ examinadas: 1, enviadas: 1, falhas: 0, interrompidas: 0 });
     expect(enviar).toHaveBeenCalledWith(ORG, "u1", { conversation_id: "c1", type: "text", body: linha.body }, "req:a1");
     expect(espacar).toHaveBeenCalledWith("s1");
     expect(linha.status).toBe("sent");
@@ -159,6 +160,21 @@ describe("enviarAgendadasVencidas", () => {
     await enviarAgendadasVencidas(deps, "req");
     expect(linha.status).toBe("scheduled");
     expect(inseridos.agent_inbox_items).toBeUndefined();
+  });
+
+  it("presa em sending há mais de 10 min: falhou com 'envio interrompido' + aviso, nunca reenvia", async () => {
+    const enviar = vi.fn(async () => ({ id: "m1", status: "sent" }));
+    const presa = agendada({ id: "a9", status: "sending", attempted_at: "2026-12-30T09:45:00.000Z" });
+    const recente = agendada({ id: "a8", status: "sending", attempted_at: "2026-12-30T09:55:00.000Z" });
+    const { deps, inseridos } = cenario([presa, recente], enviar);
+    const r = await enviarAgendadasVencidas(deps, "req");
+    expect(r.interrompidas).toBe(1);
+    expect(presa.status).toBe("failed");
+    expect(presa.error).toBe("envio interrompido");
+    expect(recente.status).toBe("sending");
+    expect(enviar).not.toHaveBeenCalled();
+    expect(inseridos.agent_inbox_items).toHaveLength(1);
+    expect(inseridos.agent_inbox_items![0]).toMatchObject({ kind: "scheduled_message_failed", ref_id: "c1" });
   });
 
   it("autor removido: falhou sem chamar a porta", async () => {

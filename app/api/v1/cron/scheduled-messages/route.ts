@@ -45,7 +45,7 @@ async function handle(req: NextRequest): Promise<Response> {
       requestId,
     );
 
-    if (resultado.enviadas + resultado.falhas > 0) {
+    if (resultado.enviadas + resultado.falhas + resultado.interrompidas > 0) {
       void audit({
         action: "scheduled_message.cron_run",
         organizationId: null,

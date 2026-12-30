@@ -60,7 +60,13 @@ export interface ResultadoDaRodada {
   examinadas: number;
   enviadas: number;
   falhas: number;
+  /** Linhas presas em `sending` além do prazo, fechadas como falha nesta rodada. */
+  interrompidas: number;
 }
+
+/** Depois disto em `sending`, o processo que reivindicou a linha morreu no meio. */
+export const PRESA_APOS_MS = 10 * 60_000;
+export const MOTIVO_INTERROMPIDO = "envio interrompido";
 
 function motivoDoErro(err: unknown): string {
   if (err instanceof ApiError) return err.message || err.code;
@@ -68,16 +74,7 @@ function motivoDoErro(err: unknown): string {
   return String(err);
 }
 
-async function marcarFalha(admin: SupabaseClient, linha: MensagemAgendada, motivo: string): Promise<void> {
-  const erro = motivo.slice(0, 500);
-  const { error } = await admin
-    .from("scheduled_messages")
-    .update({ status: STATUS_AGENDADA.falhou, error: erro, updated_at: new Date().toISOString() })
-    .eq("id", linha.id)
-    .eq("organization_id", linha.organization_id)
-    .eq("status", STATUS_AGENDADA.enviando);
-  if (error) logger.error("[scheduled-messages] falha ao marcar failed", { id: linha.id, error: error.message });
-
+async function avisarFalha(admin: SupabaseClient, linha: Pick<MensagemAgendada, "id" | "organization_id" | "conversation_id">, erro: string): Promise<void> {
   const { error: avisoErr } = await admin.from("agent_inbox_items").insert({
     organization_id: linha.organization_id,
     kind: KIND_DO_AVISO_DE_FALHA,
@@ -92,9 +89,45 @@ async function marcarFalha(admin: SupabaseClient, linha: MensagemAgendada, motiv
   }
 }
 
+async function marcarFalha(admin: SupabaseClient, linha: MensagemAgendada, motivo: string): Promise<void> {
+  const erro = motivo.slice(0, 500);
+  const { error } = await admin
+    .from("scheduled_messages")
+    .update({ status: STATUS_AGENDADA.falhou, error: erro, updated_at: new Date().toISOString() })
+    .eq("id", linha.id)
+    .eq("organization_id", linha.organization_id)
+    .eq("status", STATUS_AGENDADA.enviando);
+  if (error) logger.error("[scheduled-messages] falha ao marcar failed", { id: linha.id, error: error.message });
+  await avisarFalha(admin, linha, erro);
+}
+
+/**
+ * Linha em `sending` há mais de PRESA_APOS_MS: o processo morreu entre a
+ * reivindicação e o desfecho. Vira `failed` com aviso — NUNCA volta a
+ * `scheduled`: não se sabe se o canal chegou a enviar, e o envio em dobro é
+ * pior que o não-envio (mesma doutrina do `recover-stuck-messages`).
+ */
+async function fecharPresas(admin: SupabaseClient, agora: Date): Promise<number> {
+  const corte = new Date(agora.getTime() - PRESA_APOS_MS).toISOString();
+  const { data, error } = await admin
+    .from("scheduled_messages")
+    .update({ status: STATUS_AGENDADA.falhou, error: MOTIVO_INTERROMPIDO, updated_at: agora.toISOString() })
+    .eq("status", STATUS_AGENDADA.enviando)
+    .lt("attempted_at", corte)
+    .select("id, organization_id, conversation_id");
+  if (error) throw new Error(`scheduled_messages presas: ${error.message}`);
+  const presas = (data ?? []) as Array<Pick<MensagemAgendada, "id" | "organization_id" | "conversation_id">>;
+  for (const linha of presas) await avisarFalha(admin, linha, MOTIVO_INTERROMPIDO);
+  return presas.length;
+}
+
+
 export async function enviarAgendadasVencidas(deps: DepsDoEnvio, requestId: string): Promise<ResultadoDaRodada> {
   const { admin } = deps;
   const agora = (deps.agora ?? (() => new Date()))();
+
+  // Antes da varredura: fecha as presas de rodadas que morreram no meio.
+  const interrompidas = await fecharPresas(admin, agora);
 
   const paradas = await idsDeOrgsParadas(admin);
   let consulta = admin
@@ -185,5 +218,5 @@ export async function enviarAgendadasVencidas(deps: DepsDoEnvio, requestId: stri
     }
   }
 
-  return { examinadas: linhas.length, enviadas, falhas };
+  return { examinadas: linhas.length, enviadas, falhas, interrompidas };
 }
