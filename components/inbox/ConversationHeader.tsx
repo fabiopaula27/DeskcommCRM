@@ -553,7 +553,10 @@ export function ConversationHeader({
             snoozeUntil={conversation.snooze_until ?? null}
           />
         )}
-        {!encerrada && <AgendarMensagemButton conversationId={conversation.id} />}
+        {/* Agendar é escrita (POST agent+): viewer não vê o botão. */}
+        {!encerrada && activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent && (
+          <AgendarMensagemButton conversationId={conversation.id} />
+        )}
         {!encerrada && (
           <Button
             size="sm"
