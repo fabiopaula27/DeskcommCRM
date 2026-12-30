@@ -1,0 +1,189 @@
+/**
+ * O ENVIO DAS MENSAGENS AGENDADAS VENCIDAS — o corpo do cron `scheduled-messages`.
+ *
+ * - **Uma linha sai no máximo uma vez.** A reivindicação é um CAS de status
+ *   (`scheduled` → `sending`, filtrado por `status = 'scheduled'`): duas rodadas
+ *   concorrentes leem a mesma linha, só a primeira a atualiza, a segunda recebe
+ *   zero linhas e pula.
+ * - **A porta é a do Inbox.** `sendMessageHandler` com o ator HUMANO que agendou —
+ *   bloqueio/opt-out, contato pessoal, número do vendedor, canal e transporte
+ *   (WAHA/Meta/Evolution) valem como se a pessoa tivesse digitado. Antes, o mesmo
+ *   espaçamento anti-ban dos envios automáticos (`espacarEnvio`).
+ * - **Se o cliente respondeu antes, envia mesmo assim** (decisão do dono do produto).
+ * - **Falha não se repete sozinha.** Vira `failed` com o motivo e um aviso na
+ *   Central (`scheduled_message_failed`). Reenviar sem saber a causa arrisca o
+ *   envio em dobro — mesma regra do `recover-stuck-messages`.
+ * - **Organização parada não envia**: fica de fora da varredura
+ *   (`idsDeOrgsParadas`); se parar no meio da rodada, a linha volta a `scheduled`
+ *   e sai quando a organização voltar.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { ApiError } from "@/lib/api/types";
+import { logger } from "@/lib/logger";
+import { idsDeOrgsParadas, OrgNaoOperanteError } from "@/lib/organizacao/operante";
+
+import {
+  COLUNAS_DA_AGENDADA,
+  KIND_DO_AVISO_DE_FALHA,
+  STATUS_AGENDADA,
+  tipoDoAnexo,
+  type MensagemAgendada,
+} from "./tipos";
+
+/** Teto por rodada: a rodada é de minuto e cada envio espera o ritmo do canal. */
+export const LIMITE_POR_RODADA = 30;
+
+export interface EntradaDoEnvio {
+  conversation_id: string;
+  type: "text" | "image" | "video" | "audio" | "document";
+  body: string;
+  media_storage_path?: string;
+  media_mime?: string;
+  media_size_bytes?: number;
+}
+
+export interface DepsDoEnvio {
+  admin: SupabaseClient;
+  /** A porta de saída do Inbox, já com o ator humano. */
+  enviar: (
+    organizationId: string,
+    userId: string,
+    input: EntradaDoEnvio,
+    requestId: string,
+  ) => Promise<{ id: string; status: string; error_message?: string | null }>;
+  espacar: (channelSessionId: string) => Promise<void>;
+  agora?: () => Date;
+}
+
+export interface ResultadoDaRodada {
+  examinadas: number;
+  enviadas: number;
+  falhas: number;
+}
+
+function motivoDoErro(err: unknown): string {
+  if (err instanceof ApiError) return err.message || err.code;
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
+
+async function marcarFalha(admin: SupabaseClient, linha: MensagemAgendada, motivo: string): Promise<void> {
+  const erro = motivo.slice(0, 500);
+  const { error } = await admin
+    .from("scheduled_messages")
+    .update({ status: STATUS_AGENDADA.falhou, error: erro, updated_at: new Date().toISOString() })
+    .eq("id", linha.id)
+    .eq("organization_id", linha.organization_id)
+    .eq("status", STATUS_AGENDADA.enviando);
+  if (error) logger.error("[scheduled-messages] falha ao marcar failed", { id: linha.id, error: error.message });
+
+  const { error: avisoErr } = await admin.from("agent_inbox_items").insert({
+    organization_id: linha.organization_id,
+    kind: KIND_DO_AVISO_DE_FALHA,
+    severity: "warn",
+    title: "Uma mensagem agendada não foi enviada",
+    body: `Motivo: ${erro}. Nada foi reenviado automaticamente — agende de novo pela conversa se ainda fizer sentido.`,
+    ref_kind: "conversation",
+    ref_id: linha.conversation_id,
+  });
+  if (avisoErr) {
+    logger.error("[scheduled-messages] aviso na Central falhou", { id: linha.id, error: avisoErr.message });
+  }
+}
+
+export async function enviarAgendadasVencidas(deps: DepsDoEnvio, requestId: string): Promise<ResultadoDaRodada> {
+  const { admin } = deps;
+  const agora = (deps.agora ?? (() => new Date()))();
+
+  const paradas = await idsDeOrgsParadas(admin);
+  let consulta = admin
+    .from("scheduled_messages")
+    .select(COLUNAS_DA_AGENDADA)
+    .eq("status", STATUS_AGENDADA.agendada)
+    .lte("send_at", agora.toISOString());
+  if (paradas.length > 0) consulta = consulta.not("organization_id", "in", `(${paradas.join(",")})`);
+  const { data, error } = await consulta.order("send_at", { ascending: true }).limit(LIMITE_POR_RODADA);
+  if (error) throw new Error(`scheduled_messages: ${error.message}`);
+
+  const linhas = (data ?? []) as MensagemAgendada[];
+  let enviadas = 0;
+  let falhas = 0;
+
+  for (const linha of linhas) {
+    // O CAS É a reivindicação: só quem ainda vê `scheduled` processa a linha.
+    const { data: reivindicada, error: casErr } = await admin
+      .from("scheduled_messages")
+      .update({ status: STATUS_AGENDADA.enviando, attempted_at: agora.toISOString(), updated_at: agora.toISOString() })
+      .eq("id", linha.id)
+      .eq("organization_id", linha.organization_id)
+      .eq("status", STATUS_AGENDADA.agendada)
+      .select("id")
+      .maybeSingle();
+    if (casErr) throw new Error(`scheduled_messages claim: ${casErr.message}`);
+    if (!reivindicada) continue;
+
+    if (!linha.created_by) {
+      await marcarFalha(admin, linha, "Quem agendou não está mais na organização.");
+      falhas += 1;
+      continue;
+    }
+
+    try {
+      const { data: conversa } = await admin
+        .from("conversations")
+        .select("channel_session_id")
+        .eq("id", linha.conversation_id)
+        .eq("organization_id", linha.organization_id)
+        .maybeSingle();
+      const sessao = (conversa as { channel_session_id?: string | null } | null)?.channel_session_id;
+      if (sessao) await deps.espacar(sessao);
+
+      const entrada: EntradaDoEnvio = linha.attachment_path && linha.attachment_mime
+        ? {
+            conversation_id: linha.conversation_id,
+            type: tipoDoAnexo(linha.attachment_mime),
+            body: linha.body,
+            media_storage_path: linha.attachment_path,
+            media_mime: linha.attachment_mime,
+            ...(linha.attachment_size_bytes ? { media_size_bytes: Number(linha.attachment_size_bytes) } : {}),
+          }
+        : { conversation_id: linha.conversation_id, type: "text", body: linha.body };
+
+      const mensagem = await deps.enviar(linha.organization_id, linha.created_by, entrada, `${requestId}:${linha.id}`);
+      if (mensagem.status === "failed") {
+        await marcarFalha(admin, linha, mensagem.error_message ?? "O canal recusou o envio.");
+        falhas += 1;
+        continue;
+      }
+      await admin
+        .from("scheduled_messages")
+        .update({ status: STATUS_AGENDADA.enviada, sent_message_id: mensagem.id, error: null, updated_at: new Date().toISOString() })
+        .eq("id", linha.id)
+        .eq("organization_id", linha.organization_id)
+        .eq("status", STATUS_AGENDADA.enviando);
+      enviadas += 1;
+    } catch (err) {
+      if (err instanceof OrgNaoOperanteError) {
+        // A organização parou no meio da rodada: a linha volta e sai quando ela voltar.
+        await admin
+          .from("scheduled_messages")
+          .update({ status: STATUS_AGENDADA.agendada, updated_at: new Date().toISOString() })
+          .eq("id", linha.id)
+          .eq("organization_id", linha.organization_id)
+          .eq("status", STATUS_AGENDADA.enviando);
+        continue;
+      }
+      logger.warn("[scheduled-messages] envio recusado", {
+        id: linha.id,
+        organization_id: linha.organization_id,
+        error: motivoDoErro(err),
+        requestId,
+      });
+      await marcarFalha(admin, linha, motivoDoErro(err));
+      falhas += 1;
+    }
+  }
+
+  return { examinadas: linhas.length, enviadas, falhas };
+}

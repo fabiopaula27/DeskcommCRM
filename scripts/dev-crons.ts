@@ -16,6 +16,7 @@ const PATHS = [
   "/api/v1/cron/event-log-drain",
   "/api/v1/cron/followup-flow-worker",
   "/api/v1/cron/avaliar-atendimento",
+  "/api/v1/cron/scheduled-messages",
 ] as const;
 
 function requiredEnv(name: string): string {

@@ -498,6 +498,11 @@ export const AUDIT_ACTIONS = [
   "conversation.snoozed",
   "conversation.snooze_cancelled",
   "conversation.snooze_watcher_run",
+  // Mensagem agendada na conversa (migration 9144). A rodada do cron só audita
+  // quando enviou ou falhou alguma — rodada vazia não é mutação.
+  "scheduled_message.created",
+  "scheduled_message.cancelled",
+  "scheduled_message.cron_run",
   // Rodada do cron que devolve ao agente o handoff parado além do prazo da
   // organização — só quando devolveu (ou falhou) alguma.
   "conversation.handoff_auto_return_run",
