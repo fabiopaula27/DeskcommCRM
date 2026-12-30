@@ -80,7 +80,7 @@ async function avisarFalha(admin: SupabaseClient, linha: Pick<MensagemAgendada, 
     kind: KIND_DO_AVISO_DE_FALHA,
     severity: "warn",
     title: "Uma mensagem agendada não foi enviada",
-    body: `Motivo: ${erro}. Nada foi reenviado automaticamente — agende de novo pela conversa se ainda fizer sentido.`,
+    body: `Motivo: ${erro}. Nada foi reenviado automaticamente — agende de novo pela conversa se ainda fizer sentido. (ref. ${linha.id})`,
     ref_kind: "conversation",
     ref_id: linha.conversation_id,
   });
@@ -121,6 +121,66 @@ async function fecharPresas(admin: SupabaseClient, agora: Date): Promise<number>
   return presas.length;
 }
 
+
+/**
+ * O desfecho de SUCESSO vence a varredura de presas. Se o envio demorou além de
+ * PRESA_APOS_MS, outra rodada já fechou a linha como `failed`/"envio
+ * interrompido" e abriu aviso — mas a mensagem SAIU. Então: primeiro o CAS normal
+ * (`sending` → `sent`); com zero linhas, o mesmo `sent` sobre a falha da
+ * varredura (e só sobre ela: o motivo é a marca) e o aviso dela é resolvido.
+ * Zero linhas nas duas é registrado — a tela pode estar dizendo o contrário do
+ * que aconteceu.
+ */
+async function marcarEnviada(
+  admin: SupabaseClient,
+  linha: MensagemAgendada,
+  messageId: string,
+  requestId: string,
+): Promise<void> {
+  const agora = new Date().toISOString();
+  const enviada = { status: STATUS_AGENDADA.enviada, sent_message_id: messageId, error: null, updated_at: agora };
+  const { data: normal, error: errNormal } = await admin
+    .from("scheduled_messages")
+    .update(enviada)
+    .eq("id", linha.id)
+    .eq("organization_id", linha.organization_id)
+    .eq("status", STATUS_AGENDADA.enviando)
+    .select("id")
+    .maybeSingle();
+  if (errNormal) logger.error("[scheduled-messages] falha ao marcar sent", { id: linha.id, error: errNormal.message, requestId });
+  if (normal) return;
+
+  const { data: corrigida, error: errCorrigida } = await admin
+    .from("scheduled_messages")
+    .update(enviada)
+    .eq("id", linha.id)
+    .eq("organization_id", linha.organization_id)
+    .eq("status", STATUS_AGENDADA.falhou)
+    .eq("error", MOTIVO_INTERROMPIDO)
+    .select("id")
+    .maybeSingle();
+  if (errCorrigida) {
+    logger.error("[scheduled-messages] falha ao corrigir para sent", { id: linha.id, error: errCorrigida.message, requestId });
+  }
+  if (!corrigida) {
+    logger.warn("[scheduled-messages] mensagem saiu mas a linha não foi marcada sent (0 linhas)", {
+      id: linha.id,
+      organization_id: linha.organization_id,
+      message_id: messageId,
+      requestId,
+    });
+    return;
+  }
+  const { error: errAviso } = await admin
+    .from("agent_inbox_items")
+    .update({ status: "resolved", resolved_at: agora })
+    .eq("organization_id", linha.organization_id)
+    .eq("kind", KIND_DO_AVISO_DE_FALHA)
+    .eq("ref_id", linha.conversation_id)
+    .eq("status", "open")
+    .like("body", `%(ref. ${linha.id})%`);
+  if (errAviso) logger.error("[scheduled-messages] aviso não resolvido", { id: linha.id, error: errAviso.message, requestId });
+}
 
 export async function enviarAgendadasVencidas(deps: DepsDoEnvio, requestId: string): Promise<ResultadoDaRodada> {
   const { admin } = deps;
@@ -189,12 +249,7 @@ export async function enviarAgendadasVencidas(deps: DepsDoEnvio, requestId: stri
         falhas += 1;
         continue;
       }
-      await admin
-        .from("scheduled_messages")
-        .update({ status: STATUS_AGENDADA.enviada, sent_message_id: mensagem.id, error: null, updated_at: new Date().toISOString() })
-        .eq("id", linha.id)
-        .eq("organization_id", linha.organization_id)
-        .eq("status", STATUS_AGENDADA.enviando);
+      await marcarEnviada(admin, linha, mensagem.id, requestId);
       enviadas += 1;
     } catch (err) {
       if (err instanceof OrgNaoOperanteError) {

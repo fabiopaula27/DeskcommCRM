@@ -21,6 +21,11 @@ function banco(tabelas: Record<string, Linha[]>) {
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       neq: (c: string, v: unknown) => (filtros.push((l) => l[c] !== v), q),
       lte: (c: string, v: string) => (filtros.push((l) => String(l[c]) <= v), q),
+      like: (c: string, v: string) => {
+        const re = new RegExp("^" + v.split("%").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+        filtros.push((l) => re.test(String(l[c] ?? "")));
+        return q;
+      },
       lt: (c: string, v: string) => (filtros.push((l) => l[c] != null && String(l[c]) < v), q),
       not: (c: string, _op: string, lista: string) => {
         const ids = lista.replace(/[()]/g, "").split(",");
@@ -32,6 +37,7 @@ function banco(tabelas: Record<string, Linha[]>) {
       update: (p: Linha) => ((patch = p), q),
       insert: async (l: Linha) => {
         (inseridos[tabela] ??= []).push(l);
+        (tabelas[tabela] ??= []).push({ status: "open", ...l });
         return { error: null };
       },
       maybeSingle: async () => {
@@ -175,6 +181,32 @@ describe("enviarAgendadasVencidas", () => {
     expect(enviar).not.toHaveBeenCalled();
     expect(inseridos.agent_inbox_items).toHaveLength(1);
     expect(inseridos.agent_inbox_items![0]).toMatchObject({ kind: "scheduled_message_failed", ref_id: "c1" });
+  });
+
+  it("envio lento que a varredura fechou como interrompido: o sucesso VENCE e o aviso é resolvido", async () => {
+    const linha = agendada();
+    let tabelasRef: Record<string, Linha[]> = {};
+    const enviar = vi.fn(async () => {
+      // Durante o envio lento, outra rodada fechou a linha como presa e abriu o aviso.
+      linha.status = "failed";
+      linha.error = "envio interrompido";
+      (tabelasRef.agent_inbox_items ??= []).push({
+        status: "open",
+        organization_id: ORG,
+        kind: "scheduled_message_failed",
+        ref_id: "c1",
+        body: `Motivo: envio interrompido. (ref. ${String(linha.id)})`,
+      });
+      return { id: "m1", status: "sent" };
+    });
+    const { deps, tabelas } = cenario([linha], enviar);
+    tabelasRef = tabelas as unknown as Record<string, Linha[]>;
+    const r = await enviarAgendadasVencidas(deps, "req");
+    expect(r.enviadas).toBe(1);
+    expect(linha.status).toBe("sent");
+    expect(linha.sent_message_id).toBe("m1");
+    expect(linha.error).toBeNull();
+    expect(tabelasRef.agent_inbox_items![0]!.status).toBe("resolved");
   });
 
   it("autor removido: falhou sem chamar a porta", async () => {
