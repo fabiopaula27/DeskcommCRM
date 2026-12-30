@@ -75,6 +75,7 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  { tabela: "scheduled_messages", razao: "tests/invariants/mensagem-agendada-isolamento.test.ts (migration 9144) — JWT authenticated de duas organizações: cada uma lê só a própria agendada (controle positivo), não cancela nem agenda na outra." },
   ...["system_agents", "system_agent_runs"].map(tabela => ({ tabela, razao: "tests/invariants/agente-do-sistema.test.ts (migration 9127) — dois tenants reais por JWT: cada usuário lê a linha da própria organização (controle positivo) e zero da outra, nos dois sentidos." })),
   ...["calendar_resources", "calendar_service_schedule", "calendar_service_professionals", "calendar_service_resources", "calendar_service_calendar_sources", "calendar_service_occurrences", "calendar_service_occurrence_resources", "calendar_service_blocks"].map(tabela => ({ tabela, razao: "tests/invariants/agenda-servicos.test.ts — oito tabelas com linhas positivas no tenant próprio, JWT authenticated de duas organizações e contagem zero do vizinho; INSERT/UPDATE/DELETE diretos recusados mesmo para manager. As RPCs mantêm ator, revisão e FKs compostas." })),
   ...["attendant_sectors", "attendant_sector_members"].map(tabela => ({ tabela, razao: "tests/invariants/setores-de-atendimento.test.ts — JWT authenticated de duas organizações: cada uma lê só as próprias linhas (controle positivo nos dois lados); INSERT/DELETE diretos recusados até para manager; FK composta recusa setor de outra organização." })),

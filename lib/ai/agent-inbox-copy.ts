@@ -130,6 +130,7 @@ export const KIND_LABEL = {
   // só, reconectar em Credenciais.
   assinatura_desconectada: "A conta do ChatGPT desconectou — a IA parou de responder",
   meta_token_invalid: "A conexão com a Meta expirou — reconecte o canal oficial",
+  scheduled_message_failed: "Uma mensagem agendada não foi enviada",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 

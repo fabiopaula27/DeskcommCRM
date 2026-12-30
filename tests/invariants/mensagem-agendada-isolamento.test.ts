@@ -1,0 +1,115 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { countAs, sql, writeCountAs } from "./gov-helpers";
+
+/**
+ * ISOLAMENTO DE `scheduled_messages` ENTRE ORGANIZAÇÕES (migration 9144).
+ *
+ * A mensagem agendada guarda texto livre para o cliente e o caminho do anexo no
+ * bucket privado. Para `authenticated`, a única barreira é a policy
+ * `tenant_isolation_scheduled_messages_all`: usuário de A não lê, não cancela e
+ * não agenda na organização B. Também prova o CHECK de status, o teto de 1000
+ * caracteres e o índice parcial da varredura do cron.
+ */
+
+const ORG_A = "9144aaaa-0000-4000-8000-000000000001";
+const ORG_B = "9144bbbb-0000-4000-8000-000000000002";
+const USER_A = "9144aaaa-1111-4000-8000-000000000001";
+const USER_B = "9144bbbb-1111-4000-8000-000000000002";
+const SESS_A = "9144aaaa-2222-4000-8000-000000000001";
+const SESS_B = "9144bbbb-2222-4000-8000-000000000002";
+const CT_A = "9144aaaa-3333-4000-8000-000000000001";
+const CT_B = "9144bbbb-3333-4000-8000-000000000002";
+const CONV_A = "9144aaaa-4444-4000-8000-000000000001";
+const CONV_B = "9144bbbb-4444-4000-8000-000000000002";
+const AG_A = "9144aaaa-5555-4000-8000-000000000001";
+const AG_B = "9144bbbb-5555-4000-8000-000000000002";
+
+function semear(org: string, user: string, sess: string, ct: string, conv: string, ag: string, tag: string): string {
+  return `
+    insert into auth.users (id, email) values ('${user}', 'agendada-${tag}@invariant.test')
+      on conflict (id) do nothing;
+    insert into public.organizations (id, slug, legal_name, display_name)
+      values ('${org}', 'agendada-inv-${tag}', 'Agendada Inv ${tag}', 'AG ${tag}')
+      on conflict (id) do nothing;
+    insert into public.user_organizations (user_id, organization_id, role, accepted_at)
+      values ('${user}', '${org}', 'agent', now())
+      on conflict do nothing;
+    do $s$ begin
+      insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
+        values ('${sess}', '${org}', 'agendada-inv-${tag}', '\\x00'::bytea);
+    exception when unique_violation then null; end $s$;
+    insert into public.contacts (id, organization_id, display_name)
+      values ('${ct}', '${org}', 'Agendada Contact ${tag}')
+      on conflict (id) do nothing;
+    insert into public.conversations (id, organization_id, contact_id, channel_session_id)
+      values ('${conv}', '${org}', '${ct}', '${sess}')
+      on conflict (id) do nothing;
+    insert into public.scheduled_messages (id, organization_id, conversation_id, contact_id, created_by, body, send_at)
+      values ('${ag}', '${org}', '${conv}', '${ct}', '${user}', 'lembrete ${tag}', now() + interval '1 day')
+      on conflict (id) do nothing;
+  `;
+}
+
+beforeAll(() => {
+  sql(
+    semear(ORG_A, USER_A, SESS_A, CT_A, CONV_A, AG_A, "a") +
+      semear(ORG_B, USER_B, SESS_B, CT_B, CONV_B, AG_B, "b"),
+  );
+});
+
+describe("RLS de scheduled_messages", () => {
+  it("controle positivo: cada usuário lê a agendada da PRÓPRIA organização", () => {
+    expect(countAs(USER_A, `select count(*) from public.scheduled_messages where organization_id = '${ORG_A}';`)).toBe(1);
+    expect(countAs(USER_B, `select count(*) from public.scheduled_messages where organization_id = '${ORG_B}';`)).toBe(1);
+  });
+
+  it("usuário de A não lê nada de B, e o de B nada de A", () => {
+    expect(countAs(USER_A, `select count(*) from public.scheduled_messages where organization_id = '${ORG_B}';`)).toBe(0);
+    expect(countAs(USER_B, `select count(*) from public.scheduled_messages where organization_id = '${ORG_A}';`)).toBe(0);
+  });
+
+  it("usuário de A não cancela a agendada de B (UPDATE afeta zero linhas)", () => {
+    expect(
+      writeCountAs(USER_A, `update public.scheduled_messages set status = 'cancelled' where id = '${AG_B}'`),
+    ).toBe(0);
+    expect(sql(`select status from public.scheduled_messages where id = '${AG_B}';`).trim()).toContain("scheduled");
+  });
+
+  it("usuário de A não agenda na organização B (WITH CHECK)", () => {
+    expect(
+      writeCountAs(
+        USER_A,
+        `insert into public.scheduled_messages (organization_id, conversation_id, contact_id, body, send_at)
+           values ('${ORG_B}', '${CONV_B}', '${CT_B}', 'intruso', now() + interval '1 hour')`,
+      ),
+    ).toBe(0);
+  });
+
+  it("controle: usuário de A cancela a PRÓPRIA (a policy deixa a escrita certa passar)", () => {
+    expect(
+      writeCountAs(USER_A, `update public.scheduled_messages set status = 'cancelled' where id = '${AG_A}'`),
+    ).toBe(1);
+  });
+});
+
+describe("schema de scheduled_messages", () => {
+  it("status fora do vocabulário e texto acima de 1000 são recusados", () => {
+    expect(() =>
+      sql(`update public.scheduled_messages set status = 'whatever' where id = '${AG_B}';`),
+    ).toThrow();
+    expect(() =>
+      sql(`update public.scheduled_messages set body = repeat('x', 1001) where id = '${AG_B}';`),
+    ).toThrow();
+  });
+
+  it("o índice parcial da varredura existe e a Central aceita o kind de falha", () => {
+    expect(sql(`select (to_regclass('public.idx_scheduled_messages_vencidas') is not null)::text;`).trim()).toContain("true");
+    sql(`insert into public.agent_inbox_items (organization_id, kind, severity, title, ref_kind, ref_id)
+           values ('${ORG_A}', 'scheduled_message_failed', 'warn', 'probe', 'conversation', '${CONV_A}');`);
+  });
+
+  it("anon não alcança a tabela", () => {
+    expect(() => sql(`set role anon; select count(*) from public.scheduled_messages;`)).toThrow();
+  });
+});

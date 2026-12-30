@@ -204,6 +204,8 @@ export const POLITICAS_DE_AVISO = {
   // O token da Meta foi recusado (Graph 190): nada se resolve sozinho até alguém
   // refazer a conexão oficial em Conexões.
   meta_token_invalid: { refs: ["channel_session"], orientacao: "Reconecte o canal oficial em Conexões › API Oficial (Meta). Enquanto a conexão não for refeita, as mensagens por este número não saem." },
+  // Mensagem agendada que não saiu: nada se reenvia sozinho (sem retentativa).
+  scheduled_message_failed: { refs: ["conversation"], orientacao: "Abra a conversa, veja o motivo na lista de mensagens agendadas e agende de novo se ainda fizer sentido." },
   other: { refs: ["agenda_reminder_sender", "lead", "channel_session", "appointment", "ai_agent", "ai_provider_credential", "agent_case"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 

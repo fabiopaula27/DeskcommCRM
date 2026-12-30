@@ -10492,6 +10492,8 @@ alter table public.agent_inbox_items
     -- (migration 9131) token da Meta recusado (Graph code 190): um aviso por
     -- sessão enquanto aberto, para o operador reconectar o canal oficial.
     'meta_token_invalid',
+    -- (migration 9144) mensagem agendada que não saiu — cron scheduled-messages.
+    'scheduled_message_failed',
     'other'
   ));
 
@@ -77436,6 +77438,55 @@ grant select (creditos_restantes, creditos_lidos_em)
 
 notify pgrst, 'reload schema';
 -- ---- fim saldo de créditos da Receita (migration 9142) ----
+
+-- ---- mensagem agendada (migration 9144) ----
+-- (o valor 'scheduled_message_failed' entra no bloco único de agent_inbox_items_kind_check)
+create table if not exists public.scheduled_messages (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  created_by uuid references auth.users(id) on delete set null,
+  body text not null,
+  attachment_path text,
+  attachment_mime text,
+  attachment_name text,
+  attachment_size_bytes bigint,
+  send_at timestamptz not null,
+  status text not null default 'scheduled',
+  error text,
+  sent_message_id uuid references public.messages(id) on delete set null,
+  attempted_at timestamptz,
+  cancelled_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint scheduled_messages_status_check
+    check (status in ('scheduled','sending','sent','failed','cancelled')),
+  constraint scheduled_messages_body_tamanho check (char_length(body) between 1 and 1000),
+  constraint scheduled_messages_anexo_completo
+    check ((attachment_path is null) = (attachment_mime is null))
+);
+
+create index if not exists idx_scheduled_messages_vencidas
+  on public.scheduled_messages (send_at)
+  where status = 'scheduled';
+create index if not exists idx_scheduled_messages_conversa
+  on public.scheduled_messages (organization_id, conversation_id, send_at desc);
+
+alter table public.scheduled_messages enable row level security;
+
+drop policy if exists tenant_isolation_scheduled_messages_all on public.scheduled_messages;
+create policy tenant_isolation_scheduled_messages_all on public.scheduled_messages
+  for all using (organization_id in (select public.fn_user_org_ids()))
+  with check (organization_id in (select public.fn_user_org_ids()));
+
+revoke all on public.scheduled_messages from anon;
+grant select, insert, update on public.scheduled_messages to authenticated;
+revoke delete, truncate on public.scheduled_messages from authenticated;
+grant select, insert, update, delete on public.scheduled_messages to service_role;
+
+notify pgrst, 'reload schema';
+-- ---- fim mensagem agendada (migration 9144) ----
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

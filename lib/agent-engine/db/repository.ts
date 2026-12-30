@@ -141,6 +141,8 @@ export type InboxKind =
   // (migration 9131) O envio pelo canal oficial voltou da Graph com `code 190`:
   // o token expirou ou foi revogado. Abre UM item por sessão (ref channel_session).
   | 'meta_token_invalid'
+  // (migration 9144) Mensagem agendada que não saiu (cron scheduled-messages).
+  | 'scheduled_message_failed'
   | 'other';
 
 export interface InboxItemRow {
