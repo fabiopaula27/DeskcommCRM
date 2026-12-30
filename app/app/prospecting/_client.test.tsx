@@ -782,6 +782,26 @@ describe("Busca na Receita recém-salva (0 empresas)", () => {
     expect(screen.getByText(/importadas da Receita depois que você iniciar/)).toBeVisible();
   });
 
+  it("escolher o funil carrega as etapas (config parcial não congela o rascunho)", async () => {
+    api.get.mockImplementation(async () => ({ data: receitaVazia() }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ProspectingClient origem="receita" />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "2. Preparar a abordagem" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Usar agente existente / configurar manualmente" }),
+    );
+    const funil = document.getElementById("prospecting-pipeline") as HTMLSelectElement;
+    const primeiro = receitaVazia().stages[0]!;
+    fireEvent.change(funil, { target: { value: primeiro.pipeline_id } });
+    expect(funil.value).toBe(primeiro.pipeline_id);
+    const etapa = document.getElementById("prospecting-stage_id") as HTMLSelectElement;
+    expect(within(etapa).getByRole("option", { name: primeiro.name })).toBeInTheDocument();
+  });
+
   it("busca comum sem empresas continua sem o preparo", async () => {
     const f = receitaVazia();
     f.campaigns[0]!.search = BUSCA_NOVA as never;

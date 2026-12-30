@@ -359,11 +359,19 @@ export function ProspectingClient({
   if (selected !== null && data && !campanhas.some((c) => c.id === selected)) setSelected(null);
   const campaign = campanhas.find((c) => c.id === selected) ?? campanhas[0];
   // A stored config is frozen by activation; unsaved choices belong to one campaign.
-  const config = campaign?.config ?? (campaign && campaignDrafts[campaign.id]) ?? emptyConfig;
   // "Configurada" é a campanha que TEM agente escolhido. Config parcial salva
   // pelo meio (instrução/qualificação sem agente) NÃO trava a etapa 2: medido na
   // VPS, 3 rascunhos assim ficavam sem como ser iniciados.
   const configCompleta = campaign?.config?.agent_id ? campaign.config : null;
+  // Só a config COMPLETA congela a tela. A parcial (a busca da Receita nasce com
+  // `{ funnel_entry: "on_send" }`) é base do rascunho: antes ela vencia o rascunho,
+  // o funil escolhido nunca chegava ao estado e as etapas ficavam vazias.
+  const configParcial = campaign && !configCompleta ? (campaign.config ?? {}) : {};
+  const config: CampaignConfig =
+    configCompleta ??
+    (campaign
+      ? { ...emptyConfig, ...configParcial, ...campaignDrafts[campaign.id] }
+      : emptyConfig);
   const funil = config.pipeline_id;
   const manual = !!campaign && (manualCampaigns[campaign.id] || !!configCompleta);
   const agents = [
@@ -376,7 +384,9 @@ export function ProspectingClient({
     setCampaignDrafts((drafts) => ({
       ...drafts,
       [campaign.id]:
-        typeof update === "function" ? update(drafts[campaign.id] ?? emptyConfig) : update,
+        typeof update === "function"
+          ? update({ ...emptyConfig, ...configParcial, ...drafts[campaign.id] })
+          : update,
     }));
   }
   async function selectCreatedAgent(
