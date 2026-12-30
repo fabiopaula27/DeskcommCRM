@@ -197,6 +197,8 @@ export interface BuscaDaReceita {
   dia_da_contagem: string | null;
   termina_em: string;
   esgotada: boolean;
+  /** Contagem APROXIMADA (≈) da API: `lib/prospecting/receita/contagem.ts`. Ausente se a API não respondeu. */
+  contagem?: { total: number; em: string };
 }
 const CAIXA_DO_FORMULARIO = z
   .enum(["true", "false"])

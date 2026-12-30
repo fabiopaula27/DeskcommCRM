@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   estado: vi.fn(),
   criar: vi.fn(),
   listar: vi.fn(),
+  contar: vi.fn(),
   query: vi.fn(),
 }));
 
@@ -26,11 +27,12 @@ vi.mock("@/lib/prospecting/receita/busca", async (orig) => ({
 }));
 vi.mock("@/lib/prospecting/receita/cliente", async (orig) => ({
   ...(await orig<typeof import("@/lib/prospecting/receita/cliente")>()),
-  criarClienteReceita: () => ({ listarEmpresas: h.listar }),
+  criarClienteReceita: () => ({ listarEmpresas: h.listar, contarEmpresas: h.contar }),
 }));
 
 import { GET, POST } from "./route";
 import { POST as PREVIA } from "./previa/route";
+import { POST as CONTAGEM } from "./[id]/contagem/route";
 import { ReceitaApiError } from "@/lib/prospecting/receita/cliente";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -66,6 +68,7 @@ beforeEach(() => {
     campaign: { id: "camp-1", name: "Padarias SP", status: "draft", search: {}, created_at: "2026-12-10T00:00:00Z" },
     repetida: false,
   });
+  h.contar.mockReset().mockResolvedValue(3420);
   h.listar.mockReset().mockResolvedValue({ empresas: [], proximo: null });
   h.query.mockReset().mockResolvedValue({ rows: [] });
 });
@@ -153,5 +156,51 @@ describe("POST /api/v1/prospecting/receita/previa", () => {
     const res = await PREVIA(req("/api/v1/prospecting/receita/previa", { filtros: {} }));
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("receita_auth");
+  });
+});
+
+
+describe("contagem aproximada", () => {
+  const CAMP = "22222222-2222-4222-8222-222222222222";
+  const ctx = { params: Promise.resolve({ id: CAMP }) };
+
+  it("ao salvar, conta e devolve a contagem gravada em search.contagem", async () => {
+    const res = await POST(req("/api/v1/prospecting/receita", ENTRADA, { "Idempotency-Key": KEY }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).data.contagem.total).toBe(3420);
+    const u = h.query.mock.calls.find((c) => String(c[0]).includes("jsonb_set"));
+    expect(u?.[1]?.slice(0, 2)).toEqual([ORG, "camp-1"]);
+  });
+
+  it("API sem a rota (404) não impede salvar: 201 e contagem null", async () => {
+    h.contar.mockRejectedValue(new ReceitaApiError("x", "not_found", 404));
+    const res = await POST(req("/api/v1/prospecting/receita", ENTRADA, { "Idempotency-Key": KEY }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).data.contagem).toBeNull();
+  });
+
+  it("Atualizar contagem: só campanha Receita da organização da sessão; audita quando gravou", async () => {
+    h.query.mockImplementation(async (sql: string) =>
+      sql.startsWith("select") ? { rows: [{ id: CAMP, search: { origem: "receita", filtros: { uf: ["SP"] } } }] } : { rows: [] },
+    );
+    const res = await CONTAGEM(req(`/api/v1/prospecting/receita/${CAMP}/contagem`, {}), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.contagem.total).toBe(3420);
+    const sel = h.query.mock.calls.find((c) => String(c[0]).startsWith("select"))!;
+    expect(sel[1]).toEqual([ORG, CAMP]);
+    expect(h.audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Atualizar contagem: campanha alheia → 404; API fora → 200 com null, sem auditoria", async () => {
+    h.query.mockResolvedValue({ rows: [] });
+    expect((await CONTAGEM(req(`/api/v1/prospecting/receita/${CAMP}/contagem`, {}), ctx)).status).toBe(404);
+    h.query.mockImplementation(async (sql: string) =>
+      sql.startsWith("select") ? { rows: [{ id: CAMP, search: { origem: "receita", filtros: {} } }] } : { rows: [] },
+    );
+    h.contar.mockRejectedValue(new Error("rede"));
+    const res = await CONTAGEM(req(`/api/v1/prospecting/receita/${CAMP}/contagem`, {}), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.contagem).toBeNull();
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,8 @@ import {
   type CampaignConfig,
   type Prospect,
 } from "@/lib/prospecting/schema";
+import { AtualizarContagem, ContagemDaBusca } from "../prospecting-receita/_contagem";
+import { pendenteRestanteMs } from "@/lib/prospecting/receita/contagem";
 import { ProspectingAgentBuilder, type CreatedProspectingAgent } from "./_create-agent";
 import { AuditoriaDoCandidato, type PreviaDaAbordagem } from "./_auditoria-site";
 import type { ProspectingAgentSetupInput } from "@/lib/prospecting/agent-setup-schema";
@@ -290,6 +292,8 @@ export function ProspectingClient({
       const estado = consulta.state.data as State | undefined;
       if (!estado) return false;
       return estado.campaigns.some(campanhaEmAndamento) ||
+        // Contagem da Receita ainda em segundo plano.
+        estado.campaigns.some((c) => pendenteRestanteMs(c.search, Date.now()) > 0) ||
         algoPorPreparar(estado, new Date().toISOString())
         ? 10000
         : false;
@@ -1317,6 +1321,7 @@ export function ProspectingClient({
                     {ehReceita(c.search?.origem) && <>{t("Receita")} · </>}
                     {t(labels[c.status] ?? c.status)} · {c.result_count} {t("empresas")}
                   </span>
+                  {ehReceita(c.search?.origem) && <ContagemDaBusca search={c.search} />}
                 </button>
               ))}
             </div>
@@ -1349,8 +1354,16 @@ export function ProspectingClient({
                         ? ` · US$ ${Number(campaign.cost_usd).toFixed(2)}`
                         : ""}
                     </p>
+                    {ehReceita(campaign.search?.origem) && (
+                      <ContagemDaBusca search={campaign.search} className="mt-1 block text-sm text-muted-foreground tabular-nums" />
+                    )}
                   </div>
-                  <Badge variant="outline">{t(labels[campaign.status] ?? campaign.status)}</Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ehReceita(campaign.search?.origem) && (
+                      <AtualizarContagem campanhaId={campaign.id} onAtualizada={() => void query.refetch()} />
+                    )}
+                    <Badge variant="outline">{t(labels[campaign.status] ?? campaign.status)}</Badge>
+                  </div>
                 </div>
                 {campaign.error && (
                   <p role="alert" className="mt-4 rounded-md bg-destructive/10 p-3 text-sm">
