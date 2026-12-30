@@ -4353,6 +4353,9 @@ Não provado: o pagamento de ponta a ponta pela tela com provedor real ou dublê
 | J70.2 | Lixeira na agendada | vira "Cancelada"; cancelar a que o cron já pegou responde 409 | **não medido pela tela**; rota em `app/api/v1/scheduled-messages/[id]/route.ts` |
 | J70.3 | O cron envia a vencida pela porta do Inbox, uma vez só, com o autor humano | `sent` + `sent_message_id`; segunda rodada não reenvia | **PASS (unit)** — `lib/mensagem-agendada/enviar-vencidas.test.ts` |
 | J70.4 | Contato bloqueado / canal recusa | `failed` com o motivo + aviso `scheduled_message_failed` na Central, sem retentativa | **PASS (unit)** — mesmo arquivo |
+| J70.6 | Linha presa em sending > 10 min | `failed` "envio interrompido" + aviso, sem reenvio | **PASS (unit)** — `lib/mensagem-agendada/enviar-vencidas.test.ts` |
+| J70.7 | Anonimização do contato | pendente cancelada, texto/anexo apagados, anexo removido do Storage; export entrega as agendadas | **escrito, não rodado localmente** — `tests/invariants/mensagem-agendada-isolamento.test.ts` |
+| J70.8 | Viewer | não vê o botão | **PASS (unit)** — `components/inbox/ConversationHeader.agendar.test.tsx` |
 | J70.5 | Isolamento entre organizações | usuário de A não lê, cancela nem agenda em B | **escrito, não rodado localmente** — `tests/invariants/mensagem-agendada-isolamento.test.ts` (CI `invariants`) |
 
 Não provado: a jornada pela tela com WAHA real (DoD 12) — pendente.
